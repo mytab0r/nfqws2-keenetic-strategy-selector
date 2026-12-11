@@ -1,89 +1,89 @@
 Package: nfqws2-strategy-compact
-Version: 2.0.0-ea-1+rust14
+Version: 2.0.0-ea-1+rust18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
-Installed-Size: 16249050
+Installed-Size: 16535786
 Description: Compact router panel
-Filename: nfqws2-strategy-compact_2.0.0-ea-1+rust14_mipsel-3.4_kn.ipk
-Size: 7059968
-SHA256sum: 59ab36435a9c7cde97d893c2f04943893b3bc49d484eac9727aa5c6395229f96
+Filename: nfqws2-strategy-compact_2.0.0-ea-1+rust18_mipsel-3.4_kn.ipk
+Size: 7140970
+SHA256sum: 2fee14f1cac8a3ff77143ae549f35394afd60bf82f9fd2793c130751b8747929
 
 Package: nfqws2-strategy-runs
-Version: 2.0.0-ea-1+rust14
+Version: 2.0.0-ea-1+rust18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
-Installed-Size: 2846852
+Installed-Size: 2842756
 Description: HTTPS checks through the current router configuration and saved run reports
-Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust14), curl, ca-certificates
-Filename: nfqws2-strategy-runs_2.0.0-ea-1+rust14_mipsel-3.4_kn.ipk
-Size: 1307393
-SHA256sum: 4392def736a5cba5fef637111342682e12f1ae02211e90a527077de016f12382
+Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust18), curl, ca-certificates
+Filename: nfqws2-strategy-runs_2.0.0-ea-1+rust18_mipsel-3.4_kn.ipk
+Size: 1307757
+SHA256sum: 2331ef3b7dafc8acf2586f63e2a3d96822004cae939f68f396f0eaccd8a155ed
 
 Package: nfqws2-strategy-blockcheck
-Version: 2.0.0-ea-1+rust14
+Version: 2.0.0-ea-1+rust18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 703286
 Description: BlockCheck (requires firmware ip and iptables commands)
-Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust14), curl
-Filename: nfqws2-strategy-blockcheck_2.0.0-ea-1+rust14_mipsel-3.4_kn.ipk
-Size: 337841
-SHA256sum: 05f0562078ee6cba0e6976de4b75db395269a251c0a2d9e138c8047e355c71b9
+Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust18), curl
+Filename: nfqws2-strategy-blockcheck_2.0.0-ea-1+rust18_mipsel-3.4_kn.ipk
+Size: 337909
+SHA256sum: be02e5bbe62d961ee37d0ac0bc2f7872c14f936930ce36bdcabb5f8e24d3a64f
 
 Package: nfqws2-strategy-strategies
-Version: 2.0.0-ea-1+rust14
+Version: 2.0.0-ea-1+rust18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
-Installed-Size: 829039
+Installed-Size: 824943
 Description: Compact router panel strategies module
-Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust14)
-Filename: nfqws2-strategy-strategies_2.0.0-ea-1+rust14_mipsel-3.4_kn.ipk
-Size: 402008
-SHA256sum: 0a11d0655006b256e5c7604e95d40b9201165e3890326ef6f64617c7a24c86f5
+Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust18)
+Filename: nfqws2-strategy-strategies_2.0.0-ea-1+rust18_mipsel-3.4_kn.ipk
+Size: 402045
+SHA256sum: c8b33ba6c6c2aa2593de18ec28e920ce8b240bc36b2843436935776d642e020d
 
 Package: nfqws2-strategy-geo
-Version: 2.0.0-ea-1+rust14
+Version: 2.0.0-ea-1+rust18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 441877
 Description: Compact router panel geo module
-Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust14), curl
-Filename: nfqws2-strategy-geo_2.0.0-ea-1+rust14_mipsel-3.4_kn.ipk
-Size: 217044
-SHA256sum: ffa63c76bc8764b4a3255fddc2bca91d3d62dfa56591ea764b7d3b30b6ab5878
+Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust18), curl
+Filename: nfqws2-strategy-geo_2.0.0-ea-1+rust18_mipsel-3.4_kn.ipk
+Size: 217047
+SHA256sum: 1501dd27ab794983206763b4ef0a95bcc89d972156968fbee59c30a0e4b959d4
 
 Package: nfqws2-strategy-trace
-Version: 2.0.0-ea-1+rust14
+Version: 2.0.0-ea-1+rust18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 716784
 Description: Connection tracing and packet capture
-Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust14), tcpdump
-Filename: nfqws2-strategy-trace_2.0.0-ea-1+rust14_mipsel-3.4_kn.ipk
-Size: 347257
-SHA256sum: 23ec6212b6a3dca0f49fbeca48ae31acfad5fa79bc1225f7b8e7ca50f762edc1
+Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust18), tcpdump
+Filename: nfqws2-strategy-trace_2.0.0-ea-1+rust18_mipsel-3.4_kn.ipk
+Size: 347232
+SHA256sum: 544ed1d76ff80bbaca749465b9e27ecbea8a4e2171fdbc4314ae02e60ef23b84
 
 Package: nfqws2-strategy-tgws
-Version: 2.0.0-ea-1+rust14
+Version: 2.0.0-ea-1+rust18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 2577805
 Description: Telegram MTProto over TLS WebSocket
-Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust14), ca-certificates
-Filename: nfqws2-strategy-tgws_2.0.0-ea-1+rust14_mipsel-3.4_kn.ipk
-Size: 1178964
-SHA256sum: 2fa93347801412284f7dd661ec39024e5b487fafe65cdc94079b1440be3bb18b
+Depends: nfqws2-strategy-compact (= 2.0.0-ea-1+rust18), ca-certificates
+Filename: nfqws2-strategy-tgws_2.0.0-ea-1+rust18_mipsel-3.4_kn.ipk
+Size: 1178918
+SHA256sum: 62764ccd45abb0b5eb9f07992710e1ea853d1ccd206d0c7bfd2f1e5208444fd0

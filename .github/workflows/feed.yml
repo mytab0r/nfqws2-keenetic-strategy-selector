@@ -1,0 +1,140 @@
+name: feed
+
+on:
+  push:
+    branches: [rust]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: feed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-feed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract version from CHANGELOG
+        id: version
+        run: |
+          VERSION=$(grep -E '^## \[[0-9]' CHANGELOG.md | head -1 | sed -E 's/## \[([^\]]+)\].*/\1/')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Version: $VERSION"
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: rust-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Cache musl toolchain
+        uses: actions/cache@v4
+        with:
+          path: /tmp/musl-toolchain
+          key: musl-mipsel-sf-${{ hashFiles('.github/workflows/feed.yml') }}
+          restore-keys: |
+            musl-mipsel-sf-
+
+      - name: Download and prepare musl soft-float toolchain
+        if: steps.cache-musl-toolchain.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          mkdir -p /tmp/musl-toolchain
+          cd /tmp/musl-toolchain
+          curl -fsSL https://musl.cc/mipsel-linux-muslsf-cross.tgz | tar -xz
+          # Find libgcc_eh.a and copy as libunwind.a (required for std linking)
+          find . -name 'libgcc_eh.a' -exec cp {} {}.libunwind.a \;
+          find . -name 'libgcc_eh.a' -execdir cp {} libunwind.a \;
+
+      - name: Set up musl toolchain environment
+        run: |
+          set -eu
+          TOOLCHAIN_DIR=$(find /tmp/musl-toolchain -maxdepth 1 -type d -name 'mipsel-linux-muslsf-cross*' | head -1)
+          echo "TOOLCHAIN_DIR=$TOOLCHAIN_DIR" >> $GITHUB_ENV
+          echo "CC_mipsel_unknown_linux_musl=$TOOLCHAIN_DIR/bin/mipsel-linux-musl-gcc" >> $GITHUB_ENV
+          echo "AR_mipsel_unknown_linux_musl=$TOOLCHAIN_DIR/bin/mipsel-linux-musl-ar" >> $GITHUB_ENV
+          echo "CARGO_TARGET_MIPSEL_UNKNOWN_LINUX_MUSL_LINKER=$TOOLCHAIN_DIR/bin/mipsel-linux-musl-gcc" >> $GITHUB_ENV
+
+      - name: Install Node.js and build frontend
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend (compact)
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build:compact
+
+      - name: Build Rust compact panel for mipsel
+        run: |
+          sh scripts/build-rust-compact.sh mipsel mipsel-3.4_kn "${{ steps.version.outputs.version }}"
+
+      - name: Prepare feed directory
+        run: |
+          mkdir -p feed-stage/mipsel-3.4_kn
+          # Copy new version feed
+          cp -r dist/rust-feeds/mipsel-3.4_kn/${{ steps.version.outputs.version }}/* feed-stage/mipsel-3.4_kn/
+
+      - name: Merge with existing gh-pages feed
+        id: merge
+        run: |
+          set -eu
+          # Fetch gh-pages if exists
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch origin gh-pages:gh-pages 2>/dev/null || true
+            if [ -d "gh-pages/mipsel-3.4_kn" ]; then
+              # Copy existing versions (excluding the one we just built)
+              for d in gh-pages/mipsel-3.4_kn/*/; do
+                [ -d "$d" ] || continue
+                version_name=$(basename "$d")
+                if [ "$version_name" != "${{ steps.version.outputs.version }}" ]; then
+                  cp -r "$d" feed-stage/mipsel-3.4_kn/
+                fi
+              done
+            fi
+          fi
+
+      - name: Regenerate merged Packages and Packages.gz
+        run: |
+          set -eu
+          cd feed-stage/mipsel-3.4_kn
+          # Combine all Packages files
+          cat */Packages > Packages 2>/dev/null || true
+          gzip -c Packages > Packages.gz
+
+      - name: Verify feed
+        run: |
+          set -eu
+          # Check Packages.gz exists and is valid
+          test -f feed-stage/mipsel-3.4_kn/Packages.gz
+          gzip -t feed-stage/mipsel-3.4_kn/Packages.gz
+          # Check package entry
+          zcat feed-stage/mipsel-3.4_kn/Packages.gz | grep -E '^Package: nfqws2-strategy-compact$' -A 1 | grep -E '^Version: 2\.0\.0-ea-1\+rust9'
+          echo "Feed verification passed"
+
+      - name: Deploy to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./feed-stage
+          destination_dir: /
+          keep_files: true
+          force_orphan: false
+          commit_message: "feed: add ${{ steps.version.outputs.version }} for mipsel-3.4_kn"
+
+      - name: Verify deployed feed
+        run: |
+          sleep 10
+          curl -f "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/mipsel-3.4_kn/Packages.gz" -o /tmp/deployed.gz
+          gzip -t /tmp/deployed.gz
+          zcat /tmp/deployed.gz | grep -E '^Package: nfqws2-strategy-compact$' -A 1 | grep -E '^Version: 2\.0\.0-ea-1\+rust9'
+          echo "Deployed feed verified successfully"

@@ -87,10 +87,28 @@ jobs:
             const codeScanning = parseAlerts(process.env.CODE_SCANNING_FILE, process.env.CODE_SCANNING_CODE);
             const secretScanning = parseAlerts(process.env.SECRET_SCANNING_FILE, process.env.SECRET_SCANNING_CODE);
 
-            function countBySeverity(items, severityField = 'severity') {
+            // Code scanning reports severity under rule.severity, but default setup
+            // also uses rule.security_severity_level, and dependabot nests it under
+            // security_advisory.severity. Try the known spots instead of one path,
+            // otherwise every alert silently counts as zero.
+            function severityOf(item) {
+              const spots = [
+                item.rule?.security_severity_level,
+                item.rule?.severity,
+                item.security_advisory?.severity,
+                item.severity,
+              ];
+              for (const spot of spots) {
+                const sev = String(spot || '').toLowerCase();
+                if (sev) return sev;
+              }
+              return '';
+            }
+
+            function countBySeverity(items) {
               const counts = { critical: 0, high: 0, medium: 0, low: 0 };
               for (const item of items) {
-                const sev = (item[severityField] || '').toLowerCase();
+                const sev = severityOf(item);
                 if (counts.hasOwnProperty(sev)) counts[sev]++;
               }
               return counts;
@@ -105,9 +123,9 @@ jobs:
               }).join('\n');
             }
 
-            const depCounts = countBySeverity(dependabot.items, 'security_advisory.severity');
-            const codeCounts = countBySeverity(codeScanning.items, 'rule.severity');
-            const secretCounts = countBySeverity(secretScanning.items, 'secret_type');
+            const depCounts = countBySeverity(dependabot.items);
+            const codeCounts = countBySeverity(codeScanning.items);
+            const secretCounts = countBySeverity(secretScanning.items);
 
             const depTop = formatTop(dependabot.items, 10,
               i => i.security_advisory?.package?.name || i.dependency?.package?.name || 'unknown',
@@ -153,7 +171,11 @@ jobs:
             });
             const existing = issues.find(i => i.title === 'Security sweep');
 
-            if (totalCritical === 0 && totalHigh === 0 && totalMedium === 0 && totalLow === 0) {
+            // An endpoint we could not read is not a clean sweep: report it rather
+            // than hide the blind spot behind a closed issue.
+            const blind = [dependabot.note, codeScanning.note, secretScanning.note].filter(Boolean);
+            const alertsSeen = dependabot.items.length + codeScanning.items.length + secretScanning.items.length;
+            if (alertsSeen === 0 && blind.length === 0) {
               if (existing) {
                 await github.rest.issues.update({
                   owner, repo, issue_number: existing.number,

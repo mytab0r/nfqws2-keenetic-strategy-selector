@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build-feed:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, n2s-lab]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,39 +34,10 @@ jobs:
         with:
           key: rust-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Cache musl toolchain
-        uses: actions/cache@v4
-        with:
-          path: /tmp/musl-toolchain
-          key: musl-mipsel-sf-${{ hashFiles('.github/workflows/feed.yml') }}
-          restore-keys: |
-            musl-mipsel-sf-
-
-      - name: Download and prepare musl soft-float toolchain
-        if: steps.cache-musl-toolchain.outputs.cache-hit != 'true'
-        run: |
-          set -eu
-          mkdir -p /tmp/musl-toolchain
-          cd /tmp/musl-toolchain
-          # Try multiple mirrors with retries
-          for url in \
-            "https://musl.cc/mipsel-linux-muslsf-cross.tgz" \
-            "https://more.musl.cc/10/x86_64-linux-musl/mipsel-linux-muslsf-cross.tgz"; do
-            echo "Trying $url"
-            if curl -fsSL --retry 3 --retry-delay 10 --connect-timeout 30 --max-time 300 "$url" | tar -xz; then
-              echo "Downloaded from $url"
-              break
-            fi
-            echo "Failed, trying next mirror..."
-          done
-          # Find libgcc_eh.a and copy as libunwind.a (required for std linking)
-          find . -name 'libgcc_eh.a' -exec cp {} {}.libunwind.a \;
-          find . -name 'libgcc_eh.a' -execdir cp {} libunwind.a \;
-
       - name: Set up musl toolchain environment
         run: |
           set -eu
-          TOOLCHAIN_DIR=$(find /tmp/musl-toolchain -maxdepth 1 -type d -name 'mipsel-linux-muslsf-cross*' | head -1)
+          TOOLCHAIN_DIR="/mnt/data/n2s-lab/mipsel-linux-muslsf-cross"
           echo "TOOLCHAIN_DIR=$TOOLCHAIN_DIR" >> $GITHUB_ENV
           echo "CC_mipsel_unknown_linux_musl=$TOOLCHAIN_DIR/bin/mipsel-linux-musl-gcc" >> $GITHUB_ENV
           echo "AR_mipsel_unknown_linux_musl=$TOOLCHAIN_DIR/bin/mipsel-linux-musl-ar" >> $GITHUB_ENV
@@ -141,6 +112,44 @@ jobs:
           force_orphan: false
           commit_message: "feed: add ${{ steps.version.outputs.version }} for mipsel-3.4_kn"
 
+      - name: Create or update GitHub Release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          VERSION="${{ steps.version.outputs.version }}"
+          TAG="v$VERSION"
+          NOTES=$(sh scripts/release-notes.sh "$VERSION" CHANGELOG.md)
+          echo "notes<<EOF" >> $GITHUB_OUTPUT
+          echo "$NOTES" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          
+          # Check if release exists
+          if gh release view "$TAG" --repo mytab0r/nfqws2-keenetic-strategy-selector >/dev/null 2>&1; then
+            echo "Release $TAG exists, updating..."
+            gh release edit "$TAG" --repo mytab0r/nfqws2-keenetic-strategy-selector --notes-file <(echo "$NOTES")
+          else
+            echo "Creating new release $TAG..."
+            gh release create "$TAG" --repo mytab0r/nfqws2-keenetic-strategy-selector --title "$VERSION" --notes-file <(echo "$NOTES")
+          fi
+
+      - name: Upload IPK assets to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          VERSION="${{ steps.version.outputs.version }}"
+          TAG="v$VERSION"
+          # Upload all 7 ipks + Packages.gz from the new version directory
+          for f in dist/rust-feeds/mipsel-3.4_kn/$VERSION/*.ipk dist/rust-feeds/mipsel-3.4_kn/$VERSION/Packages.gz; do
+            if [ -f "$f" ]; then
+              echo "Uploading $f"
+              gh release upload "$TAG" --repo mytab0r/nfqws2-keenetic-strategy-selector "$f" --clobber
+            fi
+          done
+
       - name: Verify deployed feed
         run: |
           sleep 10
@@ -148,3 +157,10 @@ jobs:
           gzip -t /tmp/deployed.gz
           zcat /tmp/deployed.gz | grep -E '^Package: nfqws2-strategy-compact$' -A 1 | grep -E '^Version: 2\.0\.0-ea-1\+rust9'
           echo "Deployed feed verified successfully"
+
+      - name: Report release info
+        if: always()
+        run: |
+          echo "Release URL: https://github.com/mytab0r/nfqws2-keenetic-strategy-selector/releases/tag/v${{ steps.version.outputs.version }}"
+          echo "Release notes (first 2 lines):"
+          zcat feed-stage/mipsel-3.4_kn/Packages.gz | head -20

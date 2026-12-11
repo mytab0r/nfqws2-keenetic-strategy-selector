@@ -48,8 +48,17 @@ jobs:
           set -eu
           mkdir -p /tmp/musl-toolchain
           cd /tmp/musl-toolchain
-          # Use more.musl.cc mirror which is more reliable
-          curl -fsSL https://more.musl.cc/10/x86_64-linux-musl/mipsel-linux-muslsf-cross.tgz | tar -xz
+          # Try multiple mirrors with retries
+          for url in \
+            "https://musl.cc/mipsel-linux-muslsf-cross.tgz" \
+            "https://more.musl.cc/10/x86_64-linux-musl/mipsel-linux-muslsf-cross.tgz"; do
+            echo "Trying $url"
+            if curl -fsSL --retry 3 --retry-delay 10 --connect-timeout 30 --max-time 300 "$url" | tar -xz; then
+              echo "Downloaded from $url"
+              break
+            fi
+            echo "Failed, trying next mirror..."
+          done
           # Find libgcc_eh.a and copy as libunwind.a (required for std linking)
           find . -name 'libgcc_eh.a' -exec cp {} {}.libunwind.a \;
           find . -name 'libgcc_eh.a' -execdir cp {} libunwind.a \;

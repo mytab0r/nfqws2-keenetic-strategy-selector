@@ -71,11 +71,16 @@ pub(super) fn run(cmd: &str, cfg: &Config, args: Vec<String>) -> io::Result<()> 
         }
         let store = nfqws2_store::Store::open(&cfg.data_dir)?;
         if let [flag, port] = args.as_slice() {
-            if flag == "--parked-guard" && matches!(cmd, "prepare-go-routing" | "release-go-routing") {
-                let port = port.parse().map_err(|_| super::invalid("неверный порт Go-панели"))?;
+            if flag == "--parked-guard"
+                && matches!(cmd, "prepare-go-routing" | "release-go-routing")
+            {
+                let port = port
+                    .parse()
+                    .map_err(|_| super::invalid("неверный порт Go-панели"))?;
                 let run = &nfqws2_router_command::System;
                 if cmd == "prepare-go-routing" {
-                    let armed = nfqws2_awg_rules::kernel::handoff::arm_parked_guard(&store, run, port)?;
+                    let armed =
+                        nfqws2_awg_rules::kernel::handoff::arm_parked_guard(&store, run, port)?;
                     println!("{}", if armed { "armed" } else { "ordinary" });
                 } else {
                     nfqws2_awg_rules::kernel::handoff::release_parked_guard(&store, run, port)?;
@@ -97,7 +102,8 @@ pub(super) fn run(cmd: &str, cfg: &Config, args: Vec<String>) -> io::Result<()> 
         if cmd == "release-go-routing" {
             if args.as_slice() == ["--accept-parked-guard"] {
                 nfqws2_awg_rules::kernel::handoff::finish_parked_guard(
-                    &store, &nfqws2_router_command::System,
+                    &store,
+                    &nfqws2_router_command::System,
                 )?;
                 println!("accepted");
                 return Ok(());

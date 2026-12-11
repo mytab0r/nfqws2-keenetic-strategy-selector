@@ -323,10 +323,12 @@ impl Gate {
 
     pub(super) fn named_transport_failure(&self) -> Option<FailedRoute> {
         let state = self.0.try_read().ok()?;
-        (state.updating == Update::Idle && state.last_failure == Some(state.epoch)).then_some(FailedRoute {
-            epoch: state.epoch,
-            generation: state.generation,
-        })
+        (state.updating == Update::Idle && state.last_failure == Some(state.epoch)).then_some(
+            FailedRoute {
+                epoch: state.epoch,
+                generation: state.generation,
+            },
+        )
     }
 
     pub(super) fn replay_publication(&self) -> Option<RoutePublication> {

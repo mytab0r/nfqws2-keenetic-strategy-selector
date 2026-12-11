@@ -47,8 +47,10 @@ pub use disabled::{
     replace_active_profile_with_disabled_target, DormantFirmwareAnswer, DormantFirmwareDns,
     DormantFirmwareProof,
 };
+pub(super) use established_name::{
+    clear as clear_established_name, reassert as reassert_established_name,
+};
 pub use established_name::{established_warm_client, established_warm_owner};
-pub(super) use established_name::{clear as clear_established_name, reassert as reassert_established_name};
 use named::SealedTransportPair;
 pub(super) use named::TransportClaims as NamedTransportClaims;
 pub use named::{
@@ -4509,7 +4511,15 @@ fn transition_with_retry_proof(
     };
     verify_current()?;
     super::acceleration::transition(db, tx, run, current, desired, || {
-        super::switch_routes_checked(db, tx, run, current, desired, Some(fallback), (Some(&writer), None))
+        super::switch_routes_checked(
+            db,
+            tx,
+            run,
+            current,
+            desired,
+            Some(fallback),
+            (Some(&writer), None),
+        )
     })
 }
 

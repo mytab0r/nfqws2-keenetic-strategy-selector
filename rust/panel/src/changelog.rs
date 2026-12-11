@@ -1,10 +1,10 @@
-use axum::{Json, Router, routing::get};
-use axum::extract::State;
-use serde::{Deserialize, Serialize};
 use crate::constants::{REPO, VERSION};
 use crate::http::Shared;
-use crate::release_assets::{download, owner_repo, bad};
-use std::time::{SystemTime, UNIX_EPOCH, Duration};
+use crate::release_assets::{bad, download, owner_repo};
+use axum::extract::State;
+use axum::{routing::get, Json, Router};
+use serde::{Deserialize, Serialize};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub fn routes() -> Router<Shared> {
     Router::new().route("/api/changelog", get(get_changelog))
@@ -162,7 +162,12 @@ async fn fetch_from_github(repo: &str, build_version: &str) -> std::io::Result<C
 fn parse_github_release(release: &GitHubRelease) -> (String, String) {
     let version = release.tag_name.trim_start_matches('v').to_string();
     // Parse date from published_at (ISO 8601)
-    let date = release.published_at.split('T').next().unwrap_or("").to_string();
+    let date = release
+        .published_at
+        .split('T')
+        .next()
+        .unwrap_or("")
+        .to_string();
     (version, date)
 }
 
@@ -297,7 +302,9 @@ fn parse_changelog(build_version: &str) -> ChangelogResponse {
                 text,
             });
 
-            if version == build_version || version.trim_start_matches('v') == build_version.trim_start_matches('v') {
+            if version == build_version
+                || version.trim_start_matches('v') == build_version.trim_start_matches('v')
+            {
                 // Current version - already handled by frontend
             }
         } else {
@@ -329,7 +336,10 @@ fn parse_version_heading(line: &str) -> (String, String) {
         };
         (version, date)
     } else {
-        (line.trim_matches(|c| c == '[' || c == ']').to_string(), String::new())
+        (
+            line.trim_matches(|c| c == '[' || c == ']').to_string(),
+            String::new(),
+        )
     }
 }
 
@@ -343,21 +353,39 @@ mod tests {
 
     #[test]
     fn test_parse_version_heading() {
-        assert_eq!(parse_version_heading("## [v1.9.1] — 2026-11-21"), ("v1.9.1".to_string(), "2026-11-21".to_string()));
-        assert_eq!(parse_version_heading("## [Unreleased]"), ("Unreleased".to_string(), "".to_string()));
-        assert_eq!(parse_version_heading("## [v1.8.0] - 2026-10-15"), ("v1.8.0".to_string(), "2026-10-15".to_string()));
+        assert_eq!(
+            parse_version_heading("## [v1.9.1] — 2026-11-21"),
+            ("v1.9.1".to_string(), "2026-11-21".to_string())
+        );
+        assert_eq!(
+            parse_version_heading("## [Unreleased]"),
+            ("Unreleased".to_string(), "".to_string())
+        );
+        assert_eq!(
+            parse_version_heading("## [v1.8.0] - 2026-10-15"),
+            ("v1.8.0".to_string(), "2026-10-15".to_string())
+        );
     }
 
     #[test]
     fn test_parse_version_heading_em_dash() {
-        assert_eq!(parse_version_heading("## [v1.9.1] — 2026-11-21"), ("v1.9.1".to_string(), "2026-11-21".to_string()));
+        assert_eq!(
+            parse_version_heading("## [v1.9.1] — 2026-11-21"),
+            ("v1.9.1".to_string(), "2026-11-21".to_string())
+        );
     }
 
     #[test]
     fn test_strip_bold() {
-        assert_eq!(strip_bold_markers("**Четыре режима**".to_string()), "Четыре режима");
+        assert_eq!(
+            strip_bold_markers("**Четыре режима**".to_string()),
+            "Четыре режима"
+        );
         assert_eq!(strip_bold_markers("normal text".to_string()), "normal text");
-        assert_eq!(strip_bold_markers("**bold** and **more**".to_string()), "bold and more");
+        assert_eq!(
+            strip_bold_markers("**bold** and **more**".to_string()),
+            "bold and more"
+        );
     }
 
     #[test]
@@ -418,7 +446,8 @@ mod tests {
 - Feature B
 
 ### Fixed
-- Bug C"###.to_string();
+- Bug C"###
+            .to_string();
         let (sections, text) = parse_release_body(body);
         assert_eq!(sections.len(), 2);
         assert_eq!(sections[0].title, "Added");
@@ -434,7 +463,10 @@ mod tests {
         let (sections, text) = parse_release_body(body);
         assert_eq!(sections.len(), 1);
         assert_eq!(sections[0].title, "Изменения");
-        assert_eq!(sections[0].items, vec!["Just some text", "Item 1", "Item 2"]);
+        assert_eq!(
+            sections[0].items,
+            vec!["Just some text", "Item 1", "Item 2"]
+        );
         assert!(text.is_empty());
     }
 
@@ -443,11 +475,15 @@ mod tests {
         let body = r###"Intro text
 ### Added
 - Feature A
-Trailing text"###.to_string();
+Trailing text"###
+            .to_string();
         let (sections, text) = parse_release_body(body);
         assert_eq!(sections.len(), 1);
         assert_eq!(sections[0].title, "Added");
-        assert_eq!(sections[0].items, vec!["Intro text", "Feature A", "Trailing text"]);
+        assert_eq!(
+            sections[0].items,
+            vec!["Intro text", "Feature A", "Trailing text"]
+        );
         assert!(text.is_empty());
     }
 
@@ -463,7 +499,10 @@ Trailing text"###.to_string();
         };
         assert!(is_cache_expired(&entry));
 
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
         let fresh = CacheEntry {
             response: ChangelogResponse {
                 version: "test".to_string(),
@@ -478,7 +517,10 @@ Trailing text"###.to_string();
     #[test]
     fn test_changelog_uses_our_repo_constant() {
         // Verify the changelog module uses our repository constant, not upstream
-        assert_eq!(crate::constants::REPO, "mytab0r/nfqws2-keenetic-strategy-selector");
+        assert_eq!(
+            crate::constants::REPO,
+            "mytab0r/nfqws2-keenetic-strategy-selector"
+        );
         assert!(!crate::constants::REPO.contains("Omn1z"));
     }
 }

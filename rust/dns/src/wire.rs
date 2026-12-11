@@ -1,6 +1,6 @@
 //! The DNS header and resource-record fields used by the wire cache.
-pub(crate) mod routes;
 mod ptr;
+pub(crate) mod routes;
 pub use ptr::ptr_records;
 use std::{collections::HashSet, io, net::Ipv4Addr, ops::Range};
 pub(crate) fn bad(message: &str) -> io::Error {

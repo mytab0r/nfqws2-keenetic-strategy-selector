@@ -342,7 +342,11 @@ fn routed_native_mtu_keeps_authenticated_reserve_when_primary_has_no_wan() {
         set_mtu(mtu);
         recover(evidence(reserve, mtu)).unwrap(); // The launch marker is still pending.
         stage(&db, mtu, true);
-        set_mtu(if reversing { change.after } else { change.before });
+        set_mtu(if reversing {
+            change.after
+        } else {
+            change.before
+        });
         recover(evidence(reserve, mtu)).unwrap();
         set_mtu(mtu);
         recover(evidence(primary, mtu)).unwrap();
@@ -367,10 +371,12 @@ fn routed_native_mtu_keeps_authenticated_reserve_when_primary_has_no_wan() {
             PRIMARY
         );
         operate_at(&db, &runner, Operation::Refresh, now, |cfg, iface| {
-            Ok(peer(cfg, iface)?.with_direct_backup(Some(RoutedDirectBackup {
-                primary,
-                peer: evidence(reserve, mtu),
-            })))
+            Ok(
+                peer(cfg, iface)?.with_direct_backup(Some(RoutedDirectBackup {
+                    primary,
+                    peer: evidence(reserve, mtu),
+                })),
+            )
         })
         .unwrap();
         assert_eq!(path(&router, LEARNED), "awg0");

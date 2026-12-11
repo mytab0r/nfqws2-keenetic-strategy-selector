@@ -2,35 +2,33 @@
 mod client;
 pub use client::run_launcher;
 pub use client::{
-    native_full_reserve_draft,
-    active_named_replacement_fingerprint, resolve_active_named_replacement,
-    resolve_initial_named_active_replacement,
-    validate_active_named_replacement, validate_warm_named_ipv6, verify_warm_named_ipv4_failure,
-    active_client_iface,
-    active_replacement_allowed, active_replacement_endpoint, active_replacement_fingerprint,
-    active_replacement_numeric_pool, active_replacement_startup_binding, ActiveReplacementNumericPool,
-    active_replacement_nested_mtu, active_replacement_source, active_replacement_topology,
-    active_replacement_transport_stamp, active_replacement_underlay_identity, client_peer,
-    disabled_active_replacement_target,
+    active_client_iface, active_named_replacement_fingerprint, active_replacement_allowed,
+    active_replacement_endpoint, active_replacement_fingerprint, active_replacement_nested_mtu,
+    active_replacement_numeric_pool, active_replacement_source, active_replacement_startup_binding,
+    active_replacement_topology, active_replacement_transport_stamp,
+    active_replacement_underlay_identity, client_peer, disabled_active_replacement_target,
     exact_route_hostname, finish_routed_mtu, inspect_physical_wan, named_reconnect_profile,
-    nested_socket_selector, owns_unselected_nested_socket, owns_withdrawn_permanent_socket, pending_routed_mtu,
-    persist_active_replacement_locked, physical_wan, read_active_replacement_launch,
-    routed_combined_endpoint_mtu_profile, routed_endpoint_initial_pending,
-    routed_endpoint_named_allowed, routed_endpoint_predecessor_change,
-    routed_endpoint_previous_reserve_allowed, routed_endpoint_retry_pool,
-    routed_hostname_addresses, routed_legacy_edit_profile, routed_mtu_launch_pending,
-    routed_native_mtu_edit_profile, routed_nested_mtu_edit_profile, routed_permanent_disable_outer, routing_direct_backup_pool,
-    routing_direct_literal_pool, routing_permanent_nested_reserve, transport_endpoints,
-    ActiveReplacementLaunchLease, ActiveReplacementLaunchMode, ActiveReplacementLaunchPin,
-    ActiveReplacementPeer, ActiveReplacementPreparation,
-    ActiveReplacementStage, ActiveReplacementUnderlay, ClientRecoveryPass,
-    DeleteReplacementPersistenceUncertain, EndpointBackupsPersistenceUncertain, Failover,
-    FailoverGraph, NamedReconnectInput, NamedReconnectRequest, NamedReconnectTarget,
-    NativeNestedRemovalScope, NativeRemovalSeal, PreparedRoutedEndpointEdit,
-    ResolvedNamedReconnect, RoutedDirectBackup, RoutedDirectOutage, RoutedDisable, RoutedEndpointEdit, RoutedEndpointLaunch,
-    RoutedEndpointPredecessor, RoutedImplicitMtu, RoutedLegacyPredecessor, RoutedMtuChange,
-    RoutedMtuOuter, RoutedMtuPeer, RoutedNestedTransport, RoutedPermanentHold, TransportBypassProof,
-    ACTIVE_REPLACEMENT_FIELD, ACTIVE_REPLACEMENT_LAUNCH_FILE, ACTIVE_REPLACEMENT_LAUNCH_LIMIT,
+    native_full_reserve_draft, nested_socket_selector, owns_unselected_nested_socket,
+    owns_withdrawn_permanent_socket, pending_routed_mtu, persist_active_replacement_locked,
+    physical_wan, read_active_replacement_launch, resolve_active_named_replacement,
+    resolve_initial_named_active_replacement, routed_combined_endpoint_mtu_profile,
+    routed_endpoint_initial_pending, routed_endpoint_named_allowed,
+    routed_endpoint_predecessor_change, routed_endpoint_previous_reserve_allowed,
+    routed_endpoint_retry_pool, routed_hostname_addresses, routed_legacy_edit_profile,
+    routed_mtu_launch_pending, routed_native_mtu_edit_profile, routed_nested_mtu_edit_profile,
+    routed_permanent_disable_outer, routing_direct_backup_pool, routing_direct_literal_pool,
+    routing_permanent_nested_reserve, transport_endpoints, validate_active_named_replacement,
+    validate_warm_named_ipv6, verify_warm_named_ipv4_failure, ActiveReplacementLaunchLease,
+    ActiveReplacementLaunchMode, ActiveReplacementLaunchPin, ActiveReplacementNumericPool,
+    ActiveReplacementPeer, ActiveReplacementPreparation, ActiveReplacementStage,
+    ActiveReplacementUnderlay, ClientRecoveryPass, DeleteReplacementPersistenceUncertain,
+    EndpointBackupsPersistenceUncertain, Failover, FailoverGraph, NamedReconnectInput,
+    NamedReconnectRequest, NamedReconnectTarget, NativeNestedRemovalScope, NativeRemovalSeal,
+    PreparedRoutedEndpointEdit, ResolvedNamedReconnect, RoutedDirectBackup, RoutedDirectOutage,
+    RoutedDisable, RoutedEndpointEdit, RoutedEndpointLaunch, RoutedEndpointPredecessor,
+    RoutedImplicitMtu, RoutedLegacyPredecessor, RoutedMtuChange, RoutedMtuOuter, RoutedMtuPeer,
+    RoutedNestedTransport, RoutedPermanentHold, TransportBypassProof, ACTIVE_REPLACEMENT_FIELD,
+    ACTIVE_REPLACEMENT_LAUNCH_FILE, ACTIVE_REPLACEMENT_LAUNCH_LIMIT,
 };
 mod conf;
 pub use conf::effective_protocol_version;
@@ -213,7 +211,10 @@ fn shared_routing_settings(doc: &Value) -> Value {
         "include" | "exclude" => "zones",
         mode => mode,
     };
-    let mtu = source["mtu"].as_u64().filter(|mtu| *mtu > 0).unwrap_or(1420);
+    let mtu = source["mtu"]
+        .as_u64()
+        .filter(|mtu| *mtu > 0)
+        .unwrap_or(1420);
     json!({
         "mode": mode,
         "mtu": mtu,
@@ -360,7 +361,10 @@ pub fn peer_export(db: &Store, id: &str, format: &str) -> io::Result<(String, St
         "" | "conf" => Ok((text, format!("{stem}.conf"))),
         "vpn" => {
             let mtu = tunnel_mtu(cfg, &row["config"]["routing"]);
-            Ok((vpn::encode(cfg, peer, text, stem, mtu)?, format!("{stem}.vpn")))
+            Ok((
+                vpn::encode(cfg, peer, text, stem, mtu)?,
+                format!("{stem}.vpn"),
+            ))
         }
         _ => Err(invalid("неизвестный формат экспорта")),
     }

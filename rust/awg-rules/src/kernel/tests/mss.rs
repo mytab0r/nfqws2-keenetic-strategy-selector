@@ -359,10 +359,16 @@ fn routed_primary_port_edit_needs_exact_owned_tuple_and_kernel_ack() {
         let mut fw = router.0.lock().unwrap();
         fw.fail_after = Some(fw.changes + 1);
     }
-    assert!(
-        operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, peer, proof)
-            .is_err(),
-    );
+    assert!(operate_with_redirect_and_mtu(
+        &db,
+        &router,
+        Operation::Recover,
+        None,
+        None,
+        peer,
+        proof
+    )
+    .is_err(),);
     assert!(pending_mtu_edit(&db).unwrap());
     assert_eq!(path(&router, "203.0.113.12"), "blackhole");
     operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, peer, proof)

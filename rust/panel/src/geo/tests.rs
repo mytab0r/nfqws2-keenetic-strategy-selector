@@ -243,9 +243,11 @@ fn routing_snapshots_merge_real_databases_and_reject_corruption() {
                 .unwrap(),
             ["2.test", "3.test"]
         );
-        assert!(routing_entries(&state.config.data_dir, "geosite", "unknown")
-            .unwrap()
-            .is_empty());
+        assert!(
+            routing_entries(&state.config.data_dir, "geosite", "unknown")
+                .unwrap()
+                .is_empty()
+        );
     } else {
         assert!(routing_entries(&state.config.data_dir, "geosite", "GROUP").is_err());
     }

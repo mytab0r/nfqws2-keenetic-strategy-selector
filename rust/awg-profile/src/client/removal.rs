@@ -2129,7 +2129,9 @@ impl Runtime {
             let row = find(&doc, &owner.id)?;
             let spec = saved_specification(&doc, row, false)?;
             let peer = linux::observed_warm_direct_peer(self, &spec, &row["config"], owner)?;
-            if peer.endpoint != endpoint || !self.verifies_live_wan_path(endpoint, peer.socket_mark, wan, true) {
+            if peer.endpoint != endpoint
+                || !self.verifies_live_wan_path(endpoint, peer.socket_mark, wan, true)
+            {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
             Ok(peer)

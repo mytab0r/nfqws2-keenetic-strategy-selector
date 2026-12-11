@@ -1027,7 +1027,9 @@ fn inspect(db: &nfqws2_store::Store) -> io::Result<Value> {
     let saved = nfqws2_awg_profile::read(db)
         .map(|doc| doc["routing_revision"].as_u64().unwrap_or(0))
         .unwrap_or(0);
-    Ok(serde_json::json!({"ready":s.ready,"active":s.active,"pending_commit":s.pending_commit,"revision":s.revision,"applied_revision":s.revision,"saved_revision":saved}))
+    Ok(
+        serde_json::json!({"ready":s.ready,"active":s.active,"pending_commit":s.pending_commit,"revision":s.revision,"applied_revision":s.revision,"saved_revision":saved}),
+    )
 }
 async fn worker(s: &Shared) -> watch::Sender<usize> {
     let mut slot = s.route_kernel.worker.lock().await;
@@ -1282,27 +1284,46 @@ async fn worker(s: &Shared) -> watch::Sender<usize> {
             };
             if let Some((saved_rev, applied_rev)) = resync {
                 // Retry discipline: skip if same revision was attempted < 300s ago
-                static RESYNC_STATE: std::sync::Mutex<Option<(u64, Instant)>> = std::sync::Mutex::new(None);
-                let should_skip = RESYNC_STATE.lock().map(|mut guard| {
-                    if let Some((rev, when)) = *guard {
-                        if rev == saved_rev && when.elapsed() < Duration::from_secs(300) {
-                            return true;
+                static RESYNC_STATE: std::sync::Mutex<Option<(u64, Instant)>> =
+                    std::sync::Mutex::new(None);
+                let should_skip = RESYNC_STATE
+                    .lock()
+                    .map(|mut guard| {
+                        if let Some((rev, when)) = *guard {
+                            if rev == saved_rev && when.elapsed() < Duration::from_secs(300) {
+                                return true;
+                            }
                         }
-                    }
-                    *guard = Some((saved_rev, Instant::now()));
-                    false
-                }).unwrap_or(false);
+                        *guard = Some((saved_rev, Instant::now()));
+                        false
+                    })
+                    .unwrap_or(false);
                 if !should_skip {
-                    state.logs.append("awg2", "info", &format!("применение устаревшей ревизии маршрутов: сохранено {}, на роутере {}", saved_rev, applied_rev));
+                    state.logs.append(
+                        "awg2",
+                        "info",
+                        &format!(
+                            "применение устаревшей ревизии маршрутов: сохранено {}, на роутере {}",
+                            saved_rev, applied_rev
+                        ),
+                    );
                     let install_result = install_in_worker(&state).await;
                     match install_result {
                         Ok(()) => {
-                            state.logs.append("awg2", "info", &format!("ревизия {} успешно применена", saved_rev));
+                            state.logs.append(
+                                "awg2",
+                                "info",
+                                &format!("ревизия {} успешно применена", saved_rev),
+                            );
                             // Clear resync state on success
                             RESYNC_STATE.lock().map(|mut g| *g = None);
                         }
                         Err(e) => {
-                            state.logs.append("awg2", "warn", &format!("не удалось применить ревизию {}: {}", saved_rev, e));
+                            state.logs.append(
+                                "awg2",
+                                "warn",
+                                &format!("не удалось применить ревизию {}: {}", saved_rev, e),
+                            );
                         }
                     }
                 }
@@ -1393,7 +1414,10 @@ async fn command(s: Shared, op: Operation) -> Result<Json<Value>, ApiError> {
 }
 
 async fn install_in_worker(s: &Shared) -> Result<(), String> {
-    let generation = s.route_kernel.generation.load(std::sync::atomic::Ordering::Acquire);
+    let generation = s
+        .route_kernel
+        .generation
+        .load(std::sync::atomic::Ordering::Acquire);
     let (wake, _rx) = tokio::sync::watch::channel(generation);
     if let Err(e) = execute(s.clone(), Operation::Apply, wake.clone()).await {
         s.logs
@@ -1509,7 +1533,8 @@ pub(crate) async fn apply_saved(s: &Shared) -> Option<String> {
     let wanted = match nfqws2_awg_rules::routing_wanted(&s.store) {
         Ok(wanted) => wanted,
         Err(e) => {
-            s.logs.append("awg2", "warn", &format!("чтение политики: {e}"));
+            s.logs
+                .append("awg2", "warn", &format!("чтение политики: {e}"));
             return Some(e.to_string());
         }
     };

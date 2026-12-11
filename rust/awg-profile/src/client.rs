@@ -113,21 +113,19 @@ pub fn run_launcher(_: &std::path::Path, _: &str) -> io::Result<()> {
 }
 mod removal;
 pub use removal::{
-    active_named_replacement_fingerprint, resolve_active_named_replacement,
-    resolve_initial_named_active_replacement,
-    validate_active_named_replacement, validate_warm_named_ipv6, verify_warm_named_ipv4_failure,
-    active_replacement_allowed, active_replacement_endpoint, active_replacement_fingerprint,
-    active_replacement_numeric_pool, active_replacement_startup_binding, ActiveReplacementNumericPool,
-    active_replacement_nested_mtu, active_replacement_source, active_replacement_topology,
+    active_named_replacement_fingerprint, active_replacement_allowed, active_replacement_endpoint,
+    active_replacement_fingerprint, active_replacement_nested_mtu, active_replacement_numeric_pool,
+    active_replacement_source, active_replacement_startup_binding, active_replacement_topology,
     active_replacement_transport_stamp, active_replacement_underlay_identity,
-    disabled_active_replacement_target,
-    native_full_reserve_draft,
-    owns_unselected_nested_socket, persist_active_replacement_locked,
-    read_active_replacement_launch, ActiveReplacementLaunchLease, ActiveReplacementLaunchMode,
-    ActiveReplacementLaunchPin, ActiveReplacementPeer,
-    ActiveReplacementPreparation, ActiveReplacementStage, ActiveReplacementUnderlay,
-    DeleteReplacementPersistenceUncertain, NativeNestedRemovalScope, NativeRemovalSeal,
-    ACTIVE_REPLACEMENT_FIELD, ACTIVE_REPLACEMENT_LAUNCH_FILE, ACTIVE_REPLACEMENT_LAUNCH_LIMIT,
+    disabled_active_replacement_target, native_full_reserve_draft, owns_unselected_nested_socket,
+    persist_active_replacement_locked, read_active_replacement_launch,
+    resolve_active_named_replacement, resolve_initial_named_active_replacement,
+    validate_active_named_replacement, validate_warm_named_ipv6, verify_warm_named_ipv4_failure,
+    ActiveReplacementLaunchLease, ActiveReplacementLaunchMode, ActiveReplacementLaunchPin,
+    ActiveReplacementNumericPool, ActiveReplacementPeer, ActiveReplacementPreparation,
+    ActiveReplacementStage, ActiveReplacementUnderlay, DeleteReplacementPersistenceUncertain,
+    NativeNestedRemovalScope, NativeRemovalSeal, ACTIVE_REPLACEMENT_FIELD,
+    ACTIVE_REPLACEMENT_LAUNCH_FILE, ACTIVE_REPLACEMENT_LAUNCH_LIMIT,
 };
 mod settings;
 pub use settings::{
@@ -399,7 +397,9 @@ fn dormant_replacement_id(doc: &Value) -> Option<&str> {
         && owner["go_trial"] != true
         && owner["legacy_watchdog"] != true
         && committed.len() <= 1
-        && committed.iter().all(|v| v.as_str().is_some_and(|v| v != id))
+        && committed
+            .iter()
+            .all(|v| v.as_str().is_some_and(|v| v != id))
         && installed.iter().all(|v| committed.contains(v))
         && profile["applied_config"].is_null()
         && profile["config"]["routing"]["active"] == true
@@ -623,7 +623,10 @@ pub fn routed_permanent_disable_outer<'a>(
             && supervisor::pending_endpoint_restart(row)?.is_none())
     };
     if mode != "permanent"
-        || !matches!(s(&inner_cfg["routing"], "mode"), "full" | "zones" | "include" | "exclude")
+        || !matches!(
+            s(&inner_cfg["routing"], "mode"),
+            "full" | "zones" | "include" | "exclude"
+        )
         || !fixed_imported(inner_row)?
         || !fixed_imported(outer_row)?
         || outer_cfg["enabled"] != true
@@ -649,7 +652,12 @@ pub fn routed_permanent_disable_outer<'a>(
 
 /// Recognize a still-live companion between the verified payload withdrawal
 /// and exact socket cleanup. This only reads the current native receipt.
-pub fn owns_withdrawn_permanent_socket(doc: &Value, id: &str, iface: &str, until: std::time::Instant) -> bool {
+pub fn owns_withdrawn_permanent_socket(
+    doc: &Value,
+    id: &str,
+    iface: &str,
+    until: std::time::Instant,
+) -> bool {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (doc, id, iface, until);
@@ -826,7 +834,9 @@ fn retain_direct(
     let expected = active_replacement_fingerprint(doc, id)?;
     let managed = owned.get(id).ok_or_else(unavailable)?;
     let spec = enabled_spec_for_release(doc, row)?;
-    let (sample, outer) = managed.tunnel.active_replacement_peer(&spec, config, false, None)?;
+    let (sample, outer) = managed
+        .tunnel
+        .active_replacement_peer(&spec, config, false, None)?;
     if outer.is_some() || sample.owner.nested.is_some() || sample.fingerprint != expected {
         return Err(unavailable());
     }
@@ -859,9 +869,12 @@ fn retain_go_full_primary(
     }
     let managed = owned.get(id).ok_or_else(unavailable)?;
     let spec = enabled_spec_for_release(doc, row)?;
-    if !spec.conf.lines().find_map(|line| line.strip_prefix("AllowedIPs = ")).is_some_and(|ips| {
-        ips.split(',').map(str::trim).any(|ip| ip == "0.0.0.0/0")
-    }) {
+    if !spec
+        .conf
+        .lines()
+        .find_map(|line| line.strip_prefix("AllowedIPs = "))
+        .is_some_and(|ips| ips.split(',').map(str::trim).any(|ip| ip == "0.0.0.0/0"))
+    {
         return Err(unavailable());
     }
     let peer = managed.tunnel.go_full_primary_peer(&spec, config)?;
@@ -885,7 +898,11 @@ impl Runtime {
         db: &Store,
         id: &str,
     ) -> io::Result<Option<ActiveReplacementPeer>> {
-        let owned = self.clients.0.try_lock().map_err(|_| io::ErrorKind::WouldBlock)?;
+        let owned = self
+            .clients
+            .0
+            .try_lock()
+            .map_err(|_| io::ErrorKind::WouldBlock)?;
         if !owned.contains_key(id) {
             return Ok(None);
         }
@@ -903,7 +920,11 @@ pub struct RoutedDirectOutage {
     pub mtu: u16,
 }
 
-fn direct_outage(doc: &Value, owned: &HashMap<String, Managed>, id: &str) -> io::Result<RoutedDirectOutage> {
+fn direct_outage(
+    doc: &Value,
+    owned: &HashMap<String, Managed>,
+    id: &str,
+) -> io::Result<RoutedDirectOutage> {
     let unavailable = || invalid("не подтверждено состояние основного AWG");
     let row = find(doc, id)?;
     let config = &row["config"];
@@ -914,13 +935,18 @@ fn direct_outage(doc: &Value, owned: &HashMap<String, Managed>, id: &str) -> io:
         || client["rust_managed"] != true
         || client["standby"] == true
         || config["routing"]["active"] != true
-        || !matches!(s(&config["routing"], "mode"), "zones" | "include" | "exclude")
+        || !matches!(
+            s(&config["routing"], "mode"),
+            "zones" | "include" | "exclude"
+        )
         || !row["applied_config"].is_null()
         || settings::has_saved_edit(row)
         || supervisor::pending_endpoint_restart(row)?.is_some()
         || !s(client, "double_tunnel_id").is_empty()
         || !matches!(s(client, "double_tunnel_mode"), "" | "off")
-        || client["endpoint_backups"].as_array().is_some_and(|items| !items.is_empty())
+        || client["endpoint_backups"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
     {
         return Err(unavailable());
     }
@@ -934,7 +960,10 @@ fn direct_outage(doc: &Value, owned: &HashMap<String, Managed>, id: &str) -> io:
         return Err(io::ErrorKind::WouldBlock.into());
     }
     Ok(RoutedDirectOutage {
-        owner, endpoint: observed.endpoint, socket_mark: observed.socket_mark, mtu: observed.effective_mtu,
+        owner,
+        endpoint: observed.endpoint,
+        socket_mark: observed.socket_mark,
+        mtu: observed.effective_mtu,
     })
 }
 
@@ -981,7 +1010,13 @@ impl RoutedDisable<'_> {
     }
 
     pub fn prepare(&self, doc: &mut Value) -> io::Result<()> {
-        write_enablement(doc, self.id(), self.row, false, self.disable_server.then_some(false))
+        write_enablement(
+            doc,
+            self.id(),
+            self.row,
+            false,
+            self.disable_server.then_some(false),
+        )
     }
 }
 
@@ -992,7 +1027,9 @@ fn set_enabled(
     enabled: bool,
     server: Option<bool>,
 ) -> io::Result<()> {
-    edit_document(db, |doc| write_enablement(doc, id, expected, enabled, server))
+    edit_document(db, |doc| {
+        write_enablement(doc, id, expected, enabled, server)
+    })
 }
 
 fn write_enablement(
@@ -1288,7 +1325,6 @@ impl Clients {
         owned.remove(id);
         Ok(())
     }
-
 }
 impl Runtime {
     pub(crate) fn reconcile_deployed(
@@ -1405,7 +1441,11 @@ impl Runtime {
     ) -> io::Result<()> {
         let _deployment = self.deployment_guard()?;
         self.clients.down_profile_with_routes(
-            db, server, server.is_some(), |iface| self.present(iface), Some(&withdraw),
+            db,
+            server,
+            server.is_some(),
+            |iface| self.present(iface),
+            Some(&withdraw),
         )
     }
     fn present(&self, iface: &str) -> io::Result<bool> {
@@ -1717,7 +1757,10 @@ mod tests {
             }
             fn stop(&mut self) -> io::Result<()> {
                 let saved = read(&self.db)?;
-                assert_eq!(find(&saved, &self.owner.id)?["config"]["client"]["enabled"], false);
+                assert_eq!(
+                    find(&saved, &self.owner.id)?["config"]["client"]["enabled"],
+                    false
+                );
                 self.stopped.store(true, Ordering::SeqCst);
                 Ok(())
             }
@@ -1731,7 +1774,10 @@ mod tests {
                 Ok(self.owner.clone())
             }
             fn verified_routed_mtu(
-                &self, spec: &Spec, outer: Option<&NestedOuter>, connected: bool,
+                &self,
+                spec: &Spec,
+                outer: Option<&NestedOuter>,
+                connected: bool,
             ) -> io::Result<settings::RoutedMtuSample> {
                 assert_eq!(spec.id, self.owner.id);
                 assert_eq!(spec.iface, self.owner.iface);
@@ -1751,27 +1797,30 @@ mod tests {
         crate::import(&db, &crate::tests::input(), "branch").unwrap();
         let rt = Runtime::new(dir.path(), dir.path().join("unused"));
         let stopped = Arc::new(AtomicBool::new(false));
-        rt.clients.up(&db, None, |spec| {
-            Ok(Box::new(Retiring {
-                owner: NativeRemovalSeal {
-                    id: spec.id,
-                    iface: spec.iface,
-                    boot: "12121212-1212-1212-1212-121212121212".into(),
-                    pid: 4242,
-                    started: 7,
-                    receipt_sha256: [0xb4; 32],
-                    nested: None,
-                },
-                endpoint: spec.endpoint.parse().unwrap(),
-                db: db.clone(),
-                stopped: stopped.clone(),
-            }))
-        }).unwrap();
+        rt.clients
+            .up(&db, None, |spec| {
+                Ok(Box::new(Retiring {
+                    owner: NativeRemovalSeal {
+                        id: spec.id,
+                        iface: spec.iface,
+                        boot: "12121212-1212-1212-1212-121212121212".into(),
+                        pid: 4242,
+                        started: 7,
+                        receipt_sha256: [0xb4; 32],
+                        nested: None,
+                    },
+                    endpoint: spec.endpoint.parse().unwrap(),
+                    db: db.clone(),
+                    stopped: stopped.clone(),
+                }))
+            })
+            .unwrap();
         let id = edit_document(&db, |doc| {
             let id = s(active(doc)?, "id").to_string();
             doc["rust_static_routing"] = json!({"targets":[id], "committed_targets":[id]});
             Ok(id)
-        }).unwrap();
+        })
+        .unwrap();
         let verify = |request: RoutedDisable<'_>| -> io::Result<()> {
             assert_eq!(request.id(), id);
             assert_eq!(request.owner().unwrap().pid, 4242);
@@ -1779,28 +1828,42 @@ mod tests {
             assert!(!stopped.load(Ordering::SeqCst));
             Err(io::ErrorKind::BrokenPipe.into())
         };
-        assert_eq!(rt.disable_with_routing(&db, None, verify).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(
+            rt.disable_with_routing(&db, None, verify)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::BrokenPipe
+        );
         assert!(!stopped.load(Ordering::SeqCst));
-        assert_eq!(active(&read(&db).unwrap()).unwrap()["config"]["client"]["enabled"], true);
+        assert_eq!(
+            active(&read(&db).unwrap()).unwrap()["config"]["client"]["enabled"],
+            true
+        );
         assert!(rt.disable_with_routing(&db, None, |_| Ok(())).is_err());
         assert!(!stopped.load(Ordering::SeqCst));
         rt.disable_with_routing(&db, None, |request| {
             request.verify_owner()?;
             assert!(rt.clients.0.try_lock().is_err());
-            db.transaction(|tx| crate::edit_document_locked(tx, |doc| {
-                request.prepare(doc)?;
-                doc["rust_static_routing"]["targets"] = json!([]);
-                Ok(())
-            }))
-        }).unwrap();
+            db.transaction(|tx| {
+                crate::edit_document_locked(tx, |doc| {
+                    request.prepare(doc)?;
+                    doc["rust_static_routing"]["targets"] = json!([]);
+                    Ok(())
+                })
+            })
+        })
+        .unwrap();
         assert!(stopped.load(Ordering::SeqCst));
         rt.disable_with_routing(&db, Some(&id), |request| {
             assert!(request.owner().is_none());
             db.transaction(|tx| crate::edit_document_locked(tx, |doc| request.prepare(doc)))
-        }).unwrap();
-        assert_eq!(active(&read(&db).unwrap()).unwrap()["config"]["enabled"], false);
+        })
+        .unwrap();
+        assert_eq!(
+            active(&read(&db).unwrap()).unwrap()["config"]["enabled"],
+            false
+        );
     }
-
 
     #[test]
     fn routed_permanent_full_disable_retires_inner_owner_without_stopping_outer() {

@@ -1,7 +1,7 @@
 use super::{now, update_help, Job, Shared};
 use crate::constants::{
     COMPACT_BASE_PKG, FEED_BASE_URL, FEED_DEV_PATH, FEED_STABLE_PATH, KEENETIC_ARCH,
-    MODULE_PACKAGES, SETTINGS_CHANNEL_KEY, UPDATE_MARKER_FILE, UPDATE_CHANNELS,
+    MODULE_PACKAGES, SETTINGS_CHANNEL_KEY, UPDATE_CHANNELS, UPDATE_MARKER_FILE,
 };
 use crate::packages;
 use nfqws2_config::{Config, Key, Resolver};
@@ -25,7 +25,7 @@ static REFRESHED: Mutex<Option<Instant>> = Mutex::const_new(None);
 /// Marker for resumable update state
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 struct UpdateMarker {
-    stage: String,          // "stopped", "compact_installed", "modules_installed", "done"
+    stage: String, // "stopped", "compact_installed", "modules_installed", "done"
     current_version: String,
     target_version: String,
     installed_modules: Vec<String>,
@@ -34,7 +34,11 @@ struct UpdateMarker {
 }
 
 fn feed_base_url(channel: &str) -> String {
-    let path = if channel == "dev" { FEED_DEV_PATH } else { FEED_STABLE_PATH };
+    let path = if channel == "dev" {
+        FEED_DEV_PATH
+    } else {
+        FEED_STABLE_PATH
+    };
     format!("{}/{}", FEED_BASE_URL, path)
 }
 
@@ -167,7 +171,9 @@ async fn query_available_version(config: &Config) -> io::Result<Option<Target>> 
     fs::write(&opkg_conf, original)?;
 
     if !result.0 {
-        return Err(io::Error::other("Package manager could not check configured sources"));
+        return Err(io::Error::other(
+            "Package manager could not check configured sources",
+        ));
     }
 
     let paths = Resolver::current();
@@ -193,18 +199,16 @@ async fn query_available_version(config: &Config) -> io::Result<Option<Target>> 
     };
     let result = timeout(Duration::from_secs(65), packages::command(&manager, args)).await??;
     if !result.0 {
-        return Err(io::Error::other("Package manager could not check configured sources"));
+        return Err(io::Error::other(
+            "Package manager could not check configured sources",
+        ));
     }
     candidate(&result.1, apk, true, paths.platform())
 }
 
 fn is_newer_version(current: &str, candidate: &str) -> bool {
     use semver::Version;
-    let parse = |v: &str| {
-        v.trim_start_matches('v')
-            .parse::<Version>()
-            .ok()
-    };
+    let parse = |v: &str| v.trim_start_matches('v').parse::<Version>().ok();
     match (parse(current), parse(candidate)) {
         (Some(curr), Some(cand)) => cand > curr,
         _ => false,
@@ -214,7 +218,9 @@ fn is_newer_version(current: &str, candidate: &str) -> bool {
 pub(super) async fn check(config: &Config) -> io::Result<Value> {
     installer(config)?;
     let next = query_available_version(config).await?;
-    let available = next.as_ref().map_or(false, |t| is_newer_version(&config.version, &t.build));
+    let available = next
+        .as_ref()
+        .map_or(false, |t| is_newer_version(&config.version, &t.build));
     Ok(
         json!({"current":config.version, "latest":next.as_ref().map_or(config.version.as_str(), |t| &t.build), "available":available}),
     )
@@ -274,7 +280,9 @@ pub(super) async fn install_cli(config: &Config) -> io::Result<String> {
 
         // Never downgrade
         if !is_newer_version(&config.version, &target.build) {
-            return Err(io::Error::other("Available version is not newer than current"));
+            return Err(io::Error::other(
+                "Available version is not newer than current",
+            ));
         }
 
         job.latest = target.build.clone();
@@ -340,7 +348,9 @@ pub(super) async fn update(s: Shared) {
 
         // Never downgrade
         if !is_newer_version(&config.version, &target.build) {
-            return Err(io::Error::other("Available version is not newer than current"));
+            return Err(io::Error::other(
+                "Available version is not newer than current",
+            ));
         }
 
         // If we're resuming, use the stored target version
@@ -357,7 +367,11 @@ pub(super) async fn update(s: Shared) {
             marker.target_version = target_version.clone();
             save_marker(&store, &marker)?;
 
-            s.logs.append("update", "info", &format!("Stopping service for update to {}", target_version));
+            s.logs.append(
+                "update",
+                "info",
+                &format!("Stopping service for update to {}", target_version),
+            );
             stop_service(&config).await?;
 
             marker.stage = "stopped".into();
@@ -369,7 +383,11 @@ pub(super) async fn update(s: Shared) {
             marker.stage = "installing_compact".into();
             save_marker(&store, &marker)?;
 
-            s.logs.append("update", "info", &format!("Installing compact package {}", target_version));
+            s.logs.append(
+                "update",
+                "info",
+                &format!("Installing compact package {}", target_version),
+            );
 
             let channel = read_channel(&config);
             let feed_url = feed_base_url(&channel);
@@ -409,7 +427,8 @@ pub(super) async fn update(s: Shared) {
                 marker.failed_module = Some(module.clone());
                 save_marker(&store, &marker)?;
 
-                s.logs.append("update", "info", &format!("Installing module {}", module));
+                s.logs
+                    .append("update", "info", &format!("Installing module {}", module));
 
                 let channel = read_channel(&config);
                 let feed_url = feed_base_url(&channel);
@@ -445,7 +464,11 @@ pub(super) async fn update(s: Shared) {
             marker.stage = "starting".into();
             save_marker(&store, &marker)?;
 
-            s.logs.append("update", "info", &format!("Starting service after update to {}", target_version));
+            s.logs.append(
+                "update",
+                "info",
+                &format!("Starting service after update to {}", target_version),
+            );
             start_service(&config).await?;
 
             marker.stage = "done".into();
@@ -453,7 +476,8 @@ pub(super) async fn update(s: Shared) {
         }
 
         Ok(())
-    }.await;
+    }
+    .await;
 
     let mut local = s.update.state.lock().unwrap();
     local.running = false;
@@ -468,7 +492,11 @@ pub(super) async fn update(s: Shared) {
     } else {
         local.stage = "done".into();
         local.latest = marker.target_version.clone();
-        s.logs.append("update", "info", &format!("Update to {} completed successfully", marker.target_version));
+        s.logs.append(
+            "update",
+            "info",
+            &format!("Update to {} completed successfully", marker.target_version),
+        );
         // Clear marker on success
         clear_marker(&store, &config);
     }

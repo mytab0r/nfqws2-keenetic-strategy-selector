@@ -15,6 +15,7 @@ export interface Config {
   repo: string;
   wan_ifaces: string[];
   main_queue: number;
+  update_channel?: string;
   [k: string]: unknown;
 }
 

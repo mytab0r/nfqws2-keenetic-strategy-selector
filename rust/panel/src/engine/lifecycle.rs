@@ -132,11 +132,8 @@ fn firewall_stopped(
             },
         };
         let extra = queue != cfg.main_queue;
-        let found = queue_rule(&rules, queue).or_else(|| {
-            extra
-                .then(|| queue_rule(&rules, cfg.main_queue))
-                .flatten()
-        });
+        let found = queue_rule(&rules, queue)
+            .or_else(|| extra.then(|| queue_rule(&rules, cfg.main_queue)).flatten());
         if let Some(rule) = found {
             return Err(io::Error::other(format!(
                 "в {executable} осталось правило NFQUEUE для NFQWS2 ({rule})"

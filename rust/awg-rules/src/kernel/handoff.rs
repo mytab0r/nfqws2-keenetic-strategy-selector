@@ -159,7 +159,9 @@ pub fn release_go_routing(db: &Store, run: &dyn Runner, checkpoint: bool) -> io:
         }
         super::synchronize(&k, &present, &protected)?;
         if k.inventory_for(claims, &protected, true)? != protected {
-            return Err(err("ядро не подтвердило состав оставшейся защиты при откате"));
+            return Err(err(
+                "ядро не подтвердило состав оставшейся защиты при откате",
+            ));
         }
         super::acceleration::restore(db, tx, &k)?;
         super::acceleration::verify_released(&k)?;
@@ -941,7 +943,11 @@ fn go_action_route(
     if parked.is_some_and(|parked| !parked.guarded()) {
         // A missing table is an iproute2 error on newer kernels. The
         // complete route listing is verified separately by verify_absent.
-        return Ok(GoActionRoute { slot: slot as usize, dev: None, fence: false });
+        return Ok(GoActionRoute {
+            slot: slot as usize,
+            dev: None,
+            fence: false,
+        });
     }
     go_slot_route(k, slot as usize)
 }
@@ -1140,7 +1146,8 @@ fn prepare_at(
             || (still_implicit != implicit)
             || (!still_implicit && legacy::standalone(&config, &current)) != single
             || hash(db, &current, &config)? != capture.policy_hash
-            || implicit && (!Journal::read(db)?.idle() || current["rust_static_routing"].is_object())
+            || implicit
+                && (!Journal::read(db)?.idle() || current["rust_static_routing"].is_object())
         {
             return Err(err(
                 "сохранённая политика изменилась во время подготовки перехода",
@@ -1165,7 +1172,10 @@ fn prepare_at(
             k.select_firewall(&mut intent)?;
             let parked = parked_multi::Parked::read(&current, &intent)?;
             let offline = parked.trial_plan(&intent);
-            let endpoints = offline.full_endpoints.as_ref().ok_or_else(|| err("нет исключений AWG"))?;
+            let endpoints = offline
+                .full_endpoints
+                .as_ref()
+                .ok_or_else(|| err("нет исключений AWG"))?;
             offline.check_handoff_size()?;
             k.before_go_stop(&offline)?;
             k.guard_before_go_stop(&offline, endpoints)?;
@@ -1288,7 +1298,9 @@ pub(super) fn parked_trial_plan(
     let config = policy::current(doc)?;
     if proof.boot != super::boot_id(k)?
         || proof.boot != journal.boot
-        || now.checked_sub(proof.created).is_none_or(|age| age > MAX_AGE + 90)
+        || now
+            .checked_sub(proof.created)
+            .is_none_or(|age| age > MAX_AGE + 90)
         || !proof.connected.is_empty()
         || !proof.nested.is_empty()
         || journal.installed.empty()
@@ -1324,7 +1336,11 @@ pub(super) fn parked_trial_plan(
     }
     let endpoints = intended.full_endpoints.clone().ok_or_else(invalid)?;
     k.guard(&journal.installed, &endpoints)?;
-    Ok(Some(ParkedTrial { intended, offline, endpoints }))
+    Ok(Some(ParkedTrial {
+        intended,
+        offline,
+        endpoints,
+    }))
 }
 
 /// Installer-only acknowledgement for a positively verified parked Go trial.
@@ -1339,11 +1355,12 @@ pub fn parked_trial_status(db: &Store, run: &dyn Runner) -> io::Result<Option<Pa
     let doc = nfqws2_awg_profile::read(db)?;
     let journal = Journal::read(db)?;
     let k = super::kernel(run);
-    parked_trial_plan(db, &k, &doc, &journal, nfqws2_awg_profile::now())
-        .map(|checked| checked.map(|trial| ParkedTrialStatus {
+    parked_trial_plan(db, &k, &doc, &journal, nfqws2_awg_profile::now()).map(|checked| {
+        checked.map(|trial| ParkedTrialStatus {
             revision: trial.intended.revision,
             pending_commit: journal.expires != 0,
-        }))
+        })
+    })
 }
 
 pub fn check_trial(db: &Store, run: &dyn Runner) -> io::Result<CheckedTrial> {
@@ -1368,8 +1385,13 @@ pub fn check_trial(db: &Store, run: &dyn Runner) -> io::Result<CheckedTrial> {
     let parked = proof.implicit_multi_parked.is_some();
     if parked && journal.expires != 0 {
         parked_trial_plan(
-            db, &super::kernel(run), &doc, &journal, nfqws2_awg_profile::now(),
-        )?.ok_or_else(|| err("нет точной записи остановленной политики AWG2_MULTI"))?;
+            db,
+            &super::kernel(run),
+            &doc,
+            &journal,
+            nfqws2_awg_profile::now(),
+        )?
+        .ok_or_else(|| err("нет точной записи остановленной политики AWG2_MULTI"))?;
     }
     let policy = if legacy_scoped_dns {
         journal
@@ -1554,7 +1576,11 @@ fn seeded(
     snapshot: Option<&DnsSnapshot>,
     proof: &Capture,
 ) -> io::Result<Plan> {
-    let routing = if proof.legacy_scope.as_ref().is_some_and(super::legacy_scope::Scope::learner_wanted) {
+    let routing = if proof
+        .legacy_scope
+        .as_ref()
+        .is_some_and(super::legacy_scope::Scope::learner_wanted)
+    {
         super::learning::legacy_policy(db, doc)?
     } else {
         crate::sources::current(db, doc)?
@@ -1569,7 +1595,8 @@ fn seeded(
         plan::Layout {
             go_ipv4: proof.legacy_full.is_none(),
             implicit_go_full_revision: (proof.implicit_multi_carrier.is_some()
-                || proof.implicit_multi_parked.is_some()).then_some(revision),
+                || proof.implicit_multi_parked.is_some())
+            .then_some(revision),
             go_multi_v6_reject: proof.go_multi_v6_reject.clone().map(|wan| (revision, wan)),
             legacy_revision: proof.legacy_full.as_ref().map(|_| revision),
             legacy_full: proof.legacy_full.clone(),
@@ -1605,9 +1632,14 @@ pub(super) fn candidate(
     let still_implicit = implicit_multi::zone(doc, &config).is_some();
     let parked = proof.implicit_multi_parked.as_ref();
     if still_implicit != (proof.implicit_multi_carrier.is_some() || parked.is_some())
-        || parked.is_some() && (proof.implicit_multi_carrier.is_some() || snapshot.is_some()
-            || !proof.connected.is_empty() || !proof.nested.is_empty() || !proof.warm.is_empty())
-        || (!still_implicit && legacy::standalone(&config, doc)) != proof.legacy_full.is_some() {
+        || parked.is_some()
+            && (proof.implicit_multi_carrier.is_some()
+                || snapshot.is_some()
+                || !proof.connected.is_empty()
+                || !proof.nested.is_empty()
+                || !proof.warm.is_empty())
+        || (!still_implicit && legacy::standalone(&config, doc)) != proof.legacy_full.is_some()
+    {
         return Err(err(
             "исходный тип маршрутизации Go не соответствует политике",
         ));
@@ -1634,7 +1666,10 @@ pub(super) fn candidate(
         }
         parked.verify_absent(&k)?;
         let offline = parked.trial_plan(&intent);
-        let endpoints = offline.full_endpoints.clone().ok_or_else(|| err("нет исключений AWG"))?;
+        let endpoints = offline
+            .full_endpoints
+            .clone()
+            .ok_or_else(|| err("нет исключений AWG"))?;
         k.guard(&offline, &endpoints)?;
         (offline, endpoints)
     } else {
@@ -1647,7 +1682,9 @@ pub(super) fn candidate(
             peer,
         )?;
         if let Some(expected) = &proof.implicit_multi_carrier {
-            if implicit_multi::carrier(&live.plan) != Some(expected.as_str()) || !proof.connected.contains(expected) {
+            if implicit_multi::carrier(&live.plan) != Some(expected.as_str())
+                || !proof.connected.contains(expected)
+            {
                 return Err(err("изменился действующий несущий туннель AWG2_MULTI"));
             }
         }

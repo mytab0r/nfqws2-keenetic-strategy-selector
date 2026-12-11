@@ -153,19 +153,36 @@ fn legacy_selection_keeps_shared_routing_and_each_connections_own_rules() {
         before["servers"][1]["applied_config"]
     );
     let own = &after["servers"][1]["config"]["routing"];
-    for key in ["mode", "mtu", "killswitch", "domain_source", "sni_routing", "trace_enabled"] {
+    for key in [
+        "mode",
+        "mtu",
+        "killswitch",
+        "domain_source",
+        "sni_routing",
+        "trace_enabled",
+    ] {
         assert_eq!(own[key], primary_routing[key], "{key}");
     }
     assert_eq!(own["active"], false);
-    assert_eq!(own["zones"], json!([{
-        "name": "own", "domains": ["two.example"], "enabled": false, "mode": "exclude",
-    }]));
+    assert_eq!(
+        own["zones"],
+        json!([{
+            "name": "own", "domains": ["two.example"], "enabled": false, "mode": "exclude",
+        }])
+    );
     assert_eq!(status(&db, &rt).unwrap()["routing_config"]["mtu"], 1392);
 
     add_server(&db, "new").unwrap();
     let after = read(&db).unwrap();
     let new = &active(&after).unwrap()["config"]["routing"];
-    for key in ["mode", "mtu", "killswitch", "domain_source", "sni_routing", "trace_enabled"] {
+    for key in [
+        "mode",
+        "mtu",
+        "killswitch",
+        "domain_source",
+        "sni_routing",
+        "trace_enabled",
+    ] {
         assert_eq!(new[key], primary_routing[key], "{key}");
     }
     assert_eq!(new["active"], false);
@@ -230,7 +247,11 @@ fn dns_route_inventory_requires_a_live_peer_and_reads_only_applied_tunnel_dns() 
 #[cfg(target_os = "linux")]
 #[test]
 fn routing_handshake_uses_response_time_when_uapi_crosses_a_second() {
-    use std::{io::{Read, Write}, os::unix::net::UnixListener, time::Duration};
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixListener,
+        time::Duration,
+    };
 
     let dir = tempfile::tempdir().unwrap();
     let runtime = runtime(dir.path());
@@ -268,7 +289,10 @@ fn routing_handshake_uses_response_time_when_uapi_crosses_a_second() {
     let (endpoint, networks) = fresh.unwrap();
     assert_eq!(endpoint.to_string(), "192.0.2.20:443");
     assert_eq!(networks, ["203.0.113.0/24"]);
-    assert_eq!(future.unwrap_err().to_string(), "у пира нет свежего рукопожатия");
+    assert_eq!(
+        future.unwrap_err().to_string(),
+        "у пира нет свежего рукопожатия"
+    );
 }
 #[test]
 fn selfhosted_credentials_stage_wire_changes_without_overwriting_legacy_state() {

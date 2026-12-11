@@ -5,7 +5,8 @@
 pub const REPO: &str = "mytab0r/nfqws2-keenetic-strategy-selector";
 
 /// Base URL for the gh-pages feed root (no trailing slash).
-pub const FEED_BASE_URL: &str = "https://raw.githubusercontent.com/mytab0r/nfqws2-keenetic-strategy-selector/gh-pages";
+pub const FEED_BASE_URL: &str =
+    "https://raw.githubusercontent.com/mytab0r/nfqws2-keenetic-strategy-selector/gh-pages";
 
 /// Feed paths for update channels.
 pub const FEED_STABLE_PATH: &str = "stable/mipsel-3.4_kn";
@@ -52,7 +53,10 @@ mod tests {
     #[test]
     fn test_constants() {
         assert_eq!(REPO, "mytab0r/nfqws2-keenetic-strategy-selector");
-        assert_eq!(FEED_BASE_URL, "https://raw.githubusercontent.com/mytab0r/nfqws2-keenetic-strategy-selector/gh-pages");
+        assert_eq!(
+            FEED_BASE_URL,
+            "https://raw.githubusercontent.com/mytab0r/nfqws2-keenetic-strategy-selector/gh-pages"
+        );
         assert_eq!(FEED_STABLE_PATH, "stable/mipsel-3.4_kn");
         assert_eq!(FEED_DEV_PATH, "dev/mipsel-3.4_kn");
         assert_eq!(DEFAULT_UPDATE_CHANNEL, "stable");

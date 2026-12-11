@@ -67,7 +67,11 @@ pub(super) struct Plan {
     pub fw4_zone: Option<String>,
     /// Effective Keenetic TCP MSS sampled alongside each authenticated peer.
     /// Receipts without this map own the older selector-specific PMTU rules.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "super::mss::read_map")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "super::mss::read_map"
+    )]
     pub mss: BTreeMap<String, u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub learned: Option<super::learning::Saved>,
@@ -252,12 +256,19 @@ impl Plan {
         }
         let iface = self.prefixes.get(&Family::V4.any())?;
         let owner = &self.targets.get(iface)?.id;
-        doc["servers"].as_array()?.iter().find(|r| {
-            r["id"].as_str() == Some(owner) && r["config"]["client"]["double_tunnel_mode"] == "permanent"
-        }).map(|_| iface.clone())
+        doc["servers"]
+            .as_array()?
+            .iter()
+            .find(|r| {
+                r["id"].as_str() == Some(owner)
+                    && r["config"]["client"]["double_tunnel_mode"] == "permanent"
+            })
+            .map(|_| iface.clone())
     }
     pub(super) fn upgrade_permanent_full(&self, doc: &Value) -> io::Result<Option<Self>> {
-        let Some(inner) = self.permanent_full_inner(doc) else { return Ok(None); };
+        let Some(inner) = self.permanent_full_inner(doc) else {
+            return Ok(None);
+        };
         if self.killswitch && self.reserves.is_empty() {
             return Ok(None);
         }
@@ -357,8 +368,14 @@ impl Plan {
             scoped_slots: self.scoped_slots.clone(),
             go_ipv4: self.go_ipv4,
             keep_global_scoped: !self.scoped.is_empty()
-                && self.scoped.iter().all(|(selector, _)| selector.source.any()),
-            implicit_go_full_revision: (self.go_ipv4 && self.full_endpoints.is_some() && self.legacy_full.is_none()).then_some(self.revision),
+                && self
+                    .scoped
+                    .iter()
+                    .all(|(selector, _)| selector.source.any()),
+            implicit_go_full_revision: (self.go_ipv4
+                && self.full_endpoints.is_some()
+                && self.legacy_full.is_none())
+            .then_some(self.revision),
             go_multi_v6_reject: self
                 .go_multi_v6_reject
                 .clone()
@@ -372,7 +389,10 @@ impl Plan {
         if !bridges.is_empty()
             && (self.learned.is_none()
                 || self.legacy_full.is_some()
-                    && self.legacy_scope.as_ref().is_none_or(|scope| !scope.learner_wanted())
+                    && self
+                        .legacy_scope
+                        .as_ref()
+                        .is_none_or(|scope| !scope.learner_wanted())
                 || self.firewall != Backend::Legacy
                 || bridges.len() > 128
                 || bridges.windows(2).any(|p| p[0] >= p[1])
@@ -460,7 +480,9 @@ impl Plan {
             self.selected = selected.into_iter().collect();
             if self.go_ipv4 && self.legacy_full.is_none() && !self.mss.is_empty() {
                 let mut mss = std::mem::take(&mut self.mss);
-                let still_used = self.flows().filter_map(|(s, i)| self.effective(s, i))
+                let still_used = self
+                    .flows()
+                    .filter_map(|(s, i)| self.effective(s, i))
                     .collect::<BTreeSet<_>>();
                 mss.retain(|iface, _| still_used.contains(iface.as_str()));
                 self.mss = mss;
@@ -555,8 +577,12 @@ impl Plan {
                 || self.scoped.is_empty()
                 || self.full_endpoints.is_some()
                 || self.scoped_slots.keys().ne(self.targets.keys())
-                || self.scoped_slots.values().any(|&slot| usize::from(slot) >= MAX_TARGETS)
-                || self.scoped_slots.values().collect::<BTreeSet<_>>().len() != self.scoped_slots.len())
+                || self
+                    .scoped_slots
+                    .values()
+                    .any(|&slot| usize::from(slot) >= MAX_TARGETS)
+                || self.scoped_slots.values().collect::<BTreeSet<_>>().len()
+                    != self.scoped_slots.len())
         {
             return Err(err("повреждён журнал таблиц зон AWG"));
         }
@@ -576,9 +602,14 @@ impl Plan {
             }
             scope.valid()?;
             if scope.learner_wanted() != self.learned.is_some()
-                || self.learned.as_ref().is_some_and(|saved| !scope.tracks_members(&saved.members))
+                || self
+                    .learned
+                    .as_ref()
+                    .is_some_and(|saved| !scope.tracks_members(&saved.members))
             {
-                return Err(err("DNS-адрес не принадлежит подтверждённой зоне старого туннеля"));
+                return Err(err(
+                    "DNS-адрес не принадлежит подтверждённой зоне старого туннеля",
+                ));
             }
             scope.learner_wanted()
         } else {
@@ -596,10 +627,11 @@ impl Plan {
         }
         if self.go_ipv4
             && (self.flows().any(|(s, _)| s.dest.family() != Family::V4)
-                || !scoped_learner && self
-                    .learned
-                    .as_ref()
-                    .is_some_and(|s| s.members.iter().any(|m| !m.ip.is_ipv4())))
+                || !scoped_learner
+                    && self
+                        .learned
+                        .as_ref()
+                        .is_some_and(|s| s.members.iter().any(|m| !m.ip.is_ipv4())))
         {
             return Err(err(
                 "в журнале IPv4-маршрутизации Go обнаружены назначения IPv6",
@@ -764,12 +796,16 @@ impl Plan {
             return Err(err("есть отключённые туннели, но нет защиты"));
         }
         if let Some(iface) = self.offline.iter().find(|i| !self.targets.contains_key(*i)) {
-            return Err(err(format!("отключённый туннель {iface} отсутствует в целях")));
+            return Err(err(format!(
+                "отключённый туннель {iface} отсутствует в целях"
+            )));
         }
         if self.marks.is_empty() {
-            let overlaps = self.scoped.iter().enumerate().any(|(i, (s, _))| {
-                self.scoped[..i].iter().any(|(prev, _)| s.overlaps(*prev))
-            });
+            let overlaps = self
+                .scoped
+                .iter()
+                .enumerate()
+                .any(|(i, (s, _))| self.scoped[..i].iter().any(|(prev, _)| s.overlaps(*prev)));
             if overlaps {
                 return Err(err(format!(
                     "привязанные маршруты пересекаются ({} правил)",
@@ -782,7 +818,10 @@ impl Plan {
                 p[0].0 >= p[1].0
                     || p[0].0.source == p[1].0.source && p[0].0.dest.overlaps(p[1].0.dest)
             }) {
-                return Err(err(format!("привязанные маршруты не упорядочены: {:?}", p[0].0)));
+                return Err(err(format!(
+                    "привязанные маршруты не упорядочены: {:?}",
+                    p[0].0
+                )));
             }
             if !self.scoped.is_empty() && self.source_ranges.is_empty() {
                 return Err(err("привязанные маршруты без диапазонов источников"));
@@ -881,7 +920,9 @@ impl Plan {
             let known_iface = known.values().any(|v| *v == iface)
                 || self.reserves.iter().any(|(_, list)| list.contains(iface));
             if !known_iface {
-                return Err(err(format!("туннель {iface} не используется ни одним маршрутом")));
+                return Err(err(format!(
+                    "туннель {iface} не используется ни одним маршрутом"
+                )));
             }
         }
         for (s, i) in self.flows() {
@@ -901,7 +942,10 @@ impl Plan {
                 )));
             }
             if !self.targets.contains_key(i) {
-                return Err(err(format!("маршрут {} указывает на неизвестный туннель {i}", s.dest)));
+                return Err(err(format!(
+                    "маршрут {} указывает на неизвестный туннель {i}",
+                    s.dest
+                )));
             }
         }
         if !self.marks.is_empty() {
@@ -1153,7 +1197,10 @@ impl LivePeer {
         self.direct_backup = witness;
         self
     }
-    pub fn with_nested_transport(mut self, witness: Option<nfqws2_awg_profile::RoutedNestedTransport>) -> Self {
+    pub fn with_nested_transport(
+        mut self,
+        witness: Option<nfqws2_awg_profile::RoutedNestedTransport>,
+    ) -> Self {
         self.nested_transport = witness;
         self
     }
@@ -1290,14 +1337,29 @@ pub(super) fn verify_nested_socket_path(
     let path = k.call(
         "ip",
         &[
-            family.flag(), "route", "get", &address.to_string(),
-            "mark", &format!("0x{mark:x}"),
+            family.flag(),
+            "route",
+            "get",
+            &address.to_string(),
+            "mark",
+            &format!("0x{mark:x}"),
         ],
     )?;
-    let words: Vec<_> = path.lines().next().unwrap_or_default().split_ascii_whitespace().collect();
+    let words: Vec<_> = path
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .split_ascii_whitespace()
+        .collect();
     if !words.windows(2).any(|w| w == ["dev", outer])
-        || !words.windows(2).any(|w| w[0] == "table" && w[1].parse::<u32>().ok() == Some(table))
-        || source.is_some_and(|source| !words.windows(2).any(|w| w[0] == "src" && w[1].parse::<IpAddr>().ok() == Some(source)))
+        || !words
+            .windows(2)
+            .any(|w| w[0] == "table" && w[1].parse::<u32>().ok() == Some(table))
+        || source.is_some_and(|source| {
+            !words
+                .windows(2)
+                .any(|w| w[0] == "src" && w[1].parse::<IpAddr>().ok() == Some(source))
+        })
     {
         return Err(invalid());
     }
@@ -1491,7 +1553,11 @@ pub(super) fn compile_effective(
 ) -> io::Result<Plan> {
     policy.active = false;
     let revision = doc["routing_revision"].as_u64().unwrap_or_default();
-    if layout.go_ipv4 && layout.legacy_full.is_none() && policy.mode == "full" && policy.zones.is_empty() {
+    if layout.go_ipv4
+        && layout.legacy_full.is_none()
+        && policy.mode == "full"
+        && policy.zones.is_empty()
+    {
         if layout.implicit_go_full_revision == Some(revision) {
             let zone = super::handoff::implicit_multi::zone(doc, &policy)
                 .ok_or_else(|| err("изменился исходный полный туннель AWG2_MULTI"))?;
@@ -1555,15 +1621,8 @@ pub(super) fn compile_effective(
         crate::observed::Policy::compile(&policy)?;
     }
     let stamp = crate::sources::Generation::from_policy(doc, &policy)?;
-    let mut plan = compile_saved_policy(
-        doc,
-        policy,
-        revision,
-        snapshot,
-        members,
-        approved,
-        layout,
-    )?;
+    let mut plan =
+        compile_saved_policy(doc, policy, revision, snapshot, members, approved, layout)?;
     plan.local_sources = stamp;
     Ok(plan)
 }
@@ -1652,7 +1711,11 @@ pub(super) fn compile_saved_policy(
     let watchdog = layout.legacy_full.is_some()
         && layout.legacy_revision == Some(revision)
         && policy.go_watchdog_full(doc);
-    let scoped_learner = watchdog && layout.legacy_scope.as_ref().is_some_and(|scope| scope.learner_wanted());
+    let scoped_learner = watchdog
+        && layout
+            .legacy_scope
+            .as_ref()
+            .is_some_and(|scope| scope.learner_wanted());
     if watchdog {
         super::legacy_scope::intent(doc, layout.legacy_scope.as_ref())?;
     }
@@ -1688,7 +1751,8 @@ pub(super) fn compile_saved_policy(
         }
         // The Go single full policy always retains both unreachable defaults
         // for permanent nesting, even with the user's Kill Switch unchecked.
-        let permanent_inner = catch.is_none() && owner["config"]["client"]["double_tunnel_mode"] == "permanent";
+        let permanent_inner =
+            catch.is_none() && owner["config"]["client"]["double_tunnel_mode"] == "permanent";
         let graph = nfqws2_awg_profile::FailoverGraph::load(doc)?;
         let mut plan = Plan {
             revision,
@@ -1700,7 +1764,11 @@ pub(super) fn compile_saved_policy(
             go_multi_v6_reject,
             legacy_full: layout.legacy_full.clone(),
             legacy_scope: layout.legacy_scope.clone(),
-            learned: if scoped_learner { Some(super::learning::legacy_saved(&policy, members)?) } else { None },
+            learned: if scoped_learner {
+                Some(super::learning::legacy_saved(&policy, members)?)
+            } else {
+                None
+            },
             legacy_probe: matches!(
                 layout.legacy_full,
                 Some(LegacyFull::Dual | LegacyFull::ForwardReject { .. })
@@ -2142,10 +2210,11 @@ pub(super) fn endpoints_for(
     include: impl FnMut(&Value) -> bool,
 ) -> io::Result<BTreeSet<IpAddr>> {
     let mut endpoints = BTreeSet::new();
-    visit_endpoints(doc, resolve_names, include, |_, _, ip| { endpoints.insert(ip); })?;
+    visit_endpoints(doc, resolve_names, include, |_, _, ip| {
+        endpoints.insert(ip);
+    })?;
     Ok(endpoints)
 }
-
 
 /// Remove tunnel transport addresses from a zone's destinations: traffic to a
 /// tunnel's own endpoint must not be routed back into it. A host equal to one is
@@ -2264,7 +2333,8 @@ pub(super) fn visit_transport_endpoints(
                 for address in replacement.addresses(row, primary, raw)? {
                     visit(row, None, address.ip());
                 }
-            } else if let Some(pinned) = pending_hostname_addresses(doc, row, primary, raw, active)? {
+            } else if let Some(pinned) = pending_hostname_addresses(doc, row, primary, raw, active)?
+            {
                 for address in pinned {
                     visit(row, None, address.ip().to_canonical());
                 }
@@ -2302,7 +2372,9 @@ fn pending_hostname_addresses(
         .filter(|edit| edit.has_hostname())
     {
         edit.sockets()?;
-        return Ok(Some(edit.pinned_addresses(raw).ok_or_else(unbound)?.to_vec()));
+        return Ok(Some(
+            edit.pinned_addresses(raw).ok_or_else(unbound)?.to_vec(),
+        ));
     }
     let staged = nfqws2_awg_profile::pending_routed_mtu(row)?;
     if staged
@@ -2421,7 +2493,14 @@ pub(super) fn restore(
     kernel: Option<&super::Kernel<'_>>,
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
 ) -> io::Result<Resolution> {
-    resolve_on(doc, intent.clone(), true, previous, kernel.map(Verification::Read), peer)
+    resolve_on(
+        doc,
+        intent.clone(),
+        true,
+        previous,
+        kernel.map(Verification::Read),
+        peer,
+    )
 }
 
 pub(super) fn restore_with_predecessor(
@@ -2432,8 +2511,15 @@ pub(super) fn restore_with_predecessor(
     predecessor: Option<&super::mtu_edit::Predecessor>,
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
 ) -> io::Result<Resolution> {
-    resolve_with_mtu_edit(doc, intent.clone(), true, previous, Some(Verification::Read(kernel)),
-        predecessor.map_or(EditContext::None, EditContext::Predecessor), peer)
+    resolve_with_mtu_edit(
+        doc,
+        intent.clone(),
+        true,
+        previous,
+        Some(Verification::Read(kernel)),
+        predecessor.map_or(EditContext::None, EditContext::Predecessor),
+        peer,
+    )
 }
 
 #[cfg(test)]
@@ -2460,16 +2546,30 @@ pub(super) fn resolve_on(
     monitor: Option<Verification<'_, '_>>,
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
 ) -> io::Result<Resolution> {
-    resolve_with_mtu_edit(doc, plan, recovering, previous, monitor, EditContext::None, peer)
+    resolve_with_mtu_edit(
+        doc,
+        plan,
+        recovering,
+        previous,
+        monitor,
+        EditContext::None,
+        peer,
+    )
 }
 
 pub(super) enum EditContext<'a, 'p> {
     None,
     NamedReplacement(&'a super::NamedTransportClaims),
-    Applying(&'a super::mtu_edit::Proof<'p>, &'a mut super::mtu_edit::Prover<'a>),
+    Applying(
+        &'a super::mtu_edit::Proof<'p>,
+        &'a mut super::mtu_edit::Prover<'a>,
+    ),
     Predecessor(&'a super::mtu_edit::Predecessor),
     Rearming(&'a Plan),
-    WithdrawnMixed { id: &'a str, endpoint: SocketAddr },
+    WithdrawnMixed {
+        id: &'a str,
+        endpoint: SocketAddr,
+    },
 }
 
 pub(super) fn resolve_with_mtu_edit(
@@ -2492,20 +2592,31 @@ pub(super) fn resolve_with_mtu_edit(
         EditContext::Rearming(previous) => (None, None, Some(previous), None),
         EditContext::WithdrawnMixed { id, endpoint } => (None, None, None, Some((id, endpoint))),
     };
-    let dual_edit = mtu_edit.as_ref().is_some_and(|(edit, _)| edit.full.is_some_and(|full| full.dual));
-    let hold_ipv6_fence = mtu_edit.as_ref().is_some_and(|(edit, _)| {
-        edit.full.is_some_and(|full| full.keep_ipv6_fenced)
-    });
+    let dual_edit = mtu_edit
+        .as_ref()
+        .is_some_and(|(edit, _)| edit.full.is_some_and(|full| full.dual));
+    let hold_ipv6_fence = mtu_edit
+        .as_ref()
+        .is_some_and(|(edit, _)| edit.full.is_some_and(|full| full.keep_ipv6_fenced));
     let forwarding = plan.flows().next().is_some();
     let permanent_inner = plan.permanent_full_inner(doc);
     let (mut endpoints, claims) = if plan.legacy_full.is_some() || permanent_inner.is_some() {
-        let inner = plan.prefixes.get(&Family::V4.any()).and_then(|i| plan.targets.get(i))
+        let inner = plan
+            .prefixes
+            .get(&Family::V4.any())
+            .and_then(|i| plan.targets.get(i))
             .ok_or_else(|| err("нет основного полного туннеля"))?;
-        (single_endpoints(doc, &inner.id, forwarding)?, super::transport_claims::Claims::default())
+        (
+            single_endpoints(doc, &inner.id, forwarding)?,
+            super::transport_claims::Claims::default(),
+        )
     } else {
         let active = mtu_edit.as_ref().map(|(proof, _)| proof.change);
         let claims = super::transport_claims::Claims::read_with_names(
-            doc, &plan, forwarding, (active, named_replacement)
+            doc,
+            &plan,
+            forwarding,
+            (active, named_replacement),
         )?;
         (claims.addresses(), claims)
     };
@@ -2543,8 +2654,11 @@ pub(super) fn resolve_with_mtu_edit(
     let mut outer_endpoints = BTreeSet::new();
     let mut dormant_primaries = BTreeSet::new();
     for (iface, saved) in &plan.targets {
-        let edit = mtu_edit.as_mut().filter(|(edit, _)| edit.change.iface == *iface);
-        let retained = predecessor.filter(|held| held.change.iface == *iface && held.change.id == saved.id);
+        let edit = mtu_edit
+            .as_mut()
+            .filter(|(edit, _)| edit.change.iface == *iface);
+        let retained =
+            predecessor.filter(|held| held.change.iface == *iface && held.change.id == saved.id);
         let checked = (|| {
             let row = rows
                 .iter()
@@ -2560,7 +2674,10 @@ pub(super) fn resolve_with_mtu_edit(
                 let Some(wanted) = edit.wanted else {
                     // A live socket can still use one of the saved answers while
                     // its successor is pending. Observe its claim without granting routes.
-                    if edit.parked_named_primary.is_some() && &live_iface == iface && target == expected {
+                    if edit.parked_named_primary.is_some()
+                        && &live_iface == iface
+                        && target == expected
+                    {
                         if let Ok(live) = peer(wire, iface) {
                             ordinary_live.insert(live.endpoint.ip().to_canonical());
                             outer_endpoints.extend(live.nested_transport.and_then(|witness| {
@@ -2585,9 +2702,8 @@ pub(super) fn resolve_with_mtu_edit(
             let live = peer(wire, iface)?;
             let nested = live.socket_mark >> 28 == 0xa;
             let primary = permanent_primaries.get(iface);
-            let sole_primary = primary.is_some_and(|primary| {
-                claims.sole_primary(&saved.id, primary.endpoint)
-            });
+            let sole_primary =
+                primary.is_some_and(|primary| claims.sole_primary(&saved.id, primary.endpoint));
             if let Some(outer) = live
                 .nested_transport
                 .as_ref()
@@ -2607,7 +2723,8 @@ pub(super) fn resolve_with_mtu_edit(
             let sole_live_nested_primary = nested
                 && primary.is_some_and(|primary| {
                     sole_primary
-                        && super::mtu_edit::canonical_socket(live.endpoint) == Some(primary.endpoint)
+                        && super::mtu_edit::canonical_socket(live.endpoint)
+                            == Some(primary.endpoint)
                 });
             if !retiring_nested && !sole_live_nested_primary {
                 let ip = live.endpoint.ip().to_canonical();
@@ -2622,13 +2739,15 @@ pub(super) fn resolve_with_mtu_edit(
             let editing = edit.is_some();
             let staged_dormant = edit.as_ref().and_then(|(edit, _)| edit.dormant_primary);
             let permanent_mtu = if let Some(primary) = primary {
-                let (Verification::Read(k) | Verification::Refresh(k)) = monitor.ok_or_else(paused)?;
+                let (Verification::Read(k) | Verification::Refresh(k)) =
+                    monitor.ok_or_else(paused)?;
                 Some(primary.verify(k, row, iface, &live, expected.mtu, !sole_primary)?)
             } else {
                 None
             };
             let active_mtu = if let Some((edit, prove)) = edit {
-                let (Verification::Read(k) | Verification::Refresh(k)) = monitor.ok_or_else(paused)?;
+                let (Verification::Read(k) | Verification::Refresh(k)) =
+                    monitor.ok_or_else(paused)?;
                 let mtu = edit.effective_mtu(k, &live, *prove)?;
                 if edit.full.is_some() {
                     super::mtu_edit::FullEdit::verify_legacy_transport(k, &plan, &live)?;
@@ -2654,13 +2773,22 @@ pub(super) fn resolve_with_mtu_edit(
             // is insufficient when client policy already requires its outer.
             if permanent_inner.as_deref() == Some(iface) && (!editing || !nested) {
                 let outer = &row["config"]["client"]["double_tunnel_id"];
-                let waiting = || err("постоянный полный туннель ожидает выбранного внешнего транспорта");
-                let outer_id = outer.as_str().filter(|id| !id.is_empty()).ok_or_else(waiting)?;
-                if !rows.iter().any(|r|
-                    r["id"] == outer_id && r["config"]["enabled"] == true && r["config"]["client"]["enabled"] == true
-                ) {return Err(waiting());}
+                let waiting =
+                    || err("постоянный полный туннель ожидает выбранного внешнего транспорта");
+                let outer_id = outer
+                    .as_str()
+                    .filter(|id| !id.is_empty())
+                    .ok_or_else(waiting)?;
+                if !rows.iter().any(|r| {
+                    r["id"] == outer_id
+                        && r["config"]["enabled"] == true
+                        && r["config"]["client"]["enabled"] == true
+                }) {
+                    return Err(waiting());
+                }
                 let (_, outer_iface, _) = profile(doc, rows, outer_id)?;
-                let (Verification::Read(k) | Verification::Refresh(k)) = monitor.ok_or_else(waiting)?;
+                let (Verification::Read(k) | Verification::Refresh(k)) =
+                    monitor.ok_or_else(waiting)?;
                 verify_nested_path(k, iface, &outer_iface, &live)?;
             }
             let reachable_here = live.ipv6_reachable;
@@ -2677,27 +2805,33 @@ pub(super) fn resolve_with_mtu_edit(
                 && live.prefer_ordinary
                 && row["config"]["client"]["double_tunnel_mode"] == "automatic";
             let nets = grants(live, &mut endpoints)?;
-            if editing && plan.flows().any(|(selector, primary)| {
-                (primary == iface || plan.reserves_for(selector).contains(iface)) &&
-                    if (dual_edit || hold_ipv6_fence) && selector.dest.family() == Family::V6 {
-                        false
-                    } else if selector.dest.family() == Family::V6 && active_mtu < 1280 {
-                        // The nested transport can be ready for IPv4 while its
-                        // IPv6 selectors stay on their configured guard/reserve.
-                        !nested
-                    } else {
-                        !nets.iter().any(|network| network.covers(selector.dest))
-                    }
-            }) {
+            if editing
+                && plan.flows().any(|(selector, primary)| {
+                    (primary == iface || plan.reserves_for(selector).contains(iface))
+                        && if (dual_edit || hold_ipv6_fence) && selector.dest.family() == Family::V6
+                        {
+                            false
+                        } else if selector.dest.family() == Family::V6 && active_mtu < 1280 {
+                            // The nested transport can be ready for IPv4 while its
+                            // IPv6 selectors stay on their configured guard/reserve.
+                            !nested
+                        } else {
+                            !nets.iter().any(|network| network.covers(selector.dest))
+                        }
+                })
+            {
                 return Err(paused());
             }
             if plan.firewall == Backend::Legacy {
-                let ceiling = active_mtu.checked_sub(40)
+                let ceiling = active_mtu
+                    .checked_sub(40)
                     .filter(|n| (536..=8960).contains(n))
                     .ok_or_else(|| err("неверный действующий MTU туннеля AWG"))?;
                 mss.insert(iface.clone(), ceiling);
             }
-            if let Some(primary) = dormant.filter(|endpoint| claims.sole_primary(&saved.id, *endpoint)) {
+            if let Some(primary) =
+                dormant.filter(|endpoint| claims.sole_primary(&saved.id, *endpoint))
+            {
                 dormant_primaries.insert(primary.ip());
             }
             Ok(VerifiedPeer {
@@ -2711,7 +2845,10 @@ pub(super) fn resolve_with_mtu_edit(
         verified.insert(iface.clone(), checked);
     }
     if let Some(Verification::Read(k) | Verification::Refresh(k)) = monitor {
-        for ip in permanent_primaries.values().map(|primary| primary.endpoint.ip()) {
+        for ip in permanent_primaries
+            .values()
+            .map(|primary| primary.endpoint.ip())
+        {
             if outer_endpoints.contains(&ip) {
                 super::nested_endpoint::require_independent_wan(k, ip)?;
             }
@@ -2740,24 +2877,34 @@ pub(super) fn resolve_with_mtu_edit(
         endpoints.insert(*outer);
     }
     let mtu_edit = mtu_edit.map(|(edit, _)| edit);
-    let peer_verified = mtu_edit.is_some_and(|edit| verified.get(&edit.change.iface).is_some_and(Result::is_ok));
+    let peer_verified =
+        mtu_edit.is_some_and(|edit| verified.get(&edit.change.iface).is_some_and(Result::is_ok));
     // An owned IPv4 peer can bring up the bound control route while the IPv6
     // payload is still fenced. Only an observation of that phase can settle.
     let mut dual_settled = !dual_edit;
     if let Some(edit) = mtu_edit.filter(|_| dual_edit && peer_verified) {
         let iface = &edit.change.iface;
-        let (Verification::Read(k) | Verification::Refresh(k)) = monitor.ok_or_else(|| err("нет проверяемого IPv6-маршрута AWG"))?;
+        let (Verification::Read(k) | Verification::Refresh(k)) =
+            monitor.ok_or_else(|| err("нет проверяемого IPv6-маршрута AWG"))?;
         if previous.is_some_and(|old| super::mtu_edit::dual_probe_phase(old, iface))
             && k.verify_probe_iface(iface).is_ok()
         {
             let v6 = Family::V6.any();
             let peer = verified[iface].as_ref().unwrap();
-            let capable = peer.mtu >= 1280 && peer.allowed.contains(&v6)
-                && k.call("ip", &["-6", "addr", "show", "dev", iface, "scope", "global"])?
-                    .split_ascii_whitespace().any(|word| word == "inet6");
+            let capable = peer.mtu >= 1280
+                && peer.allowed.contains(&v6)
+                && k.call(
+                    "ip",
+                    &["-6", "addr", "show", "dev", iface, "scope", "global"],
+                )?
+                .split_ascii_whitespace()
+                .any(|word| word == "inet6");
             if fresh_probe == Some(false) || !capable {
                 let wan = super::mtu_edit::legacy_dual_reject_wan(k, iface)?;
-                plan.legacy_full = Some(LegacyFull::ForwardReject { wan, ipv6_endpoint: false });
+                plan.legacy_full = Some(LegacyFull::ForwardReject {
+                    wan,
+                    ipv6_endpoint: false,
+                });
                 plan.go_ipv4 = true;
                 plan.prefixes.remove(&v6);
                 dual_settled = true;
@@ -2767,7 +2914,8 @@ pub(super) fn resolve_with_mtu_edit(
         }
     }
     let mtu_verified = peer_verified && dual_settled;
-    let predecessor_verified = predecessor.is_some_and(|held| verified.get(&held.change.iface).is_some_and(Result::is_ok));
+    let predecessor_verified =
+        predecessor.is_some_and(|held| verified.get(&held.change.iface).is_some_and(Result::is_ok));
     if let Some(edit) = mtu_edit.filter(|_| mtu_verified) {
         plan.targets.get_mut(&edit.change.iface).unwrap().mtu = edit.wanted.unwrap();
     }
@@ -2778,7 +2926,9 @@ pub(super) fn resolve_with_mtu_edit(
     if let Some(Verification::Refresh(k)) = monitor.filter(|_| editing_full) {
         super::mtu_edit::FullEdit::verify_legacy_guard(k, &plan)?;
     }
-    if let Some(Verification::Refresh(k)) = monitor.filter(|_| !editing_full && plan.legacy_full.is_some()) {
+    if let Some(Verification::Refresh(k)) =
+        monitor.filter(|_| !editing_full && plan.legacy_full.is_some())
+    {
         let v4 = Family::V4.any();
         let v6 = Family::V6.any();
         let iface = plan
@@ -2831,7 +2981,10 @@ pub(super) fn resolve_with_mtu_edit(
         plan.legacy_full = Some(state);
     }
     if let Some(scope) = &mut plan.legacy_scope {
-        let learned = plan.learned.as_ref().map_or(&[][..], |saved| &saved.members);
+        let learned = plan
+            .learned
+            .as_ref()
+            .map_or(&[][..], |saved| &saved.members);
         let grant = plan
             .prefixes
             .get(&Family::V4.any())
@@ -2840,7 +2993,9 @@ pub(super) fn resolve_with_mtu_edit(
         scope.tunnel_route = matches!(plan.legacy_full, Some(LegacyFull::ForwardReject { .. }))
             && scope.needs_tunnel()
             && grant.is_some_and(|peer| {
-                scope.tunnel_covered(learned, |prefix| prefix.ancestors().any(|n| peer.allowed.contains(&n)))
+                scope.tunnel_covered(learned, |prefix| {
+                    prefix.ancestors().any(|n| peer.allowed.contains(&n))
+                })
             });
     }
     if unprotected {
@@ -2881,11 +3036,14 @@ pub(super) fn resolve_with_mtu_edit(
             continue;
         }
         let permanent_primary = permanent_primaries.contains_key(primary);
-        let waiting_for_predecessor = recovering && predecessor.is_some_and(|held| held.change.iface == primary);
+        let waiting_for_predecessor =
+            recovering && predecessor.is_some_and(|held| held.change.iface == primary);
         let previous_choice = previous.and_then(|old| old.effective(s, primary));
-        let reserve = plan.reserves_for(s).iter().find(|i| !permanent_primary
-            && (!waiting_for_predecessor || previous_choice == Some(i.as_str()))
-            && eligible(i, s.dest));
+        let reserve = plan.reserves_for(s).iter().find(|i| {
+            !permanent_primary
+                && (!waiting_for_predecessor || previous_choice == Some(i.as_str()))
+                && eligible(i, s.dest)
+        });
         if primary_ready && reserve.is_none() {
             continue;
         }
@@ -2907,7 +3065,9 @@ pub(super) fn resolve_with_mtu_edit(
             && verified[primary].as_ref().is_ok_and(|peer| {
                 // A nested peer carries IPv6 through its outer tunnel; its own
                 // probe says nothing about that path.
-                !peer.nested && !peer.ipv6_reachable && !peer.allowed.iter().any(|n| n.covers(s.dest))
+                !peer.nested
+                    && !peer.ipv6_reachable
+                    && !peer.allowed.iter().any(|n| n.covers(s.dest))
             });
         if ipv6_uncarried {
             if plan.has_protection() {
@@ -2923,8 +3083,11 @@ pub(super) fn resolve_with_mtu_edit(
         }
         let full_outage = plan.full_endpoints.is_some()
             && (recovering || permanent_inner.is_some() || s.dest.family() == Family::V6);
-        let nested_ipv4_only = recovering && s.dest.family() == Family::V6
-            && verified[primary].as_ref().is_ok_and(|peer| peer.nested && peer.mtu < 1280);
+        let nested_ipv4_only = recovering
+            && s.dest.family() == Family::V6
+            && verified[primary]
+                .as_ref()
+                .is_ok_and(|peer| peer.nested && peer.mtu < 1280);
         let waiting_for_outer = recovering && permanent_primary;
         let waiting_for_rearm = rearming.is_some_and(|prior| {
             !prior.targets.contains_key(primary) || prior.effective(s, primary).is_none()
@@ -2966,11 +3129,15 @@ pub(super) fn resolve_with_mtu_edit(
     plan.reserves.dedup_by(|a, b| a.0 == b.0);
     plan.selected.dedup_by(|a, b| a.0 == b.0);
     plan.offline.clear();
-    if let Some((edit, primary)) = mtu_edit.and_then(|edit| edit.parked_dormant_primary.map(|primary| (edit, primary))) {
+    if let Some((edit, primary)) =
+        mtu_edit.and_then(|edit| edit.parked_dormant_primary.map(|primary| (edit, primary)))
+    {
         // A pending reserve can leave this target fenced before its first handshake.
         // Keep the dormant primary guarded whenever any live or independent claim needs it.
         if claims.sole_primary(&edit.change.id, primary)
-            && !plan.flows().any(|(selector, owner)| plan.effective(selector, owner) == Some(edit.change.iface.as_str()))
+            && !plan.flows().any(|(selector, owner)| {
+                plan.effective(selector, owner) == Some(edit.change.iface.as_str())
+            })
         {
             dormant_primaries.insert(primary.ip());
         }
@@ -2995,7 +3162,8 @@ pub(super) fn resolve_with_mtu_edit(
         }
         if let Some(held) = predecessor {
             endpoints.retain(|ip| {
-                !held.future.contains(ip) || !claims.solely_owned_by(*ip, &held.change.id)
+                !held.future.contains(ip)
+                    || !claims.solely_owned_by(*ip, &held.change.id)
                     || ordinary_live.contains(ip)
             });
         }
@@ -3004,7 +3172,11 @@ pub(super) fn resolve_with_mtu_edit(
         if let Some((owner, pins, selected)) = mtu_edit.and_then(|proof| {
             let edit = proof.change.endpoint_edit.as_ref()?;
             if mtu_verified {
-                let raw = if proof.forward { &edit.after } else { &edit.before };
+                let raw = if proof.forward {
+                    &edit.after
+                } else {
+                    &edit.before
+                };
                 return edit
                     .pinned_addresses(raw)
                     .map(|pins| (&proof.change.id, pins, None));
@@ -3033,9 +3205,12 @@ pub(super) fn resolve_with_mtu_edit(
         for (iface, primary) in permanent_primaries {
             let ip = primary.endpoint.ip();
             if claims.sole_primary(&plan.targets[&iface].id, primary.endpoint)
-                && !ordinary_live.contains(&ip) && (verified[&iface].is_ok() || !plan.flows().any(|(selector, owner)| {
-                plan.effective(selector, owner) == Some(iface.as_str())
-            })) {
+                && !ordinary_live.contains(&ip)
+                && (verified[&iface].is_ok()
+                    || !plan.flows().any(|(selector, owner)| {
+                        plan.effective(selector, owner) == Some(iface.as_str())
+                    }))
+            {
                 endpoints.remove(&ip);
             }
         }
@@ -3167,12 +3342,24 @@ mod exclude_transport_tests {
         let range: Prefix = "162.159.0.0/16".parse().unwrap();
         let mut dests = BTreeSet::from([range]);
         exclude_transport(&mut dests, &BTreeSet::from([endpoint]));
-        assert_eq!(dests.len(), 16, "a /32 splits the enclosing /16 into siblings");
+        assert_eq!(
+            dests.len(),
+            16,
+            "a /32 splits the enclosing /16 into siblings"
+        );
         assert!(dests.iter().all(|p| !p.contains(endpoint)));
         assert!(dests.iter().all(|p| p.safe()), "no reserved ranges appear");
-        for probe in ["162.159.0.0", "162.159.195.4", "162.159.195.6", "162.159.255.255"] {
+        for probe in [
+            "162.159.0.0",
+            "162.159.195.4",
+            "162.159.195.6",
+            "162.159.255.255",
+        ] {
             let p: IpAddr = probe.parse().unwrap();
-            assert!(dests.iter().any(|d| d.contains(p)), "{probe} must stay routed");
+            assert!(
+                dests.iter().any(|d| d.contains(p)),
+                "{probe} must stay routed"
+            );
         }
     }
 
@@ -3196,8 +3383,8 @@ mod production_fixture {
         let Ok(path) = std::env::var("N2S_PROD_DOC") else {
             return;
         };
-        let doc: Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).expect("read doc")).expect("parse doc");
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read doc"))
+            .expect("parse doc");
         // Resolve every zone domain to the WARP transport plus one ordinary address:
         // that is the shape the router hit in production.
         let transport: IpAddr = "162.159.195.5".parse().unwrap();
@@ -3205,13 +3392,20 @@ mod production_fixture {
         let mut answers = BTreeMap::new();
         let mut names = Vec::new();
         for row in doc["servers"].as_array().into_iter().flatten() {
-            for zone in row["config"]["routing"]["zones"].as_array().into_iter().flatten() {
+            for zone in row["config"]["routing"]["zones"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
                 for raw in zone["domains"].as_array().into_iter().flatten() {
                     let Some(raw) = raw.as_str() else { continue };
-                    if crate::model::ipish(raw) || crate::model::catch_all(raw) || raw.contains('*') {
+                    if crate::model::ipish(raw) || crate::model::catch_all(raw) || raw.contains('*')
+                    {
                         continue;
                     }
-                    let Ok(name) = super::dns::name(raw) else { continue };
+                    let Ok(name) = super::dns::name(raw) else {
+                        continue;
+                    };
                     names.push(name.clone());
                     answers.insert(name, vec![transport, ordinary]);
                 }
@@ -3241,8 +3435,14 @@ mod prune_unrouted_tests {
     fn rows_without_a_flow_are_dropped() {
         let routed_dest: Prefix = "10.0.0.1/32".parse().unwrap();
         let ghost_dest: Prefix = "10.0.0.2/32".parse().unwrap();
-        let routed = Selector { source: Family::V4.any(), dest: routed_dest };
-        let ghost = Selector { source: Family::V4.any(), dest: ghost_dest };
+        let routed = Selector {
+            source: Family::V4.any(),
+            dest: routed_dest,
+        };
+        let ghost = Selector {
+            source: Family::V4.any(),
+            dest: ghost_dest,
+        };
         let target = |id: &str| Target {
             id: id.to_string(),
             public_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
@@ -3267,8 +3467,14 @@ mod prune_unrouted_tests {
     fn unrouted_rows_alone_do_not_reject_a_plan() {
         let routed_dest: Prefix = "10.0.0.1/32".parse().unwrap();
         let ghost_dest: Prefix = "2001:500:210::/48".parse().unwrap();
-        let routed = Selector { source: Family::V4.any(), dest: routed_dest };
-        let ghost = Selector { source: Family::V6.any(), dest: ghost_dest };
+        let routed = Selector {
+            source: Family::V4.any(),
+            dest: routed_dest,
+        };
+        let ghost = Selector {
+            source: Family::V6.any(),
+            dest: ghost_dest,
+        };
         let target = |id: &str| Target {
             id: id.to_string(),
             public_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),

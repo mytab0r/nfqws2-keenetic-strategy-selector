@@ -1,7 +1,7 @@
-use axum::{Json, Router, routing::get};
-use axum::extract::State;
-use serde::{Deserialize, Serialize};
 use crate::http::Shared;
+use axum::extract::State;
+use axum::{routing::get, Json, Router};
+use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -32,7 +32,11 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
         id: "tun".to_string(),
         title: "TUN устройство".to_string(),
         ok: tun_ok,
-        detail: if tun_ok { "/dev/net/tun доступен".to_string() } else { "/dev/net/tun не найден — модуль tun не загружен".to_string() },
+        detail: if tun_ok {
+            "/dev/net/tun доступен".to_string()
+        } else {
+            "/dev/net/tun не найден — модуль tun не загружен".to_string()
+        },
         install: None,
     });
 
@@ -42,7 +46,11 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
         id: "iptables".to_string(),
         title: "iptables".to_string(),
         ok: iptables_ok,
-        detail: if iptables_ok { "iptables найден в PATH".to_string() } else { "iptables не найден в PATH".to_string() },
+        detail: if iptables_ok {
+            "iptables найден в PATH".to_string()
+        } else {
+            "iptables не найден в PATH".to_string()
+        },
         install: None,
     });
 
@@ -52,7 +60,11 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
         id: "ip6tables".to_string(),
         title: "ip6tables".to_string(),
         ok: ip6tables_ok,
-        detail: if ip6tables_ok { "ip6tables найден в PATH".to_string() } else { "ip6tables не найден в PATH".to_string() },
+        detail: if ip6tables_ok {
+            "ip6tables найден в PATH".to_string()
+        } else {
+            "ip6tables не найден в PATH".to_string()
+        },
         install: None,
     });
 
@@ -62,19 +74,28 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
         id: "ipset".to_string(),
         title: "ipset".to_string(),
         ok: ipset_ok,
-        detail: if ipset_ok { "ipset найден в PATH".to_string() } else { "ipset не найден в PATH".to_string() },
+        detail: if ipset_ok {
+            "ipset найден в PATH".to_string()
+        } else {
+            "ipset не найден в PATH".to_string()
+        },
         install: None,
     });
 
     // Check ndmc (only on Keenetic - not OpenWrt)
-    let is_keenetic = nfqws2_config::Resolver::new_at(&state.router_root).platform() != nfqws2_config::Platform::OpenWrt;
+    let is_keenetic = nfqws2_config::Resolver::new_at(&state.router_root).platform()
+        != nfqws2_config::Platform::OpenWrt;
     if is_keenetic {
         let ndmc_ok = find_in_path("ndmc");
         checks.push(PreflightCheck {
             id: "ndmc".to_string(),
             title: "ndmc".to_string(),
             ok: ndmc_ok,
-            detail: if ndmc_ok { "ndmc найден в PATH".to_string() } else { "ndmc не найден в PATH".to_string() },
+            detail: if ndmc_ok {
+                "ndmc найден в PATH".to_string()
+            } else {
+                "ndmc не найден в PATH".to_string()
+            },
             install: None,
         });
     }
@@ -87,11 +108,20 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
         title: "AmneziaWG движок".to_string(),
         ok: engine_installed,
         detail: if engine_installed {
-            format!("установлен: {}", engine["awg_version"].as_str().unwrap_or("версия неизвестна"))
+            format!(
+                "установлен: {}",
+                engine["awg_version"]
+                    .as_str()
+                    .unwrap_or("версия неизвестна")
+            )
         } else {
             "встроенный amneziawg-go не установлен".to_string()
         },
-        install: if engine_installed { None } else { Some("awg-engine".to_string()) },
+        install: if engine_installed {
+            None
+        } else {
+            Some("awg-engine".to_string())
+        },
     });
 
     let all_ok = checks.iter().all(|c| c.ok);

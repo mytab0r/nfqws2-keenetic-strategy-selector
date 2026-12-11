@@ -16,8 +16,8 @@ mod packed;
 mod profile_rebind;
 mod routed_disable;
 mod routed_full_disable;
-mod routed_nested_full_disable;
 mod routed_mixed_disable;
+mod routed_nested_full_disable;
 mod scoped_marked;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -76,7 +76,11 @@ impl Runner for Fake {
             ("cat", ["/proc/sys/kernel/random/boot_id"]) => return Ok(f.boot.clone()),
             ("cat", [file]) if file.starts_with("/sys/class/net/") && file.ends_with("/mtu") => {
                 let iface = &file["/sys/class/net/".len()..file.len() - "/mtu".len()];
-                return f.mtu.get(iface).map(u16::to_string).ok_or(io::ErrorKind::NotFound.into());
+                return f
+                    .mtu
+                    .get(iface)
+                    .map(u16::to_string)
+                    .ok_or(io::ErrorKind::NotFound.into());
             }
             ("fw3" | "fw4", ["-q", "network", "lan"]) => {
                 return Ok(if f.renamed_zone { "home" } else { "lan" }.into())
@@ -94,9 +98,7 @@ impl Runner for Fake {
             }
             ("sh", ["-c", s]) if s.contains("openwrt_release") => return Ok(f.openwrt.into()),
             ("sh", ["-c", _]) => return Ok(if f.offload { "on" } else { "" }.into()),
-            ("ip", ["-o", "link", "show"]) => {
-                return Ok("1: lo: <LOOPBACK,UP> mtu 65536\n".into())
-            }
+            ("ip", ["-o", "link", "show"]) => return Ok("1: lo: <LOOPBACK,UP> mtu 65536\n".into()),
             ("ip", ["-o", "-4", "addr", "show"]) => return Ok(f.local.clone()),
             ("ip", ["-o", "-N", "-4", "rule", "show"]) => {
                 let source_rules = f
@@ -118,7 +120,8 @@ impl Runner for Fake {
                             .map(|i| format!(
                                 "66: from all to 2606:4700:4700::1111 oif {i} lookup 17907"
                             ))
-                            .unwrap_or_default().as_str(),
+                            .unwrap_or_default()
+                            .as_str(),
                         f.foreign_rule.as_str(),
                         &source_rules,
                         if f.main_specific {
@@ -180,7 +183,10 @@ impl Runner for Fake {
                 ));
             }
             ("ip", ["-o", "-N", "-4", "route", "show", "table", "main"]) => {
-                return Ok(format!("default via 198.51.100.1 dev wan0\n{}", f.main_routes))
+                return Ok(format!(
+                    "default via 198.51.100.1 dev wan0\n{}",
+                    f.main_routes
+                ))
             }
             ("ip", ["-o", "-N", "-4", "route", "show", "table", "all"]) => {
                 let mut out = f.foreign_route.clone();
@@ -378,7 +384,10 @@ impl Runner for Fake {
                         .insert(net.to_string(), iface.to_string())
                         .is_none());
                 } else if *op == "replace" {
-                    assert!(f.routes.insert(net.to_string(), iface.to_string()).is_some());
+                    assert!(f
+                        .routes
+                        .insert(net.to_string(), iface.to_string())
+                        .is_some());
                 } else {
                     assert_eq!(f.routes.remove(*net).as_deref(), Some(*iface));
                 }
@@ -857,7 +866,8 @@ fn unsupported_policies_peer_and_kernel_conflicts_never_partially_apply() {
 fn main_route_guard_accepts_disjoint_numeric_types_and_rejects_overlap() {
     let (_tmp, db, router) = setup();
     let mut plan = Plan::default();
-    plan.prefixes.insert("203.0.113.50".parse().unwrap(), "awg0".into());
+    plan.prefixes
+        .insert("203.0.113.50".parse().unwrap(), "awg0".into());
     let check = || kernel(&router).guard(&plan, &BTreeSet::new());
     router.0.lock().unwrap().main_routes =
         "1 192.0.2.1 dev wan0\n6 192.0.2.2\n7 192.0.2.3\n8 192.0.2.4\n9 192.0.2.5".into();
@@ -865,7 +875,9 @@ fn main_route_guard_accepts_disjoint_numeric_types_and_rejects_overlap() {
     for route in ["8 203.0.113.48/28", "prohibit 203.0.113.48/28"] {
         router.0.lock().unwrap().main_routes = route.into();
         let error = check().unwrap_err();
-        assert!(error.to_string().contains("пересекает существующий маршрут"));
+        assert!(error
+            .to_string()
+            .contains("пересекает существующий маршрут"));
     }
     router.0.lock().unwrap().main_routes = "8 invalid".into();
     assert!(check().is_err());
@@ -1005,7 +1017,10 @@ fn interrupted_recovery_reconciles_four_legacy_intents_without_growing_the_journ
         cut(Operation::Recover, online);
         let j = Journal::read(&db).unwrap();
         assert_eq!(j.preparing.len(), 5);
-        assert_eq!(j.preparing.last().map(Snapshot::as_ref), Some(&j.committed.guards_only()));
+        assert_eq!(
+            j.preparing.last().map(Snapshot::as_ref),
+            Some(&j.committed.guards_only())
+        );
         assert!(!f.0.lock().unwrap().leaked);
     }
     operate_at(&db, &f, Operation::Recover, 107, |_, _| {
@@ -1147,10 +1162,10 @@ fn active_reserve_order_can_settle_on_restart_without_replacing_the_live_path() 
     let (_dir, db, f) = setup();
     redundant_policy(&db, true);
     nfqws2_awg_profile::edit_document(&db, |doc| {
-        doc["servers"][0]["config"]["client"]["fallback_tunnel_ids"] =
-            json!(["profile", "nested"]);
+        doc["servers"][0]["config"]["client"]["fallback_tunnel_ids"] = json!(["profile", "nested"]);
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     for op in [Operation::Apply, Operation::Commit] {
         refresh_with(&db, &f, op, [ALL; 4]).unwrap();
     }
@@ -1158,7 +1173,8 @@ fn active_reserve_order_can_settle_on_restart_without_replacing_the_live_path() 
     assert_eq!(initial, "awg0");
     let changes = f.0.lock().unwrap().changes;
     let runtime = nfqws2_awg_profile::runtime::Runtime::new(
-        std::path::Path::new("/unused-fixture-root"), Default::default(),
+        std::path::Path::new("/unused-fixture-root"),
+        Default::default(),
     );
     let authored = nfqws2_awg_profile::Failover {
         fallback_tunnel_ids: vec!["nested".into(), "profile".into()],
@@ -1179,9 +1195,11 @@ fn active_reserve_order_can_settle_on_restart_without_replacing_the_live_path() 
             allowed: vec!["0.0.0.0/0".into()],
         })
     };
-    let arrange = |change| runtime.stage_active_failover_order(&db, "awg0", change, |before, after, retained| {
-        stage_routed_failover_order(&db, &f, before, after, "awg0", retained, observed)
-    });
+    let arrange = |change| {
+        runtime.stage_active_failover_order(&db, "awg0", change, |before, after, retained| {
+            stage_routed_failover_order(&db, &f, before, after, "awg0", retained, observed)
+        })
+    };
     let outside = nfqws2_awg_profile::Failover {
         fallback_tunnel_ids: vec!["unknown".into(), "profile".into()],
         ..Default::default()
@@ -1198,7 +1216,8 @@ fn active_reserve_order_can_settle_on_restart_without_replacing_the_live_path() 
     nfqws2_awg_profile::edit_document(&db, |doc| {
         *doc = staged;
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     assert!(finish_routed_failover_order(&db, &f, observed).unwrap());
     assert!(!finish_routed_failover_order(&db, &f, observed).unwrap());
     assert_eq!(f.0.lock().unwrap().changes, changes);
@@ -1250,14 +1269,16 @@ fn active_reserve_edit_adds_cold_participant_without_writing_forwarding_rules() 
         fallback_tunnel_ids: vec!["cold".into()],
         ..Default::default()
     };
-    assert!(runtime.stage_active_failover_order(&db, "awg0", &change, |before, after, retained| {
-        stage_routed_failover_order(&db, &f, before, after, "awg0", retained, |cfg, iface| {
-            if iface == "awg1" {
-                return Err(io::ErrorKind::NotConnected.into());
-            }
-            peer(cfg, iface)
+    assert!(runtime
+        .stage_active_failover_order(&db, "awg0", &change, |before, after, retained| {
+            stage_routed_failover_order(&db, &f, before, after, "awg0", retained, |cfg, iface| {
+                if iface == "awg1" {
+                    return Err(io::ErrorKind::NotConnected.into());
+                }
+                peer(cfg, iface)
+            })
         })
-    }).unwrap());
+        .unwrap());
     assert!(finish_routed_failover_order(&db, &f, peer).unwrap());
     let updated = Journal::read(&db).unwrap();
     assert_eq!(updated.installed.revision, 2);
@@ -1279,25 +1300,55 @@ fn active_reserve_edit_retries_only_mss_rules_and_preserves_primary() {
         reserve["config"]["routing"]["zones"] = json!([]);
         doc["servers"].as_array_mut().unwrap().push(reserve);
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     let doc = nfqws2_awg_profile::read(&db).unwrap();
     let k = kernel(&f);
     let intent = plan::compile_effective(
-        &doc, crate::sources::current(&db, &doc).unwrap(), None, false, &[],
-        plan::Layout { go_ipv4: true, ..Default::default() },
-    ).unwrap();
-    let mut initial = plan::resolve_on(&doc, intent, false, None, Some(plan::Verification::Read(&k)), both_peers).unwrap().plan;
+        &doc,
+        crate::sources::current(&db, &doc).unwrap(),
+        None,
+        false,
+        &[],
+        plan::Layout {
+            go_ipv4: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut initial = plan::resolve_on(
+        &doc,
+        intent,
+        false,
+        None,
+        Some(plan::Verification::Read(&k)),
+        both_peers,
+    )
+    .unwrap()
+    .plan;
     k.select_firewall(&mut initial).unwrap();
     let installed: Snapshot = initial.into();
-    let old = Journal { boot: BOOT.into(), ..Default::default() };
-    let original = Journal { installed: installed.clone(), committed: installed, ..old.clone() };
-    db.transaction(|tx| transition(&db, tx, &f, &old, &original, None)).unwrap();
+    let old = Journal {
+        boot: BOOT.into(),
+        ..Default::default()
+    };
+    let original = Journal {
+        installed: installed.clone(),
+        committed: installed,
+        ..old.clone()
+    };
+    db.transaction(|tx| transition(&db, tx, &f, &old, &original, None))
+        .unwrap();
 
     let runtime = nfqws2_awg_profile::runtime::Runtime::new(
-        std::path::Path::new("/unused-fixture-root"), Default::default(),
+        std::path::Path::new("/unused-fixture-root"),
+        Default::default(),
     );
     let change = |fallback_tunnel_ids| {
-        let edit = nfqws2_awg_profile::Failover { fallback_tunnel_ids, ..Default::default() };
+        let edit = nfqws2_awg_profile::Failover {
+            fallback_tunnel_ids,
+            ..Default::default()
+        };
         runtime.stage_active_failover_order(&db, "awg0", &edit, |before, after, retained| {
             stage_routed_failover_order(&db, &f, before, after, "awg0", retained, both_peers)
         })
@@ -1320,14 +1371,17 @@ fn active_reserve_edit_retries_only_mss_rules_and_preserves_primary() {
     let objects_added = objects(&active.installed);
     let baseline = objects(&original.installed);
     assert_eq!(objects_added.symmetric_difference(&baseline).count(), 2);
-    assert!(objects_added.symmetric_difference(&baseline).all(Object::fixed_mss));
+    assert!(objects_added
+        .symmetric_difference(&baseline)
+        .all(Object::fixed_mss));
     assert_eq!(path(&f, "203.0.113.4"), "awg0");
 
     // A crash after the new journal was saved can leave the marker behind.
     nfqws2_awg_profile::edit_document(&db, |doc| {
         doc["rust_static_routing"][failover_order::FIELD] = marker;
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     let changes = f.0.lock().unwrap().changes;
     assert!(finish_routed_failover_order(&db, &f, both_peers).unwrap());
     assert_eq!(f.0.lock().unwrap().changes, changes);
@@ -1356,12 +1410,14 @@ fn active_optional_transport_edit_keeps_the_authenticated_direct_path() {
         rows[0]["config"]["client"]["double_tunnel_id"] = json!("old-outer");
         rows[0]["config"]["client"]["double_tunnel_mode"] = json!("automatic");
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     for op in [Operation::Apply, Operation::Commit] {
         action(&db, &f, op, 10).unwrap();
     }
     let runtime = nfqws2_awg_profile::runtime::Runtime::new(
-        std::path::Path::new("/unused-fixture-root"), Default::default(),
+        std::path::Path::new("/unused-fixture-root"),
+        Default::default(),
     );
     let change = nfqws2_awg_profile::Failover {
         double_tunnel_id: Some("new-outer".into()),
@@ -1371,28 +1427,36 @@ fn active_optional_transport_edit_keeps_the_authenticated_direct_path() {
     let before = nfqws2_awg_profile::read(&db).unwrap();
     let changes = f.0.lock().unwrap().changes;
     let mut observations = 0;
-    assert!(runtime.stage_active_failover_order(&db, "awg0", &change, |before, after, retained| {
-        stage_routed_failover_order(&db, &f, before, after, "awg0", retained, |cfg, iface| {
-            observations += 1;
-            let mut live = peer(cfg, iface)?;
-            if observations > 1 {
-                live.endpoint = "198.51.100.100:443".parse().unwrap();
-            }
-            Ok(live)
+    assert!(runtime
+        .stage_active_failover_order(&db, "awg0", &change, |before, after, retained| {
+            stage_routed_failover_order(&db, &f, before, after, "awg0", retained, |cfg, iface| {
+                observations += 1;
+                let mut live = peer(cfg, iface)?;
+                if observations > 1 {
+                    live.endpoint = "198.51.100.100:443".parse().unwrap();
+                }
+                Ok(live)
+            })
         })
-    }).is_err());
+        .is_err());
     assert_eq!(nfqws2_awg_profile::read(&db).unwrap(), before);
 
     for (request, outer, mode) in [
         (change, "new-outer", "preferred"),
-        (nfqws2_awg_profile::Failover {
-            double_tunnel_id: Some(String::new()),
-            ..Default::default()
-        }, "", "last_resort"),
+        (
+            nfqws2_awg_profile::Failover {
+                double_tunnel_id: Some(String::new()),
+                ..Default::default()
+            },
+            "",
+            "last_resort",
+        ),
     ] {
-        assert!(runtime.stage_active_failover_order(&db, "awg0", &request, |before, after, retained| {
-            stage_routed_failover_order(&db, &f, before, after, "awg0", retained, peer)
-        }).unwrap());
+        assert!(runtime
+            .stage_active_failover_order(&db, "awg0", &request, |before, after, retained| {
+                stage_routed_failover_order(&db, &f, before, after, "awg0", retained, peer)
+            })
+            .unwrap());
         assert!(finish_routed_failover_order(&db, &f, peer).unwrap());
         let doc = nfqws2_awg_profile::read(&db).unwrap();
         let client = &doc["servers"][0]["config"]["client"];
@@ -1416,7 +1480,8 @@ fn active_reserve_priority_switches_only_the_selected_healthy_reserve() {
                 {"name":"independent","enabled":true,"ips":["203.0.113.20"]}
             ]);
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         let peers = |cfg: &Value, iface: &str| {
             if iface == "awg0" {
                 return Err(io::ErrorKind::NotConnected.into());
@@ -1436,15 +1501,18 @@ fn active_reserve_priority_switches_only_the_selected_healthy_reserve() {
         assert_eq!(path(&f, "203.0.113.4"), "awg3");
         assert_eq!(path(&f, "203.0.113.1"), "awg1");
         let runtime = nfqws2_awg_profile::runtime::Runtime::new(
-            std::path::Path::new("/unused-fixture-root"), Default::default(),
+            std::path::Path::new("/unused-fixture-root"),
+            Default::default(),
         );
         let edit = nfqws2_awg_profile::Failover {
             fallback_tunnel_ids: vec!["nested".into(), "profile".into()],
             ..Default::default()
         };
-        assert!(runtime.stage_active_failover_order(&db, "awg0", &edit, |before, after, retained| {
-            stage_routed_failover_order(&db, &f, before, after, "awg0", retained, peers)
-        }).unwrap());
+        assert!(runtime
+            .stage_active_failover_order(&db, "awg0", &edit, |before, after, retained| {
+                stage_routed_failover_order(&db, &f, before, after, "awg0", retained, peers)
+            })
+            .unwrap());
         {
             let mut router = f.0.lock().unwrap();
             router.fail_after = Some(router.changes + 1);
@@ -1466,9 +1534,11 @@ fn active_reserve_priority_switches_only_the_selected_healthy_reserve() {
             fallback_tunnel_ids: vec!["profile".into()],
             ..Default::default()
         };
-        assert!(runtime.stage_active_failover_order(&db, "awg0", &remove, |before, after, retained| {
-            stage_routed_failover_order(&db, &f, before, after, "awg0", retained, peers)
-        }).unwrap());
+        assert!(runtime
+            .stage_active_failover_order(&db, "awg0", &remove, |before, after, retained| {
+                stage_routed_failover_order(&db, &f, before, after, "awg0", retained, peers)
+            })
+            .unwrap());
         assert!(finish_routed_failover_order(&db, &f, peers).unwrap());
         let transferred = Journal::read(&db).unwrap();
         assert_eq!(transferred.installed.revision, 3);
@@ -1486,7 +1556,8 @@ fn active_standby_promotion_keeps_the_confirmed_route_without_kernel_writes() {
     nfqws2_awg_profile::edit_document(&db, |doc| {
         doc["servers"][0]["config"]["client"]["fallback_tunnel_ids"] = json!(["nested", "profile"]);
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     let candidates = |cfg: &Value, iface: &str| {
         if iface == "awg0" {
             return Err(io::ErrorKind::NotConnected.into());
@@ -1501,12 +1572,15 @@ fn active_standby_promotion_keeps_the_confirmed_route_without_kernel_writes() {
     assert_eq!(path(&f, "203.0.113.4"), "awg2");
 
     let runtime = nfqws2_awg_profile::runtime::Runtime::new(
-        std::path::Path::new("/unused-fixture-root"), Default::default(),
+        std::path::Path::new("/unused-fixture-root"),
+        Default::default(),
     );
     let edit = nfqws2_awg_profile::Failover::default();
-    assert!(runtime.stage_active_failover_order(&db, "nested", &edit, |before, after, retained| {
-        stage_routed_failover_order(&db, &f, before, after, "nested", retained, candidates)
-    }).unwrap());
+    assert!(runtime
+        .stage_active_failover_order(&db, "nested", &edit, |before, after, retained| {
+            stage_routed_failover_order(&db, &f, before, after, "nested", retained, candidates)
+        })
+        .unwrap());
     assert!(finish_routed_failover_order(&db, &f, candidates).unwrap());
     let doc = nfqws2_awg_profile::read(&db).unwrap();
     assert_eq!(doc["servers"][2]["config"]["client"]["standby"], false);
@@ -1522,9 +1596,13 @@ fn active_standby_promotion_keeps_the_confirmed_route_without_kernel_writes() {
         doc["servers"][2]["config"]["client"]["standby"] = json!(true);
         doc["routing_revision"] = json!(3);
         stage_routed_failover_order(&db, &f, &before, doc, "nested", None, candidates)
-    }).unwrap();
+    })
+    .unwrap();
     assert!(finish_routed_failover_order(&db, &f, candidates).unwrap());
-    assert_eq!(nfqws2_awg_profile::read(&db).unwrap()["servers"][2]["config"]["client"]["standby"], true);
+    assert_eq!(
+        nfqws2_awg_profile::read(&db).unwrap()["servers"][2]["config"]["client"]["standby"],
+        true
+    );
     assert_eq!(f.0.lock().unwrap().changes, writes);
     assert_eq!(path(&f, "203.0.113.4"), "awg2");
 }
@@ -1546,12 +1624,17 @@ fn active_optional_mode_edit_on_nested_path_requires_the_same_verified_outer() {
         rows[0]["config"]["client"]["double_tunnel_id"] = json!("outer");
         rows[0]["config"]["client"]["double_tunnel_mode"] = json!("automatic");
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     let (socket_mark, _) = nfqws2_awg_profile::nested_socket_selector("awg0").unwrap();
     let witness = nfqws2_awg_profile::RoutedNestedTransport {
         peer: nfqws2_awg_profile::RoutedMtuPeer {
-            iface: "awg0".into(), outer_id: "outer".into(), outer_iface: "awg1".into(),
-            endpoint, effective_mtu: 1370, socket_mark,
+            iface: "awg0".into(),
+            outer_id: "outer".into(),
+            outer_iface: "awg1".into(),
+            endpoint,
+            effective_mtu: 1370,
+            socket_mark,
         },
         outer_endpoint: "198.51.100.11:443".parse().unwrap(),
     };
@@ -1567,14 +1650,18 @@ fn active_optional_mode_edit_on_nested_path_requires_the_same_verified_outer() {
     let before = nfqws2_awg_profile::read(&db).unwrap();
     let writes = f.0.lock().unwrap().changes;
     let runtime = nfqws2_awg_profile::runtime::Runtime::new(
-        std::path::Path::new("/unused-fixture-root"), Default::default(),
+        std::path::Path::new("/unused-fixture-root"),
+        Default::default(),
     );
     let edit = nfqws2_awg_profile::Failover {
-        double_tunnel_mode: Some("preferred".into()), ..Default::default()
+        double_tunnel_mode: Some("preferred".into()),
+        ..Default::default()
     };
-    let stage = |witness| runtime.stage_active_failover_order(&db, "awg0", &edit, |before, after, _| {
-        stage_routed_failover_order(&db, &f, before, after, "awg0", witness, peers)
-    });
+    let stage = |witness| {
+        runtime.stage_active_failover_order(&db, "awg0", &edit, |before, after, _| {
+            stage_routed_failover_order(&db, &f, before, after, "awg0", witness, peers)
+        })
+    };
     assert!(stage(None).is_err());
     let mut wrong = witness.clone();
     wrong.peer.outer_iface = "awg2".into();
@@ -1582,7 +1669,11 @@ fn active_optional_mode_edit_on_nested_path_requires_the_same_verified_outer() {
     assert_eq!(nfqws2_awg_profile::read(&db).unwrap(), before);
     assert!(stage(Some(&witness)).unwrap());
     assert!(finish_routed_failover_order(&db, &f, peers).unwrap());
-    assert_eq!(nfqws2_awg_profile::read(&db).unwrap()["servers"][0]["config"]["client"]["double_tunnel_mode"], "preferred");
+    assert_eq!(
+        nfqws2_awg_profile::read(&db).unwrap()["servers"][0]["config"]["client"]
+            ["double_tunnel_mode"],
+        "preferred"
+    );
     assert_eq!(path(&f, "203.0.113.4"), "awg0");
     assert_eq!(f.0.lock().unwrap().changes, writes);
 }
@@ -1602,7 +1693,8 @@ fn removing_the_selected_alternate_uses_only_a_verified_receiver_on_loss() {
         }
         rows[0]["config"]["client"]["fallback_tunnel_ids"] = json!(["first", "second"]);
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     let peers = |cfg: &Value, iface: &str| {
         if iface == "awg0" {
             return Err(io::ErrorKind::NotConnected.into());
@@ -1616,20 +1708,24 @@ fn removing_the_selected_alternate_uses_only_a_verified_receiver_on_loss() {
     let writes = f.0.lock().unwrap().changes;
     assert_eq!(path(&f, "203.0.113.4"), "awg1");
     let runtime = nfqws2_awg_profile::runtime::Runtime::new(
-        std::path::Path::new("/unused-fixture-root"), Default::default(),
+        std::path::Path::new("/unused-fixture-root"),
+        Default::default(),
     );
     let change = nfqws2_awg_profile::Failover {
         fallback_tunnel_ids: vec!["second".into()],
         ..Default::default()
     };
-    assert!(runtime.stage_active_failover_order(&db, "awg0", &change, |before, after, retained| {
-        stage_routed_failover_order(&db, &f, before, after, "awg0", retained, peers)
-    }).unwrap());
+    assert!(runtime
+        .stage_active_failover_order(&db, "awg0", &change, |before, after, retained| {
+            stage_routed_failover_order(&db, &f, before, after, "awg0", retained, peers)
+        })
+        .unwrap());
     let pending = nfqws2_awg_profile::read(&db).unwrap();
     let marker = pending["rust_static_routing"][failover_order::FIELD].clone();
     assert!(finish_routed_failover_order(&db, &f, |_, _| {
         Err(io::ErrorKind::NotConnected.into())
-    }).is_err());
+    })
+    .is_err());
     assert_eq!(Journal::read(&db).unwrap(), prior);
     assert_eq!(nfqws2_awg_profile::read(&db).unwrap(), pending);
     assert_eq!(f.0.lock().unwrap().changes, writes);
@@ -1657,8 +1753,11 @@ fn removing_the_selected_alternate_uses_only_a_verified_receiver_on_loss() {
     nfqws2_awg_profile::edit_document(&db, |doc| {
         doc["rust_static_routing"][failover_order::FIELD] = marker;
         Ok(())
-    }).unwrap();
-    assert!(finish_routed_failover_order(&db, &f, |_, _| panic!("journal already committed")).unwrap());
+    })
+    .unwrap();
+    assert!(
+        finish_routed_failover_order(&db, &f, |_, _| panic!("journal already committed")).unwrap()
+    );
     assert_eq!(Journal::read(&db).unwrap(), next);
     assert_eq!(path(&f, "203.0.113.4"), "awg2");
 }
@@ -1697,7 +1796,8 @@ fn check_automatic_routing_preference(
             {"name":"both","enabled":true,"ips":["203.0.113.4","203.0.113.20"]}
         ]);
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     let preferred = std::cell::Cell::new(false);
     let reserve_ready = std::cell::Cell::new(true);
     let observed = |cfg: &Value, iface: &str| {
@@ -1755,7 +1855,11 @@ fn automatic_verified_reserve_preserves_unmatched_real_fib() {
     let k = kernel(&runner);
     check_automatic_routing_preference(&db, &runner, |destination, iface| {
         let route = k.call("ip", &["-4", "route", "get", destination]).unwrap();
-        assert!(route.split_whitespace().collect::<Vec<_>>().windows(2).any(|fields| fields == ["dev", iface]));
+        assert!(route
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|fields| fields == ["dev", iface]));
     });
 }
 

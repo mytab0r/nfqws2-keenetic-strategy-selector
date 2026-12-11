@@ -84,7 +84,8 @@ pub async fn access_log(State(s): State<Shared>, req: Request, next: Next) -> Re
 }
 fn view(s: &Shared) -> Json<Value> {
     // Read update channel from settings
-    let update_channel = s.store
+    let update_channel = s
+        .store
         .read::<serde_json::Value>("settings.json")
         .ok()
         .and_then(|v| {
@@ -94,16 +95,14 @@ fn view(s: &Shared) -> Json<Value> {
         })
         .unwrap_or_else(|| DEFAULT_UPDATE_CHANNEL.to_string());
 
-    Json(
-        json!({
-            "auth_enabled": s.auth.enabled(),
-            "auth_forced_off": s.auth.forced_off(),
-            "logging_enabled": s.logs.enabled(),
-            "http_logs_enabled": s.settings.http_logs.load(Ordering::Acquire),
-            "trace_mode": *s.settings.trace.lock().unwrap_or_else(|e| e.into_inner()),
-            "update_channel": update_channel,
-        }),
-    )
+    Json(json!({
+        "auth_enabled": s.auth.enabled(),
+        "auth_forced_off": s.auth.forced_off(),
+        "logging_enabled": s.logs.enabled(),
+        "http_logs_enabled": s.settings.http_logs.load(Ordering::Acquire),
+        "trace_mode": *s.settings.trace.lock().unwrap_or_else(|e| e.into_inner()),
+        "update_channel": update_channel,
+    }))
 }
 async fn get_settings(State(s): State<Shared>) -> Json<Value> {
     view(&s)
@@ -126,7 +125,11 @@ async fn set_settings(
         if let Some(enabled) = v.auth_enabled {
             s.auth.set_enabled(enabled)?;
         }
-        if v.logging_enabled.is_some() || v.http_logs_enabled.is_some() || v.trace_mode.is_some() || v.update_channel.is_some() {
+        if v.logging_enabled.is_some()
+            || v.http_logs_enabled.is_some()
+            || v.trace_mode.is_some()
+            || v.update_channel.is_some()
+        {
             s.store.transaction(|tx| {
                 let mut map: Map<String, Value> = or_default(&s.store, FILE)?;
                 if let Some(on) = v.logging_enabled {
@@ -149,7 +152,11 @@ async fn set_settings(
                     } else {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidInput,
-                            format!("Invalid update channel: {}. Must be one of: {}", ch, UPDATE_CHANNELS.join(", ")),
+                            format!(
+                                "Invalid update channel: {}. Must be one of: {}",
+                                ch,
+                                UPDATE_CHANNELS.join(", ")
+                            ),
                         ));
                     }
                 }

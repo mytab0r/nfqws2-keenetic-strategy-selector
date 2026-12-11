@@ -899,7 +899,14 @@ fn active_replacement_keeps_real_cidr_behind_kill_switch_through_failure() {
 fn active_named_replacement_keeps_real_cidr_behind_kill_switch_through_failure() {
     require_isolated_namespaces();
     assert!(std::path::Path::new("/synthetic-guest").is_file());
-    real_cidr_replacement(true, false, ReplacementOuter::LiveNamed { source: true, target: true });
+    real_cidr_replacement(
+        true,
+        false,
+        ReplacementOuter::LiveNamed {
+            source: true,
+            target: true,
+        },
+    );
 }
 
 #[test]
@@ -909,8 +916,14 @@ fn active_mixed_named_replacement_restores_both_saved_kill_switch_modes() {
     assert!(std::path::Path::new("/synthetic-guest").is_file());
     for killswitch in [true, false] {
         for (source, target) in [(true, false), (false, true), (true, true)] {
-            eprintln!("mixed named replacement: killswitch={killswitch} source={source} target={target}");
-            real_cidr_replacement(killswitch, false, ReplacementOuter::LiveNamed { source, target });
+            eprintln!(
+                "mixed named replacement: killswitch={killswitch} source={source} target={target}"
+            );
+            real_cidr_replacement(
+                killswitch,
+                false,
+                ReplacementOuter::LiveNamed { source, target },
+            );
         }
     }
 }
@@ -951,7 +964,11 @@ fn active_replacement_defers_initially_unresolved_name_without_payload_authority
     require_isolated_namespaces();
     assert!(std::path::Path::new("/synthetic-guest").is_file());
     for killswitch in [true, false] {
-        real_cidr_replacement(killswitch, false, ReplacementOuter::InitiallyUnresolvedNamedTarget);
+        real_cidr_replacement(
+            killswitch,
+            false,
+            ReplacementOuter::InitiallyUnresolvedNamedTarget,
+        );
     }
 }
 
@@ -1017,7 +1034,10 @@ fn active_replacement_defers_unavailable_target_with_dns() {
 fn disabled_replacement_removes_only_confirmed_learned_routing() {
     require_isolated_namespaces();
     for killswitch in [false, true] {
-        for state in [ReplacementOuter::DisabledDnsClient, ReplacementOuter::DisabledDnsServer] {
+        for state in [
+            ReplacementOuter::DisabledDnsClient,
+            ReplacementOuter::DisabledDnsServer,
+        ] {
             real_cidr_replacement(killswitch, false, state);
         }
     }
@@ -1634,7 +1654,11 @@ fn firmware_mixed_lan_packet_sender() {
 
 fn real_firmware_lifetime(killswitch: bool, replacement: FirmwareReplacement) {
     real_firmware_lifetime_with_archive(
-        killswitch, replacement, FirmwareArchiveShape::Masks, None, false,
+        killswitch,
+        replacement,
+        FirmwareArchiveShape::Masks,
+        None,
+        false,
     );
 }
 
@@ -1645,7 +1669,11 @@ fn disabled_mixed_firmware_rearm_restores_only_currently_eligible_packet_paths()
     for killswitch in [false, true] {
         for expired in [false, true] {
             real_firmware_lifetime_with_archive(
-                killswitch, FirmwareReplacement::Warm, FirmwareArchiveShape::Masks, Some(expired), false,
+                killswitch,
+                FirmwareReplacement::Warm,
+                FirmwareArchiveShape::Masks,
+                Some(expired),
+                false,
             );
         }
     }
@@ -1658,7 +1686,11 @@ fn disabled_mixed_firmware_rearm_preserves_the_independent_dns_paths() {
     for killswitch in [false, true] {
         for expired in [false, true] {
             real_firmware_lifetime_with_archive(
-                killswitch, FirmwareReplacement::HeldOwner, FirmwareArchiveShape::Masks, Some(expired), false,
+                killswitch,
+                FirmwareReplacement::HeldOwner,
+                FirmwareArchiveShape::Masks,
+                Some(expired),
+                false,
             );
         }
     }
@@ -1670,7 +1702,11 @@ fn disabled_dns_rearm_preserves_three_transparent_lan_bridges() {
     require_isolated_namespaces();
     for killswitch in [false, true] {
         real_firmware_lifetime_with_archive(
-            killswitch, FirmwareReplacement::HeldOwner, FirmwareArchiveShape::Masks, Some(false), true,
+            killswitch,
+            FirmwareReplacement::HeldOwner,
+            FirmwareArchiveShape::Masks,
+            Some(false),
+            true,
         );
     }
 }
@@ -1681,7 +1717,11 @@ fn exact_firmware_policy_renews_without_inventing_an_ingress_with_three_lan_brid
     require_isolated_namespaces();
     for killswitch in [false, true] {
         real_firmware_lifetime_with_archive(
-            killswitch, FirmwareReplacement::ChangedExplicit, FirmwareArchiveShape::Masks, None, true,
+            killswitch,
+            FirmwareReplacement::ChangedExplicit,
+            FirmwareArchiveShape::Masks,
+            None,
+            true,
         );
     }
 }
@@ -2276,7 +2316,11 @@ fn real_firmware_lifetime_with_archive(
         client: Some(INSIDE.parse().unwrap()),
         ingress: Some(LAN),
     };
-    let global_client = if multiple_bridges { "192.168.72.90" } else { OUTSIDE };
+    let global_client = if multiple_bridges {
+        "192.168.72.90"
+    } else {
+        OUTSIDE
+    };
     let global_lan = if multiple_bridges { SECOND_LAN } else { LAN };
     let outside = DnsOrigin {
         client: Some(global_client.parse().unwrap()),
@@ -2827,10 +2871,16 @@ fn real_firmware_lifetime_with_archive(
         });
         db.transaction(|tx| {
             replace_active_profile_with_disabled_target(
-                &db, tx, &router, (&before, &after), (TARGET, (&peers[0], held.as_ref()), &["wan0".into()]),
-                &|| Ok(()), || Ok(()),
+                &db,
+                tx,
+                &router,
+                (&before, &after),
+                (TARGET, (&peers[0], held.as_ref()), &["wan0".into()]),
+                &|| Ok(()),
+                || Ok(()),
             )
-        }).unwrap();
+        })
+        .unwrap();
         ip(&["link", "set", SOURCE, "down"]);
         finish_active_replacement_retirement(&db, &peers[0].owner).unwrap();
         let remaining = if has_held { held_iface } else { "wan0" };
@@ -2842,21 +2892,44 @@ fn real_firmware_lifetime_with_archive(
             let mut routing_witness = router.held.lock().unwrap().take().unwrap();
             let extra = [LATEST_A.parse().unwrap()];
             learn_named_client_answer(
-                &db, &router,
-                Answer { revision: current.committed.revision, zone: 1, addresses: &extra, ttl: 2, qtype: 1 },
-                outside, "new.global.test", live, || Ok(()),
-            ).unwrap();
+                &db,
+                &router,
+                Answer {
+                    revision: current.committed.revision,
+                    zone: 1,
+                    addresses: &extra,
+                    ttl: 2,
+                    qtype: 1,
+                },
+                outside,
+                "new.global.test",
+                live,
+                || Ok(()),
+            )
+            .unwrap();
             check_packet(INSIDE, LATEST_A, held_iface);
             check_packet(OUTSIDE, LATEST_A, held_iface);
             let learned = Journal::read(&db).unwrap();
             assert_eq!(
-                learned.installed.learned.as_ref().unwrap().members.last().unwrap().until,
+                learned
+                    .installed
+                    .learned
+                    .as_ref()
+                    .unwrap()
+                    .members
+                    .last()
+                    .unwrap()
+                    .until,
                 super::super::super::active_replacement::RETAINED_FIRMWARE_MEMBER,
             );
             prior_global = Some(held_dns_objects(&learned.installed, held_iface));
             routing_witness.objects = held_inventory(
-                held_iface, &routing_witness.table, routing_witness.shared, k.deadline,
-            ).unwrap();
+                held_iface,
+                &routing_witness.table,
+                routing_witness.shared,
+                k.deadline,
+            )
+            .unwrap();
             *router.held.lock().unwrap() = Some(routing_witness);
         }
         let request = dormant_firmware_dns(&db).unwrap().unwrap();
@@ -2866,19 +2939,30 @@ fn real_firmware_lifetime_with_archive(
             target["enabled"] = json!(true);
             target["client"]["enabled"] = json!(true);
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         start_target();
         let mut witness = peers[1].clone();
-        witness.fingerprint = active_replacement_fingerprint(
-            &nfqws2_awg_profile::read(&db).unwrap(), TARGET,
-        ).unwrap();
+        witness.fingerprint =
+            active_replacement_fingerprint(&nfqws2_awg_profile::read(&db).unwrap(), TARGET)
+                .unwrap();
         let current = Instant::now();
         let future = current + std::time::Duration::from_secs(30);
         let until = if expired { current } else { future };
         fn hint<'a>(
-            name: &'a str, client: &str, ingress: &'a str, addresses: &'a [std::net::IpAddr], until: Instant,
+            name: &'a str,
+            client: &str,
+            ingress: &'a str,
+            addresses: &'a [std::net::IpAddr],
+            until: Instant,
         ) -> DormantFirmwareAnswer<'a> {
-            DormantFirmwareAnswer { name, client: client.parse().unwrap(), ingress, addresses, until }
+            DormantFirmwareAnswer {
+                name,
+                client: client.parse().unwrap(),
+                ingress,
+                addresses,
+                until,
+            }
         }
         let proof = request.previous_answers([
             hint(SCOPED_NAME, INSIDE, LAN, &scoped, until),
@@ -2888,14 +2972,23 @@ fn real_firmware_lifetime_with_archive(
             hint(SCOPED_NAME, INSIDE, LAN, &changed_addresses, future),
         ]);
         operate_with_inputs(
-            &db, &router, Operation::Refresh, nfqws2_awg_profile::now(),
+            &db,
+            &router,
+            Operation::Refresh,
+            nfqws2_awg_profile::now(),
             (Some(DnsInput::DormantRearm(&proof)), Some(&bridges)),
-            |cfg, iface| live(cfg, iface).map(|p| {
-                let native = held.as_ref().filter(|held| held.owner.iface == iface).unwrap_or(&witness);
-                p.with_active_replacement_peer(Some(native.clone()))
-            }),
+            |cfg, iface| {
+                live(cfg, iface).map(|p| {
+                    let native = held
+                        .as_ref()
+                        .filter(|held| held.owner.iface == iface)
+                        .unwrap_or(&witness);
+                    p.with_active_replacement_peer(Some(native.clone()))
+                })
+            },
             (|_, _| Ok(None), None),
-        ).unwrap();
+        )
+        .unwrap();
         let expected = if expired { "wan0" } else { TARGET_IFACE };
         check(expected, if has_held { held_iface } else { expected });
         check_rotated("wan0");
@@ -2904,16 +2997,53 @@ fn real_firmware_lifetime_with_archive(
         assert_eq!(restored.committed.killswitch, killswitch);
         assert_eq!(restored.committed.revision, revision + 1);
         let members = restored.committed.learned.as_ref().unwrap().members.len();
-        assert_eq!(members, if expired { 2 * usize::from(has_held) } else { 2 + usize::from(has_held) });
+        assert_eq!(
+            members,
+            if expired {
+                2 * usize::from(has_held)
+            } else {
+                2 + usize::from(has_held)
+            }
+        );
         if let Some(prior) = prior_global {
             assert_eq!(held_dns_objects(&restored.installed, held_iface), prior);
         }
         assert!(dormant_firmware_dns(&db).unwrap().is_none());
         *router.held.lock().unwrap() = None;
-        operate_with_redirect(&db, &router, Operation::Teardown, None, Some(&bridges), live).unwrap();
-        for destination in [SCOPED, OTHER_SCOPED, GLOBAL, NEW_A, NEW_B, PENDING_OTHER, LATEST_A, LATEST_B] {
-            fw(&["-w", "-t", "mangle", "-D", "POSTROUTING", "-p", "udp",
-                "-d", destination, "--dport", "42042", "-j", CHAIN]);
+        operate_with_redirect(
+            &db,
+            &router,
+            Operation::Teardown,
+            None,
+            Some(&bridges),
+            live,
+        )
+        .unwrap();
+        for destination in [
+            SCOPED,
+            OTHER_SCOPED,
+            GLOBAL,
+            NEW_A,
+            NEW_B,
+            PENDING_OTHER,
+            LATEST_A,
+            LATEST_B,
+        ] {
+            fw(&[
+                "-w",
+                "-t",
+                "mangle",
+                "-D",
+                "POSTROUTING",
+                "-p",
+                "udp",
+                "-d",
+                destination,
+                "--dport",
+                "42042",
+                "-j",
+                CHAIN,
+            ]);
         }
         fw(&["-w", "-t", "mangle", "-F", CHAIN]);
         fw(&["-w", "-t", "mangle", "-X", CHAIN]);
@@ -3792,9 +3922,7 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         | ReplacementOuter::RotatedNamedTarget
         | ReplacementOuter::InitiallyUnresolvedNamedTarget
         | ReplacementOuter::AaaaOnlyNamedTarget
-        | ReplacementOuter::WarmAaaaNamedTarget => {
-            (false, true)
-        }
+        | ReplacementOuter::WarmAaaaNamedTarget => (false, true),
         _ => (false, false),
     };
     let named = named_source || named_target;
@@ -3812,7 +3940,8 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         state,
         ReplacementOuter::DisabledDnsClient | ReplacementOuter::DisabledDnsServer
     );
-    let live_dns = state == ReplacementOuter::LiveObservedDns || client_dns || cold_dns || disabled_dns;
+    let live_dns =
+        state == ReplacementOuter::LiveObservedDns || client_dns || cold_dns || disabled_dns;
     let observed_dns = state == ReplacementOuter::ObservedDns || live_dns;
     let unavailable_target = matches!(
         state,
@@ -3825,17 +3954,20 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
             | ReplacementOuter::AaaaOnlyNamedTarget
     );
     let cold_named = matches!(
-        state, ReplacementOuter::ColdNamedTarget
+        state,
+        ReplacementOuter::ColdNamedTarget
             | ReplacementOuter::UnavailableNamedTarget
             | ReplacementOuter::RotatedNamedTarget
             | ReplacementOuter::InitiallyUnresolvedNamedTarget
             | ReplacementOuter::AaaaOnlyNamedTarget
             | ReplacementOuter::WarmAaaaNamedTarget
     );
-    let cold_target = state == ReplacementOuter::ColdTarget || cold_named || unavailable_target || cold_dns;
+    let cold_target =
+        state == ReplacementOuter::ColdTarget || cold_named || unavailable_target || cold_dns;
     let aaaa_only = state == ReplacementOuter::AaaaOnlyNamedTarget;
     let warm_aaaa = state == ReplacementOuter::WarmAaaaNamedTarget;
-    let initially_unresolved = state == ReplacementOuter::InitiallyUnresolvedNamedTarget || aaaa_only;
+    let initially_unresolved =
+        state == ReplacementOuter::InitiallyUnresolvedNamedTarget || aaaa_only;
     let hot_only = (source_qualified || observed_dns || named) && !cold_target;
     let configured_outer = state != ReplacementOuter::None && !hot_only && !cold_target;
     let nested = matches!(
@@ -4320,10 +4452,16 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         assert!(matches!(iface, SOURCE | TARGET_IFACE));
         let endpoint = cfg["endpoint"].as_str().unwrap();
         let endpoint = (if named && endpoint.ends_with(".test:443") {
-            if iface == SOURCE { OLD_ENDPOINT } else { new_endpoint }
+            if iface == SOURCE {
+                OLD_ENDPOINT
+            } else {
+                new_endpoint
+            }
         } else {
             endpoint
-        }).parse().unwrap();
+        })
+        .parse()
+        .unwrap();
         let mut found = LivePeer {
             endpoint,
             socket_mark: DIRECT_SOCKET_MARK,
@@ -4723,25 +4861,51 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
                 "2001:db8:117::13".parse().unwrap(),
             ];
             assert!(request.authorize(&db, &addresses, Instant::now()).is_err());
-            assert!(request.authorize(&db, &[addresses[0], "198.51.100.12".parse().unwrap()], Instant::now() + Duration::from_secs(12)).is_err());
-            Some(request.authorize(&db, &addresses, Instant::now() + Duration::from_secs(12)).unwrap())
+            assert!(request
+                .authorize(
+                    &db,
+                    &[addresses[0], "198.51.100.12".parse().unwrap()],
+                    Instant::now() + Duration::from_secs(12)
+                )
+                .is_err());
+            Some(
+                request
+                    .authorize(&db, &addresses, Instant::now() + Duration::from_secs(12))
+                    .unwrap(),
+            )
         } else if initially_unresolved {
             let document = nfqws2_awg_profile::read(&db).unwrap();
             let journal = Journal::read(&db).unwrap();
             let failure = NamedActiveReplacement::prepare_intent(
-                &db, &document, SOURCE, TARGET, |_, _, _| Err(io::ErrorKind::TimedOut.into()),
+                &db,
+                &document,
+                SOURCE,
+                TARGET,
+                |_, _, _| Err(io::ErrorKind::TimedOut.into()),
             );
             assert_eq!(failure.err().unwrap().kind(), io::ErrorKind::TimedOut);
             assert_eq!(Journal::read(&db).unwrap(), journal);
             assert_eq!(nfqws2_awg_profile::read(&db).unwrap(), document);
-            Some(NamedActiveReplacement::prepare_intent(
-                &db, &document, SOURCE, TARGET, |_, id, _| {
-                    assert_eq!(id, TARGET);
-                    Ok(aaaa_only.then(|| vec![UNSELECTED_IPV6_SOCKET.parse().unwrap()]))
-                },
-            ).unwrap().unwrap())
+            Some(
+                NamedActiveReplacement::prepare_intent(
+                    &db,
+                    &document,
+                    SOURCE,
+                    TARGET,
+                    |_, id, _| {
+                        assert_eq!(id, TARGET);
+                        Ok(aaaa_only.then(|| vec![UNSELECTED_IPV6_SOCKET.parse().unwrap()]))
+                    },
+                )
+                .unwrap()
+                .unwrap(),
+            )
         } else {
-            Some(prepare_named_active_replacement(&db, SOURCE, TARGET).unwrap().unwrap())
+            Some(
+                prepare_named_active_replacement(&db, SOURCE, TARGET)
+                    .unwrap()
+                    .unwrap(),
+            )
         }
     } else {
         None
@@ -4771,13 +4935,23 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
             if let Some(names) = &names {
                 if warm_aaaa {
                     return replace_active_profile_with_warm_name(
-                        &db, tx, &router, &before, &after,
-                        (witnesses, &["wan0".into()], names, &|| Ok(())), || Ok(()),
+                        &db,
+                        tx,
+                        &router,
+                        &before,
+                        &after,
+                        (witnesses, &["wan0".into()], names, &|| Ok(())),
+                        || Ok(()),
                     );
                 }
                 return replace_active_profile_with_names(
-                    &db, tx, &router, &before, &after,
-                    (witnesses, &["wan0".into()], names), || Ok(()),
+                    &db,
+                    tx,
+                    &router,
+                    &before,
+                    &after,
+                    (witnesses, &["wan0".into()], names),
+                    || Ok(()),
                 );
             }
             replace_active_profile_with_dns(
@@ -4814,9 +4988,13 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         let withdraw = |before_write: &dyn Fn() -> io::Result<()>| {
             db.transaction(|tx| {
                 replace_active_profile_with_disabled_target(
-                    &db, tx, &router, (&before, &after),
+                    &db,
+                    tx,
+                    &router,
+                    (&before, &after),
                     (TARGET, (&peers[0], None), &["wan0".into()]),
-                    &|| Ok(()), before_write,
+                    &|| Ok(()),
+                    before_write,
                 )
             })
         };
@@ -4842,17 +5020,25 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         let saved = nfqws2_awg_profile::read(&db).unwrap();
         assert_eq!(saved["servers"], after["servers"]);
         for (destination, prefix) in watched_scopes(multiple, live_dns) {
-            assert_eq!(router.path(destination, prefix), (Some("wan0".into()), false));
+            assert_eq!(
+                router.path(destination, prefix),
+                (Some("wan0".into()), false)
+            );
         }
         assert!(!disabled_replacement_rearm_needs_dns(&db).unwrap());
         assert!(routed_profile_needs_rearm(&db, Some(TARGET)).unwrap());
         nfqws2_awg_profile::edit_document(&db, |doc| {
-            let row = doc["servers"].as_array_mut().unwrap().iter_mut()
-                .find(|row| row["id"] == TARGET).unwrap();
+            let row = doc["servers"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|row| row["id"] == TARGET)
+                .unwrap();
             row["config"]["enabled"] = json!(true);
             row["config"]["client"]["enabled"] = json!(true);
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         start_target();
         let dormant = Journal::read(&db).unwrap();
         assert!(disabled_replacement_rearm_needs_dns(&db).unwrap());
@@ -4866,10 +5052,27 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         let names = [bridge.to_owned()];
         let learned = &old.committed.learned.as_ref().unwrap().members;
         let warm = state == ReplacementOuter::DisabledDnsClient;
-        let clock = if warm { nfqws2_awg_profile::now() } else { learned[0].until };
+        let clock = if warm {
+            nfqws2_awg_profile::now()
+        } else {
+            learned[0].until
+        };
         let refresh = |names, verify: bool| {
-            operate_with_inputs_at(&db, &router, Operation::Refresh, clock, None, names,
-                |cfg, iface| if verify { live_target(cfg, iface) } else { live(cfg, iface) })
+            operate_with_inputs_at(
+                &db,
+                &router,
+                Operation::Refresh,
+                clock,
+                None,
+                names,
+                |cfg, iface| {
+                    if verify {
+                        live_target(cfg, iface)
+                    } else {
+                        live(cfg, iface)
+                    }
+                },
+            )
         };
         assert!(refresh(None, true).is_err());
         assert!(refresh(Some(&names), false).is_err());
@@ -4882,14 +5085,22 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         let restored = Journal::read(&db).unwrap();
         assert_eq!(restored.committed.revision, dormant.committed.revision);
         assert_eq!(restored.committed.killswitch, saved_kill_switch);
-        assert_eq!(restored.committed.learned.as_ref().unwrap().members,
-            if warm { &learned[..] } else { &[] });
+        assert_eq!(
+            restored.committed.learned.as_ref().unwrap().members,
+            if warm { &learned[..] } else { &[] }
+        );
         if warm {
             check_paths(TARGET_IFACE);
         } else {
-            assert_eq!(router.path(DESTINATION, SCOPE), (Some(TARGET_IFACE.into()), saved_kill_switch));
+            assert_eq!(
+                router.path(DESTINATION, SCOPE),
+                (Some(TARGET_IFACE.into()), saved_kill_switch)
+            );
             for (destination, prefix) in watched_scopes(multiple, live_dns).skip(1) {
-                assert_eq!(router.path(destination, prefix), (Some("wan0".into()), false));
+                assert_eq!(
+                    router.path(destination, prefix),
+                    (Some("wan0".into()), false)
+                );
             }
         }
         operate_at(&db, &router, Operation::Teardown, now, live).unwrap();
@@ -5022,16 +5233,29 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
     }
     let prepare = |provisional: Option<&ActiveReplacementPeer>| {
         let stage = ActiveReplacementStage {
-            before: &before, after: &after, source: &peers[0],
-            held: None, target: TARGET, provisional,
+            before: &before,
+            after: &after,
+            source: &peers[0],
+            held: None,
+            target: TARGET,
+            provisional,
         };
         if cold_named {
             return prepare_named_active_replacement_launch(
-                &db, &router, stage, &["wan0".into()], names.as_ref().unwrap(),
-            ).map(|pin| assert_eq!(pin.endpoint, peers[1].endpoint));
+                &db,
+                &router,
+                stage,
+                &["wan0".into()],
+                names.as_ref().unwrap(),
+            )
+            .map(|pin| assert_eq!(pin.endpoint, peers[1].endpoint));
         }
         prepare_active_replacement_launch(
-            &db, &router, stage, &["wan0".into()], renewed_dns.as_ref(),
+            &db,
+            &router,
+            stage,
+            &["wan0".into()],
+            renewed_dns.as_ref(),
         )
         .map(|_| ())
     };
@@ -5039,17 +5263,27 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         assert!(prepare(None).is_err());
     } else {
         if cold_named {
-            let overlap = NamedActiveReplacement::prepare(&db, &before, SOURCE, TARGET, |_, _, _| {
-                Ok(vec![peers[1].endpoint, "203.0.113.50:443".parse().unwrap()])
-            }).unwrap().unwrap();
+            let overlap =
+                NamedActiveReplacement::prepare(&db, &before, SOURCE, TARGET, |_, _, _| {
+                    Ok(vec![peers[1].endpoint, "203.0.113.50:443".parse().unwrap()])
+                })
+                .unwrap()
+                .unwrap();
             assert!(prepare_named_active_replacement_launch(
-                &db, &router,
+                &db,
+                &router,
                 ActiveReplacementStage {
-                    before: &before, after: &after, source: &peers[0], held: None,
-                    target: TARGET, provisional: None,
+                    before: &before,
+                    after: &after,
+                    source: &peers[0],
+                    held: None,
+                    target: TARGET,
+                    provisional: None,
                 },
-                &["wan0".into()], &overlap,
-            ).is_err());
+                &["wan0".into()],
+                &overlap,
+            )
+            .is_err());
             assert!(!active_replacement_in_progress(&db).unwrap());
             assert_eq!(Journal::read(&db).unwrap(), old);
         }
@@ -5060,8 +5294,12 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
     if unavailable_target {
         router.audit.store(false, Relaxed);
         let stage = || ActiveReplacementStage {
-            before: &before, after: &after, source: &peers[0],
-            held: None, target: TARGET, provisional: None,
+            before: &before,
+            after: &after,
+            source: &peers[0],
+            held: None,
+            target: TARGET,
+            provisional: None,
         };
         let wan = ["wan0".into()];
         let warning = if let Some(names) = &names {
@@ -5069,33 +5307,44 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
             // deferred writer. The original guarded/unguarded FIB survives.
             start_target();
             assert!(defer_named_active_replacement_launch(
-                &db, &router, stage(), &wan, names, &|| Ok(())
-            ).is_err());
+                &db,
+                &router,
+                stage(),
+                &wan,
+                names,
+                &|| Ok(())
+            )
+            .is_err());
             assert_eq!(Journal::read(&db).unwrap(), old);
             assert_eq!(nfqws2_awg_profile::read(&db).unwrap(), before);
             check_paths(SOURCE);
             k.call("ip", &["link", "del", TARGET_IFACE]).unwrap();
             if aaaa_only {
                 let prohibit = |verb| {
-                    k.call("ip", &["-6", "route", verb, "prohibit", UNSELECTED_IPV6]).unwrap();
+                    k.call("ip", &["-6", "route", verb, "prohibit", UNSELECTED_IPV6])
+                        .unwrap();
                 };
                 prohibit("add");
                 assert!(defer_named_active_replacement_launch(
-                    &db, &router, stage(), &wan, names, &|| Ok(())
-                ).is_err());
+                    &db,
+                    &router,
+                    stage(),
+                    &wan,
+                    names,
+                    &|| Ok(())
+                )
+                .is_err());
                 assert_eq!(Journal::read(&db).unwrap(), old);
                 assert_eq!(nfqws2_awg_profile::read(&db).unwrap(), before);
                 check_paths(SOURCE);
                 prohibit("del");
             }
-            defer_named_active_replacement_launch(
-                &db, &router, stage(), &wan, names, &|| Ok(())
-            )
+            defer_named_active_replacement_launch(&db, &router, stage(), &wan, names, &|| Ok(()))
         } else {
-            defer_active_replacement_launch(
-                &db, &router, stage(), &wan, &|| Ok(())
-            )
-        }.unwrap().unwrap();
+            defer_active_replacement_launch(&db, &router, stage(), &wan, &|| Ok(()))
+        }
+        .unwrap()
+        .unwrap();
         assert!(warning.contains(if initially_unresolved {
             "не удалось разрешить IPv4-адрес сервера"
         } else {
@@ -5105,9 +5354,14 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         assert_eq!(saved["routing_revision"], after["routing_revision"]);
         assert_eq!(saved["servers"], after["servers"]);
         if aaaa_only {
-            let runtime: Value = db.read_runtime("awg-active-replacement.json", 64 << 10).unwrap();
+            let runtime: Value = db
+                .read_runtime("awg-active-replacement.json", 64 << 10)
+                .unwrap();
             let named = &runtime["temporary_stop"]["named"];
-            assert_eq!(named["claims"][1]["answers"], json!([UNSELECTED_IPV6_SOCKET]));
+            assert_eq!(
+                named["claims"][1]["answers"],
+                json!([UNSELECTED_IPV6_SOCKET])
+            );
             assert_eq!(named["claims"][1]["unresolved"], true);
             assert_eq!(named["selected"].as_array().unwrap().len(), 2);
             assert!(named["selected"][1].is_null());
@@ -5120,7 +5374,9 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         assert!(finish_active_replacement_retirement(&db, &peers[1].owner).is_err());
         k.call("ip", &["link", "del", SOURCE]).unwrap();
         finish_active_replacement_retirement(&db, &peers[0].owner).unwrap();
-        assert!(pending_active_replacement_retirement(&db).unwrap().is_none());
+        assert!(pending_active_replacement_retirement(&db)
+            .unwrap()
+            .is_none());
         assert!(active_replacement_in_progress(&db).unwrap());
         let pending_path = || {
             for (destination, prefix) in watched_scopes(multiple, live_dns) {
@@ -5145,7 +5401,8 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
                 let mut sample = live(cfg, iface)?;
                 sample.endpoint = ipv6.endpoint;
                 Ok(sample.with_active_replacement_peer(Some(ipv6.clone())))
-            }).unwrap();
+            })
+            .unwrap();
             pending_path();
         }
         let mut wrong = peers[1].clone();
@@ -5162,7 +5419,8 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
                 let mut current = live(cfg, iface)?;
                 current.endpoint = wrong_socket.endpoint;
                 Ok(current.with_active_replacement_peer(Some(wrong_socket.clone())))
-            }).unwrap();
+            })
+            .unwrap();
             pending_path();
         }
         if state == ReplacementOuter::RotatedNamedTarget || initially_unresolved {
@@ -5178,7 +5436,10 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
             let baseline = Journal::read(&db).unwrap();
             let saved = nfqws2_awg_profile::read(&db).unwrap();
             let previous = std::fs::read_to_string("/etc/hosts").unwrap();
-            let changed = previous.replace("198.51.100.11 r111-target.test", "198.51.100.12 r111-target.test");
+            let changed = previous.replace(
+                "198.51.100.11 r111-target.test",
+                "198.51.100.12 r111-target.test",
+            );
             assert_ne!(previous, changed);
             let revision = baseline.committed.revision;
             assert_eq!(
@@ -5186,22 +5447,38 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
                 Some(revision)
             );
             let lookup = |addresses| nfqws2_awg_profile::NamedReconnectTarget {
-                id: TARGET, iface: TARGET_IFACE, raw: RAW, revision,
-                selected: rotated.endpoint, addresses,
+                id: TARGET,
+                iface: TARGET_IFACE,
+                raw: RAW,
+                revision,
+                selected: rotated.endpoint,
+                addresses,
             };
             let sockets = [rotated.endpoint];
             validate_named_reconnect(&db, &router, lookup(&sockets), &wan).unwrap();
             let captured = [rotated.endpoint, "203.0.113.50:443".parse().unwrap()];
             assert!(validate_named_reconnect(&db, &router, lookup(&captured), &wan).is_err());
-            assert!(prepare_deferred_named_rotation(&db, refreshed).unwrap().is_none());
+            assert!(prepare_deferred_named_rotation(&db, refreshed)
+                .unwrap()
+                .is_none());
             operate_at(&db, &router, Operation::Recover, now, refreshed).unwrap();
             pending_path();
-            std::fs::write("/etc/hosts", format!("{changed}203.0.113.50 r111-target.test\n")).unwrap();
-            let colliding = prepare_deferred_named_rotation(&db, refreshed).unwrap().unwrap();
-            assert!(resume_deferred_named_rotation(&db, &router, &colliding, &wan, refreshed).is_err());
+            std::fs::write(
+                "/etc/hosts",
+                format!("{changed}203.0.113.50 r111-target.test\n"),
+            )
+            .unwrap();
+            let colliding = prepare_deferred_named_rotation(&db, refreshed)
+                .unwrap()
+                .unwrap();
+            assert!(
+                resume_deferred_named_rotation(&db, &router, &colliding, &wan, refreshed).is_err()
+            );
             pending_path();
             std::fs::write("/etc/hosts", &changed).unwrap();
-            let proof = prepare_deferred_named_rotation(&db, refreshed).unwrap().unwrap();
+            let proof = prepare_deferred_named_rotation(&db, refreshed)
+                .unwrap()
+                .unwrap();
             block_plain("add", ROTATED_IP);
             assert!(validate_named_reconnect(&db, &router, lookup(&sockets), &wan).is_err());
             assert!(resume_deferred_named_rotation(&db, &router, &proof, &wan, refreshed).is_err());
@@ -5227,7 +5504,8 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
             std::fs::write("/etc/hosts", previous).unwrap();
         } else {
             let authenticated = |cfg: &Value, iface: &str| {
-                live(cfg, iface).map(|peer| peer.with_active_replacement_peer(Some(peers[1].clone())))
+                live(cfg, iface)
+                    .map(|peer| peer.with_active_replacement_peer(Some(peers[1].clone())))
             };
             for _ in 0..2 {
                 operate_at(&db, &router, Operation::Recover, now, authenticated).unwrap();
@@ -5245,7 +5523,8 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
             k.call("ip", &["link", "del", DNS_BRIDGE]).unwrap();
         }
         k.call("ip", &["link", "del", TARGET_IFACE]).unwrap();
-        k.call("ip", &["link", "add", SOURCE, "type", "dummy"]).unwrap();
+        k.call("ip", &["link", "add", SOURCE, "type", "dummy"])
+            .unwrap();
         k.call("ip", &["link", "set", SOURCE, "up"]).unwrap();
         if source_qualified {
             k.call("ip", &["link", "del", LAN]).unwrap();
@@ -5275,7 +5554,12 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         assert!(!router.fail_write.load(Relaxed));
         assert_eq!(Journal::read(&db).unwrap(), old);
         assert_eq!(nfqws2_awg_profile::read(&db).unwrap(), before);
-        assert!(active_replacement_launch_cleanup(&db).unwrap().unwrap().stop);
+        assert!(
+            active_replacement_launch_cleanup(&db)
+                .unwrap()
+                .unwrap()
+                .stop
+        );
         check_paths(SOURCE);
     }
     if (live_dns || named) && !saved_kill_switch {
@@ -5287,8 +5571,13 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         assert!(warning.is_some());
         assert!(!router.fail_release.load(Relaxed));
         assert!(active_replacement_native_witness_needed(&db, TARGET_IFACE).unwrap());
-        assert_eq!(router.path(DESTINATION, SCOPE), (Some(TARGET_IFACE.into()), true));
-        assert!(pending_active_replacement_retirement(&db).unwrap().is_none());
+        assert_eq!(
+            router.path(DESTINATION, SCOPE),
+            (Some(TARGET_IFACE.into()), true)
+        );
+        assert!(pending_active_replacement_retirement(&db)
+            .unwrap()
+            .is_none());
         let mut wrong = peers[1].clone();
         wrong.endpoint.set_port(2443);
         let incorrect = |cfg: &Value, iface: &str| {
@@ -5296,19 +5585,23 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
         };
         operate_at(&db, &router, Operation::Recover, now, incorrect).unwrap();
         assert_eq!(router.path(DESTINATION, SCOPE), (None, true));
-        assert!(pending_active_replacement_retirement(&db).unwrap().is_none());
+        assert!(pending_active_replacement_retirement(&db)
+            .unwrap()
+            .is_none());
         let authenticated = |cfg: &Value, iface: &str| {
             live(cfg, iface).map(|peer| peer.with_active_replacement_peer(Some(peers[1].clone())))
         };
         if warm_aaaa {
-            k.call("ip", &["-6", "route", "add", "prohibit", UNSELECTED_IPV6]).unwrap();
+            k.call("ip", &["-6", "route", "add", "prohibit", UNSELECTED_IPV6])
+                .unwrap();
         } else {
             block_plain("add", TARGET_INNER_IP);
         }
         operate_at(&db, &router, Operation::Recover, now, authenticated).unwrap();
         assert_eq!(router.path(DESTINATION, SCOPE), (None, true));
         if warm_aaaa {
-            k.call("ip", &["-6", "route", "del", "prohibit", UNSELECTED_IPV6]).unwrap();
+            k.call("ip", &["-6", "route", "del", "prohibit", UNSELECTED_IPV6])
+                .unwrap();
         } else {
             block_plain("del", TARGET_INNER_IP);
         }
@@ -5448,26 +5741,48 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
             established_warm_owner(&db, TARGET_IFACE, peers[1].endpoint, &wan).unwrap(),
             Some(peers[1].owner.clone()),
         );
-        assert!(established_warm_owner(&db, TARGET_IFACE, peers[1].endpoint, &["lan0".into()])
-            .unwrap().is_none());
+        assert!(
+            established_warm_owner(&db, TARGET_IFACE, peers[1].endpoint, &["lan0".into()])
+                .unwrap()
+                .is_none()
+        );
         let hosts = std::fs::read_to_string("/etc/hosts").unwrap();
-        let hidden = hosts.lines().filter(|line| !line.contains("r111-target.test"))
-            .map(|line| format!("{line}\n")).collect::<String>();
+        let hidden = hosts
+            .lines()
+            .filter(|line| !line.contains("r111-target.test"))
+            .map(|line| format!("{line}\n"))
+            .collect::<String>();
         std::fs::write("/etc/hosts", hidden).unwrap();
         let authenticated = |cfg: &Value, iface: &str| {
-            live(cfg, iface).map(|sample| sample.with_active_replacement_peer(Some(peers[1].clone())))
+            live(cfg, iface)
+                .map(|sample| sample.with_active_replacement_peer(Some(peers[1].clone())))
         };
         operate_at(&db, &router, Operation::Refresh, now, authenticated).unwrap();
         assert_eq!(Journal::read(&db).unwrap(), committed);
         check_paths(TARGET_IFACE);
         let attachment_file = "awg-established-warm-name.json";
         let valid: Value = db.read_runtime(attachment_file, 4096).unwrap();
-        db.transaction(|tx| tx.save_runtime_bounded(attachment_file, &json!([]), 4096)).unwrap();
+        db.transaction(|tx| tx.save_runtime_bounded(attachment_file, &json!([]), 4096))
+            .unwrap();
         assert!(!established_warm_client(&db, None).unwrap());
         assert_eq!(Journal::read(&db).unwrap(), committed);
         check_paths(TARGET_IFACE);
-        db.transaction(|tx| tx.save_runtime_bounded(attachment_file, &valid, 4096)).unwrap();
-        k.call("ip", &["-4", "route", "del", SCOPE, "table", "17842", "dev", TARGET_IFACE]).unwrap();
+        db.transaction(|tx| tx.save_runtime_bounded(attachment_file, &valid, 4096))
+            .unwrap();
+        k.call(
+            "ip",
+            &[
+                "-4",
+                "route",
+                "del",
+                SCOPE,
+                "table",
+                "17842",
+                "dev",
+                TARGET_IFACE,
+            ],
+        )
+        .unwrap();
         let guarded = || {
             let path = router.path(DESTINATION, SCOPE);
             assert_ne!(path.0.as_deref(), Some(TARGET_IFACE));
@@ -5482,20 +5797,32 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
                 _ => wrong.endpoint.set_port(wrong.endpoint.port() + 1),
             }
             let mismatched = |cfg: &Value, iface: &str| {
-                live(cfg, iface).map(|sample| sample.with_active_replacement_peer(Some(wrong.clone())))
+                live(cfg, iface)
+                    .map(|sample| sample.with_active_replacement_peer(Some(wrong.clone())))
             };
-            let accepted = db.transaction(|tx| crate::kernel::active_replacement::reassert_established_name(
-                &db, tx, (&router, &kernel(&router)), &saved, &committed, mismatched,
-            )).unwrap();
+            let accepted = db
+                .transaction(|tx| {
+                    crate::kernel::active_replacement::reassert_established_name(
+                        &db,
+                        tx,
+                        (&router, &kernel(&router)),
+                        &saved,
+                        &committed,
+                        mismatched,
+                    )
+                })
+                .unwrap();
             assert!(!accepted);
             assert_eq!(Journal::read(&db).unwrap(), committed);
             guarded();
         }
-        k.call("ip", &["-6", "route", "add", "prohibit", UNSELECTED_IPV6]).unwrap();
+        k.call("ip", &["-6", "route", "add", "prohibit", UNSELECTED_IPV6])
+            .unwrap();
         assert!(operate_at(&db, &router, Operation::Refresh, now, authenticated).is_err());
         assert_eq!(Journal::read(&db).unwrap(), committed);
         guarded();
-        k.call("ip", &["-6", "route", "del", "prohibit", UNSELECTED_IPV6]).unwrap();
+        k.call("ip", &["-6", "route", "del", "prohibit", UNSELECTED_IPV6])
+            .unwrap();
         operate_at(&db, &router, Operation::Recover, now, authenticated).unwrap();
         assert_eq!(Journal::read(&db).unwrap(), committed);
         check_paths(TARGET_IFACE);
@@ -5503,12 +5830,20 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
     }
     if named {
         let raw = nfqws2_awg_profile::read(&db).unwrap();
-        assert_eq!(raw["servers"][0]["config"]["endpoint"],
-                   if named_target { "r111-target.test:443" } else { NEW_ENDPOINT });
+        assert_eq!(
+            raw["servers"][0]["config"]["endpoint"],
+            if named_target {
+                "r111-target.test:443"
+            } else {
+                NEW_ENDPOINT
+            }
+        );
         for ip in [INNER_IP, TARGET_INNER_IP] {
             assert_eq!(route_device(&k, ip).as_deref(), Some("wan0"));
-            assert!(k.call("ip", &["-4", "route", "get", ip, "mark", "0x20000000"])
-                    .unwrap().contains("dev wan0 "));
+            assert!(k
+                .call("ip", &["-4", "route", "get", ip, "mark", "0x20000000"])
+                .unwrap()
+                .contains("dev wan0 "));
         }
         router.audit.store(false, Relaxed);
         k.call("ip", &["link", "del", TARGET_IFACE]).unwrap();
@@ -5521,8 +5856,13 @@ fn real_cidr_replacement(saved_kill_switch: bool, multiple: bool, state: Replace
             assert_eq!(outage.unwrap_err().kind(), io::ErrorKind::InvalidInput);
             assert!(!Journal::read(&db).unwrap().committed.empty());
         }
-        assert_eq!(router.path(DESTINATION, SCOPE),
-            ((!saved_kill_switch).then(|| "wan0".to_owned()), saved_kill_switch));
+        assert_eq!(
+            router.path(DESTINATION, SCOPE),
+            (
+                (!saved_kill_switch).then(|| "wan0".to_owned()),
+                saved_kill_switch
+            )
+        );
         start_target();
         operate_at(&db, &router, Operation::Refresh, now, live).unwrap();
         check_paths(TARGET_IFACE);

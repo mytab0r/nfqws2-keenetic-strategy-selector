@@ -34,7 +34,10 @@ fn row_count(plan: &Plan) -> usize {
             .map(|(_, names)| names.len().max(1))
             .sum::<usize>()
         + plan.learned.as_ref().map_or(0, |saved| saved.members.len())
-        + plan.legacy_scope.as_ref().map_or(0,super::legacy_scope::Scope::rows)
+        + plan
+            .legacy_scope
+            .as_ref()
+            .map_or(0, super::legacy_scope::Scope::rows)
 }
 
 pub(super) fn encoded_size(plan: &Plan) -> io::Result<u64> {

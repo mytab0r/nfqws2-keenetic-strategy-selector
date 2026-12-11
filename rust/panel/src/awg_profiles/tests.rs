@@ -27,7 +27,10 @@ async fn add_server_accepts_go_optional_name_payloads() {
         ("{}", ""),
         (r#"{"name":42}"#, ""),
         (r#"{"name":"bad"#, ""),
-        (r#"{"name":"before","NAME":" named ","NaMe":null} true"#, "named"),
+        (
+            r#"{"name":"before","NAME":" named ","NaMe":null} true"#,
+            "named",
+        ),
     ] {
         let request = Request::post("/api/awg2/servers")
             .body(Body::from(body))
@@ -266,7 +269,10 @@ async fn local_import_status_export_peers_and_firmware_error_through_router() {
         recovery
     );
     let mut aliases = recovery.clone();
-    aliases.as_object_mut().unwrap().remove("handshake_timeout_seconds");
+    aliases
+        .as_object_mut()
+        .unwrap()
+        .remove("handshake_timeout_seconds");
     aliases["HANDſHAKE_TIMEOUT_ſECONDſ"] = json!(18);
     aliases["unknown"] = json!({"future":true});
     recovery["handshake_timeout_seconds"] = json!(18);

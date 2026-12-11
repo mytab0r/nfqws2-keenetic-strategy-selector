@@ -396,7 +396,10 @@ impl Tunnel for Owner {
         }
         let endpoint = supervisor::live_transport_endpoint(&status).ok_or_else(stale)?;
         let socket_mark = match status.get("socket_mark") {
-            Some(mark) => mark.as_u64().and_then(|m| u32::try_from(m).ok()).ok_or_else(stale)?,
+            Some(mark) => mark
+                .as_u64()
+                .and_then(|m| u32::try_from(m).ok())
+                .ok_or_else(stale)?,
             // The official engine omits fwmark for an unmarked direct socket.
             None if outer.is_none() && self.nested.is_none() => 0,
             None => return Err(stale()),
@@ -541,22 +544,33 @@ pub(super) fn observed_warm_direct_peer(
         return Err(changed());
     }
     saved.owner(&runtime.root, &socket)?;
-    let bytes = request(&socket, b"get=1\n\n", Duration::from_millis(700), Some(saved.pid))?;
+    let bytes = request(
+        &socket,
+        b"get=1\n\n",
+        Duration::from_millis(700),
+        Some(saved.pid),
+    )?;
     if !saved.matches_keys(&bytes) {
         return Err(changed());
     }
     let mut mark = None;
-    let (endpoint, allowed) = crate::runtime::routing_peer_sample(
-        &bytes, config, crate::now(), true,
-        |status| mark = status["socket_mark"].as_u64(),
-    )?;
+    let (endpoint, allowed) =
+        crate::runtime::routing_peer_sample(&bytes, config, crate::now(), true, |status| {
+            mark = status["socket_mark"].as_u64()
+        })?;
     if !endpoint.is_ipv6() || mark != Some(u64::from(crate::DIRECT_SOCKET_MARK)) {
         return Err(changed());
     }
-    let mtu = fs::read_to_string(runtime.root.join("sys/class/net").join(&spec.iface).join("mtu"))?
-        .trim()
-        .parse::<u16>()
-        .map_err(|_| changed())?;
+    let mtu = fs::read_to_string(
+        runtime
+            .root
+            .join("sys/class/net")
+            .join(&spec.iface)
+            .join("mtu"),
+    )?
+    .trim()
+    .parse::<u16>()
+    .map_err(|_| changed())?;
     saved.owner(&runtime.root, &socket)?;
     if receipt::read(&socket)?.as_ref() != Some(&saved) {
         return Err(changed());

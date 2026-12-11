@@ -244,7 +244,8 @@ fn global_reject(filters: &str) -> io::Result<Option<&str>> {
     };
     match rule.split_ascii_whitespace().collect::<Vec<_>>().as_slice() {
         ["-A", "FORWARD", "-o", wan, "-m", "comment", "--comment", tag, "-j", "REJECT", "--reject-with", "icmp6-adm-prohibited"]
-            if matches!(*tag, "awg2-v6-noleak" | "\"awg2-v6-noleak\"") && LegacyFull::valid_wan(wan) =>
+            if matches!(*tag, "awg2-v6-noleak" | "\"awg2-v6-noleak\"")
+                && LegacyFull::valid_wan(wan) =>
         {
             Ok(Some(wan))
         }

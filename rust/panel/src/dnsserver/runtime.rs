@@ -738,10 +738,11 @@ impl Engine {
             && client.is_some_and(|ip| ip.is_loopback())
             && matches!(transport, "udp" | "tcp")
             && matches!(kind, 1 | 28))
-            .then(|| self.observer.capture_warm_transport(&domain))
-            .flatten();
+        .then(|| self.observer.capture_warm_transport(&domain))
+        .flatten();
         let warm = if capture.is_some() {
-            capture.zip(super::ArchiveResolver::pinned_managed(self.clone()).managed_origin_receipt())
+            capture
+                .zip(super::ArchiveResolver::pinned_managed(self.clone()).managed_origin_receipt())
         } else {
             None
         };
@@ -826,15 +827,16 @@ impl Engine {
             Ok(mut answer) if hit.is_none() => {
                 if !answer.cached && !shared {
                     if let Some(((failure, resolver), source)) = warm.zip(answer.source.as_ref()) {
-                        self.observer.observe_warm_transport(super::WarmDnsObservation {
-                            failure,
-                            name: &domain,
-                            query: wire,
-                            reply: &answer.wire,
-                            anchor: answer.ttl_anchor,
-                            resolver,
-                            source,
-                        });
+                        self.observer
+                            .observe_warm_transport(super::WarmDnsObservation {
+                                failure,
+                                name: &domain,
+                                query: wire,
+                                reply: &answer.wire,
+                                anchor: answer.ttl_anchor,
+                                resolver,
+                                source,
+                            });
                     }
                 }
                 let managed = if remember_lan {

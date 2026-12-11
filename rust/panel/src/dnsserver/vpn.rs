@@ -111,9 +111,12 @@ impl Source {
             let mut cached = cached;
             let mut routes = vec![Route::system()];
             let mut seen = HashSet::new();
-            routes.extend(read()?.into_iter().filter(|route| {
-                route.id.starts_with("awg:") && seen.insert(route.id.clone())
-            }).take(AWG_ROUTES));
+            routes.extend(
+                read()?
+                    .into_iter()
+                    .filter(|route| route.id.starts_with("awg:") && seen.insert(route.id.clone()))
+                    .take(AWG_ROUTES),
+            );
             let routes = Arc::new(routes);
             *cached = Some(Discovery {
                 loaded: Instant::now(),

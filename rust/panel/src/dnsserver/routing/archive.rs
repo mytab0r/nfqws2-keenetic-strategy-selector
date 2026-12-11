@@ -1070,9 +1070,23 @@ mod tests {
                 (3, "cdn.test", "mid.cdn.test", "leaf.cdn.test", 5, false),
                 (0, "scoped.test", "mid.cdn.test", "leaf.cdn.test", 11, false),
                 (3, "scoped.test", "mid.cdn.test", "leaf.cdn.test", 11, false),
-                (3, "cdn.test", "unrelated.cdn.test", "leaf.cdn.test", 11, false),
+                (
+                    3,
+                    "cdn.test",
+                    "unrelated.cdn.test",
+                    "leaf.cdn.test",
+                    11,
+                    false,
+                ),
                 (3, "cdn.test", "mid.cdn.test", "leaf.cdn.test", 11, true),
-                (3, "cdn.test", "mid.cdn.test", "local.scoped.test", 11, false),
+                (
+                    3,
+                    "cdn.test",
+                    "mid.cdn.test",
+                    "local.scoped.test",
+                    11,
+                    false,
+                ),
             ] {
                 let (len, peer) = firmware.recv_from(&mut packet).await.unwrap();
                 let mut reply = nfqws2_dns::response_error(&packet[..len], rcode);

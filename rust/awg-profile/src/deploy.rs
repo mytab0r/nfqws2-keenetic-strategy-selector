@@ -386,7 +386,9 @@ impl Runtime {
             })
             .unwrap_or(Backend::WireGuard);
         match self.deployment_guard() {
-            Ok(guard) => self.deploy_locked(&guard, db, id, wan, backend, refresh).response(),
+            Ok(guard) => self
+                .deploy_locked(&guard, db, id, wan, backend, refresh)
+                .response(),
             Err(_) => {
                 let mut report = Deployment::new(backend);
                 report.fail("prepare", "Уже выполняется операция с VPN-профилем");

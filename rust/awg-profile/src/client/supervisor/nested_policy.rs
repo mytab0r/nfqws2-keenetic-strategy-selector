@@ -366,29 +366,55 @@ mod tests {
         let now = crate::now();
         {
             let mut clients = runtime.clients.0.lock().unwrap();
-            for (id, iface, outer) in [("primary", "awg0", Some("awg2")), ("backup", "awg1", None)] {
-                clients.insert(id.into(), Managed {
-                    iface: iface.into(),
-                    fingerprint: [0; 32],
-                    tunnel: Box::new(Awake(outer)),
-                    recovery: Recovery {
-                        healthy_at: now,
-                        nested: if outer.is_some() {
-                            State { active: true, wanted: true, egress: Some("198.51.100.9".parse().unwrap()), ..Default::default() }
-                        } else {
-                            State::default()
+            for (id, iface, outer) in [("primary", "awg0", Some("awg2")), ("backup", "awg1", None)]
+            {
+                clients.insert(
+                    id.into(),
+                    Managed {
+                        iface: iface.into(),
+                        fingerprint: [0; 32],
+                        tunnel: Box::new(Awake(outer)),
+                        recovery: Recovery {
+                            healthy_at: now,
+                            nested: if outer.is_some() {
+                                State {
+                                    active: true,
+                                    wanted: true,
+                                    egress: Some("198.51.100.9".parse().unwrap()),
+                                    ..Default::default()
+                                }
+                            } else {
+                                State::default()
+                            },
+                            ..Default::default()
                         },
-                        ..Default::default()
                     },
-                });
+                );
             }
         }
-        assert_eq!(runtime.failover_view(&doc)["primary"]["active_tunnel_id"], "backup");
+        assert_eq!(
+            runtime.failover_view(&doc)["primary"]["active_tunnel_id"],
+            "backup"
+        );
         doc["servers"][0]["config"]["client"]["double_tunnel_mode"] = json!("preferred");
-        assert_eq!(runtime.failover_view(&doc)["primary"]["active_tunnel_id"], "primary");
+        assert_eq!(
+            runtime.failover_view(&doc)["primary"]["active_tunnel_id"],
+            "primary"
+        );
         doc["servers"][0]["config"]["client"]["double_tunnel_mode"] = json!("automatic");
-        runtime.clients.0.lock().unwrap().get_mut("backup").unwrap().recovery.healthy_at = 0;
-        assert_eq!(runtime.failover_view(&doc)["primary"]["active_tunnel_id"], "primary");
+        runtime
+            .clients
+            .0
+            .lock()
+            .unwrap()
+            .get_mut("backup")
+            .unwrap()
+            .recovery
+            .healthy_at = 0;
+        assert_eq!(
+            runtime.failover_view(&doc)["primary"]["active_tunnel_id"],
+            "primary"
+        );
     }
 
     #[cfg(unix)]

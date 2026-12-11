@@ -396,8 +396,7 @@ pub(super) fn objects(plan: &Plan) -> BTreeSet<Object> {
         if !plan.marks.is_empty() {
             break;
         }
-        if (plan.killswitch || plan.temporary_stops.contains(&sel))
-            && plan.full_endpoints.is_none()
+        if (plan.killswitch || plan.temporary_stops.contains(&sel)) && plan.full_endpoints.is_none()
         {
             out.insert(Object::Stop(sel, plan.ordered_default));
         }
@@ -592,7 +591,10 @@ fn router_policy_mark(tokens: &[&str]) -> bool {
     let parse = |s: &str| {
         s.strip_prefix("0x")
             .or_else(|| s.strip_prefix("0X"))
-            .map_or_else(|| s.parse::<u32>().ok(), |hex| u32::from_str_radix(hex, 16).ok())
+            .map_or_else(
+                || s.parse::<u32>().ok(),
+                |hex| u32::from_str_radix(hex, 16).ok(),
+            )
     };
     let Some((value, mask)) = parse(value).zip(parse(mask)) else {
         return false;
@@ -762,7 +764,11 @@ impl Kernel<'_> {
         self.check_previous_policies(true, None)
     }
 
-    fn check_previous_policies(&self, require_native_empty: bool, trial: Option<&Plan>) -> io::Result<()> {
+    fn check_previous_policies(
+        &self,
+        require_native_empty: bool,
+        trial: Option<&Plan>,
+    ) -> io::Result<()> {
         const PROBE: &str = r#"
 for d in /opt/etc/ndm/netfilter.d /etc/nfqws2-strategy; do
   for f in 90-awg2.sh 91-awg2-multi.sh 92-awg2-fw4.sh; do

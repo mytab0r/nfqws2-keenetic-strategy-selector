@@ -262,7 +262,13 @@ fn fetch_with(
     // Second geosite source (itdoginfo/allow-domains)
     if config.geosite2_enabled {
         let result = download(&directory, &config.geosite2_url).and_then(|(file, size)| {
-            commit(&s.store, &s.config.data_dir, file, "geosite-itdog.dat", "geosite")?;
+            commit(
+                &s.store,
+                &s.config.data_dir,
+                file,
+                "geosite-itdog.dat",
+                "geosite",
+            )?;
             Ok(size)
         });
         match result {
@@ -436,16 +442,19 @@ mod tests {
         fs::write(directory.join("geosite.dat"), b"original_site").unwrap();
 
         // Set geosite2_enabled to false BEFORE first fetch
-        state.store.transaction(|tx| {
-            tx.save(
-                AUTO,
-                &Auto {
-                    enabled: true,
-                    geosite2_enabled: false,
-                    ..Default::default()
-                },
-            )
-        }).unwrap();
+        state
+            .store
+            .transaction(|tx| {
+                tx.save(
+                    AUTO,
+                    &Auto {
+                        enabled: true,
+                        geosite2_enabled: false,
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
 
         let result = fetch_with(&state, |path, url| {
             if url.contains("itdoginfo") || url.contains("allow-domains") {
@@ -491,16 +500,19 @@ mod tests {
         fs::write(directory.join("geosite.dat"), b"original_site").unwrap();
         fs::write(directory.join("geosite-itdog.dat"), b"old_itdog").unwrap();
 
-        state.store.transaction(|tx| {
-            tx.save(
-                AUTO,
-                &Auto {
-                    enabled: true,
-                    geosite2_enabled: true,
-                    ..Default::default()
-                },
-            )
-        }).unwrap();
+        state
+            .store
+            .transaction(|tx| {
+                tx.save(
+                    AUTO,
+                    &Auto {
+                        enabled: true,
+                        geosite2_enabled: true,
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
 
         let mut geosite_fetched = false;
         let mut geosite2_fetched = false;
@@ -524,17 +536,25 @@ mod tests {
         assert!(geosite_fetched);
         assert!(geosite2_fetched);
         // Primary should be updated (geosite)
-        assert_eq!(fs::read(directory.join("geosite.dat")).unwrap(), b"new_site");
+        assert_eq!(
+            fs::read(directory.join("geosite.dat")).unwrap(),
+            b"new_site"
+        );
         assert_eq!(result.last_geosite_len, 8);
         assert!(result.last_geosite_at > 0);
         // geoip should also be updated (it's the second download, before geosite2)
         assert_eq!(result.last_geoip_len, 8);
         assert!(result.last_geoip_at > 0);
         // Second source error recorded
-        assert!(result.last_geosite2_error.contains("network error on second source"));
+        assert!(result
+            .last_geosite2_error
+            .contains("network error on second source"));
         assert!(result.last_error.contains("geosite2: network error"));
         // Old second source file should NOT be overwritten (it wasn't persisted due to error)
-        assert_eq!(fs::read(directory.join("geosite-itdog.dat")).unwrap(), b"old_itdog");
+        assert_eq!(
+            fs::read(directory.join("geosite-itdog.dat")).unwrap(),
+            b"old_itdog"
+        );
     }
 
     #[test]
@@ -550,16 +570,19 @@ mod tests {
         fs::write(directory.join("geoip.dat"), b"original").unwrap();
         fs::write(directory.join("geosite.dat"), b"original_site").unwrap();
 
-        state.store.transaction(|tx| {
-            tx.save(
-                AUTO,
-                &Auto {
-                    enabled: true,
-                    geosite2_enabled: true,
-                    ..Default::default()
-                },
-            )
-        }).unwrap();
+        state
+            .store
+            .transaction(|tx| {
+                tx.save(
+                    AUTO,
+                    &Auto {
+                        enabled: true,
+                        geosite2_enabled: true,
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
 
         let mut geosite2_fetched = false;
         let result = fetch_with(&state, |path, url| {
@@ -585,7 +608,10 @@ mod tests {
         assert!(result.last_geosite2_at > 0);
         assert_eq!(result.last_geosite2_error, "");
         // File written
-        assert_eq!(fs::read(directory.join("geosite-itdog.dat")).unwrap(), b"itdog_data");
+        assert_eq!(
+            fs::read(directory.join("geosite-itdog.dat")).unwrap(),
+            b"itdog_data"
+        );
         // Meta should have kind=geosite for geosite-itdog.dat
         let meta: BTreeMap<String, String> = data::or_default(&state.store, META).unwrap();
         assert_eq!(meta.get("geosite-itdog.dat"), Some(&"geosite".to_string()));

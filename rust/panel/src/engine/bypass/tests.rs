@@ -258,7 +258,11 @@ async fn off_state_and_acceleration_journal_guard_public_routes_before_side_effe
     // Point nfqws2_conf to a non-existent file so that normalize_wan() fails
     // deterministically before any network I/O. This replaces the old "PPE"
     // journal check which no longer blocks.
-    cfg.nfqws2_conf = root.path().join("nonexistent.conf").to_string_lossy().into_owned();
+    cfg.nfqws2_conf = root
+        .path()
+        .join("nonexistent.conf")
+        .to_string_lossy()
+        .into_owned();
     let cfg_dir = conf_dir(&cfg).unwrap();
     let s = crate::http::AppState::open(cfg, root.path(), true).unwrap();
     s.store

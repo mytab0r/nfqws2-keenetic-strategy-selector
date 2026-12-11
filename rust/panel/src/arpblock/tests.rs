@@ -142,11 +142,19 @@ async fn accepts_the_go_revision_of_the_unchanged_wireless_segment() {
     let s = fixture();
     let view = s.view().await.unwrap();
     assert_eq!(view.revision, go_revision);
-    let after = s.change(change(go_revision.into(), true)).await.ok().unwrap();
+    let after = s
+        .change(change(go_revision.into(), true))
+        .await
+        .ok()
+        .unwrap();
     assert!(after.segments[0].enabled);
     assert_eq!(after.revision, after_enable);
     assert_eq!(
-        s.change(change(go_revision.into(), false)).await.err().unwrap().0,
+        s.change(change(go_revision.into(), false))
+            .await
+            .err()
+            .unwrap()
+            .0,
         StatusCode::CONFLICT
     );
 }

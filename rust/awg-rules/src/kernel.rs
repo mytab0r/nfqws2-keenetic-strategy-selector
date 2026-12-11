@@ -8,26 +8,24 @@ pub use active_replacement::{
     active_replacement_dns_redirects, active_replacement_dns_revalidation,
     active_replacement_in_progress, active_replacement_launch_cleanup,
     active_replacement_native_witness_needed, cold_numeric_startup,
-    confirmed_firmware_refresh_basis, ColdNumericStartup,
-    defer_active_replacement_launch, defer_named_active_replacement_launch,
-    disabled_replacement_dns_redirects,
-    disabled_replacement_rearm_needs_dns, dormant_firmware_dns, DormantFirmwareAnswer,
-    DormantFirmwareDns, DormantFirmwareProof,
-    finish_active_replacement_launch_cleanup,
+    confirmed_firmware_refresh_basis, defer_active_replacement_launch,
+    defer_named_active_replacement_launch, disabled_replacement_dns_redirects,
+    disabled_replacement_rearm_needs_dns, dormant_firmware_dns, established_warm_client,
+    established_warm_owner, finish_active_replacement_launch_cleanup,
     finish_active_replacement_retirement, pending_active_replacement_dns_retry,
-    pending_active_replacement_retirement,
-    prepare_active_replacement_launch, replace_active_profile, replace_active_profile_checked,
+    pending_active_replacement_retirement, prepare_active_replacement_launch,
     prepare_deferred_named_rotation, prepare_named_active_replacement,
-    prepare_named_active_replacement_launch, replace_active_profile_with_names,
-    replace_active_profile_with_warm_name,
-    resume_deferred_named_rotation, DeferredNamedRotation, NamedActiveReplacement,
-    warm_named_native_owner, warm_named_replacement_request, WarmNamedReplacementRequest,
-    established_warm_client, established_warm_owner,
-    replace_active_profile_with_disabled_target, replace_active_profile_with_dns,
-    replace_active_profile_with_held_dns, resume_active_replacement_dns_retry, ActiveDnsReplacement,
-    ActiveDnsReplacementProof, ActiveReplacementDnsRetry, ActiveReplacementDnsRetryProof,
-    ActiveReplacementLaunchCleanup, FirmwareDnsArchive, FirmwareDnsGroup, FirmwareDnsGroupAnswer,
-    FirmwareDnsGroupProof, FirmwareRefreshBasis,
+    prepare_named_active_replacement_launch, replace_active_profile,
+    replace_active_profile_checked, replace_active_profile_with_disabled_target,
+    replace_active_profile_with_dns, replace_active_profile_with_held_dns,
+    replace_active_profile_with_names, replace_active_profile_with_warm_name,
+    resume_active_replacement_dns_retry, resume_deferred_named_rotation, warm_named_native_owner,
+    warm_named_replacement_request, ActiveDnsReplacement, ActiveDnsReplacementProof,
+    ActiveReplacementDnsRetry, ActiveReplacementDnsRetryProof, ActiveReplacementLaunchCleanup,
+    ColdNumericStartup, DeferredNamedRotation, DormantFirmwareAnswer, DormantFirmwareDns,
+    DormantFirmwareProof, FirmwareDnsArchive, FirmwareDnsGroup, FirmwareDnsGroupAnswer,
+    FirmwareDnsGroupProof, FirmwareRefreshBasis, NamedActiveReplacement,
+    WarmNamedReplacementRequest,
 };
 mod packed;
 pub use acceleration::{pause_for_engine, EngineChange};
@@ -80,18 +78,20 @@ mod marked;
 mod mss;
 mod mtu_edit;
 pub use mtu_edit::{
-    legacy_dual_probe_target, named_reconnect_revision, pending_endpoint_launch, pending_endpoint_retry,
-    pending_endpoint_retry_with_wan, pending_mtu_edit, prepare_endpoint_retry, prepare_mtu_edit,
-    prepare_mtu_edit_with_wan, validate_endpoint_edit,
+    legacy_dual_probe_target, named_reconnect_revision, pending_endpoint_launch,
+    pending_endpoint_retry, pending_endpoint_retry_with_wan, pending_mtu_edit,
+    prepare_endpoint_retry, prepare_mtu_edit, prepare_mtu_edit_with_wan, validate_endpoint_edit,
     validate_endpoint_edit_launch, validate_endpoint_edit_with_backup, validate_named_reconnect,
 };
+mod failover_order;
 mod nested_endpoint;
 mod profile_rebind;
 mod routed_disable;
-mod failover_order;
 pub use failover_order::{finish_routed_failover_order, stage_routed_failover_order};
-pub use routed_disable::{disable_routed_profile, routed_profile_is_disabled, routed_profile_needs_rearm};
 pub use profile_rebind::{finish_dormant_replacement, stage_dormant_replacement};
+pub use routed_disable::{
+    disable_routed_profile, routed_profile_is_disabled, routed_profile_needs_rearm,
+};
 mod scopes;
 mod transport_claims;
 pub(crate) use learning::shared_cdn_address;
@@ -100,7 +100,9 @@ pub use learning::{
     observation, Answer, ArchiveAnswer, DnsOrigin, Observation,
 };
 pub use legacy_sni::LegacySni;
-pub fn observations(db: &Store) -> io::Result<(Option<Observation>, io::Result<Option<LegacySni>>)> {
+pub fn observations(
+    db: &Store,
+) -> io::Result<(Option<Observation>, io::Result<Option<LegacySni>>)> {
     let journal = Journal::read(db)?;
     Ok((
         learning::observation_from_journal(db, &journal)?,
@@ -143,7 +145,8 @@ pub fn handoff_dns_bridges(db: &Store) -> io::Result<Option<Vec<String>>> {
 /// learned client zones. The transaction revalidates this against its plan.
 pub fn watchdog_needs_dns_listener(db: &Store) -> io::Result<bool> {
     let j = Journal::read(db)?;
-    if j.expires != 0 || !j.preparing.is_empty()
+    if j.expires != 0
+        || !j.preparing.is_empty()
         || !legacy_watchdog::scheduled(&j.committed, &j.installed)
     {
         return Ok(false);
@@ -154,7 +157,8 @@ pub fn watchdog_needs_dns_listener(db: &Store) -> io::Result<bool> {
     };
     let config = &selected["config"];
     if doc["routing_revision"].as_u64().unwrap_or_default() != j.committed.revision
-        || config["enabled"] != true || config["client"]["enabled"] != true
+        || config["enabled"] != true
+        || config["client"]["enabled"] != true
         || crate::policy::current(&doc)?.mode != "full"
     {
         return Ok(false);
@@ -232,8 +236,7 @@ impl Journal {
             plan.validate()?;
         }
         if self.preparing.len() > LEGACY_PREPARATIONS
-            && self.preparing.last().map(Snapshot::as_ref)
-                != Some(&self.committed.guards_only())
+            && self.preparing.last().map(Snapshot::as_ref) != Some(&self.committed.guards_only())
         {
             return Err(err("повреждена точка восстановления маршрутных правил"));
         }
@@ -386,30 +389,49 @@ fn synchronize_plain(
         k.mutate(rule, true)?;
     }
     mss::verify_additions(k, present, target)?;
-    if let Some((present_keys, target_keys)) = routed_disable::plain_lookup_route_keys(present, target) {
-        for rule in target.difference(present).filter(|object| {
-            matches!(object, Object::Firewall(..)) && !object.fixed_mss()
-        }) {
+    if let Some((present_keys, target_keys)) =
+        routed_disable::plain_lookup_route_keys(present, target)
+    {
+        for rule in target
+            .difference(present)
+            .filter(|object| matches!(object, Object::Firewall(..)) && !object.fixed_mss())
+        {
             k.mutate(rule, true)?;
         }
         for route in target.difference(present) {
-            let Object::Route(dest, iface, table) = route else { continue };
+            let Object::Route(dest, iface, table) = route else {
+                continue;
+            };
             if present_keys.contains(dest) {
-                k.call("ip", &[
-                    dest.family().flag(), "route", "replace", "table", &table.to_string(),
-                    &dest.to_string(), "dev", iface, "proto", inventory::PROTO,
-                ])?;
+                k.call(
+                    "ip",
+                    &[
+                        dest.family().flag(),
+                        "route",
+                        "replace",
+                        "table",
+                        &table.to_string(),
+                        &dest.to_string(),
+                        "dev",
+                        iface,
+                        "proto",
+                        inventory::PROTO,
+                    ],
+                )?;
             } else {
                 k.mutate(route, true)?;
             }
         }
-        for route in present.difference(target).filter(|object| {
-            matches!(object, Object::Route(prefix, ..) if !target_keys.contains(prefix))
-        }) {
+        for route in present.difference(target).filter(
+            |object| matches!(object, Object::Route(prefix, ..) if !target_keys.contains(prefix)),
+        ) {
             k.mutate(route, false)?;
         }
         for old in present.difference(target).filter(|object| {
-            matches!(object, Object::Firewall(..) | Object::Stop(..) | Object::LegacyV6Reject(_))
+            matches!(
+                object,
+                Object::Firewall(..) | Object::Stop(..) | Object::LegacyV6Reject(_)
+            )
         }) {
             k.mutate(old, false)?;
         }
@@ -424,22 +446,30 @@ fn synchronize_plain(
         .iter()
         .chain(target)
         .any(|o| matches!(o, Object::FullGuard(..)));
-    let scope_families: BTreeSet<_> = present.iter().chain(target).filter_map(|o| {
-        match o {
+    let scope_families: BTreeSet<_> = present
+        .iter()
+        .chain(target)
+        .filter_map(|o| match o {
             Object::LegacyLookup(family, _) => Some(*family),
             _ => None,
-        }
-    }).collect();
+        })
+        .collect();
     let scope_rule = |o: &Object| match o {
         Object::LegacyLookup(..) => true,
         Object::PackedLookup(family) => scope_families.contains(family),
         _ => false,
     };
     let keep_rule = |rule: &Object| {
-        target.contains(rule) && (k.held_dns_lookups.contains(rule) || (packed || full)
-            && matches!(rule, Object::PackedLookup(_) | Object::ProbeLookup(_)
-                | Object::FullGuard(full::Guard::SourceLookup(_)))
-            || full && matches!(rule, Object::FullGuard(full::Guard::Main(_))))
+        target.contains(rule)
+            && (k.held_dns_lookups.contains(rule)
+                || (packed || full)
+                    && matches!(
+                        rule,
+                        Object::PackedLookup(_)
+                            | Object::ProbeLookup(_)
+                            | Object::FullGuard(full::Guard::SourceLookup(_))
+                    )
+                || full && matches!(rule, Object::FullGuard(full::Guard::Main(_))))
     };
     if !keep_lookups {
         for rule in present
@@ -535,8 +565,7 @@ fn stamp_document(doc: &mut Value, j: &Journal) -> io::Result<()> {
         .values()
         .map(|t| t.id.as_str())
         .collect::<BTreeSet<_>>();
-    let watchdog = j.expires == 0
-        && legacy_watchdog::is_transient(&j.committed, &j.installed);
+    let watchdog = j.expires == 0 && legacy_watchdog::is_transient(&j.committed, &j.installed);
     let support_disable = j.expires == 0 && routed_disable::supported_intent(doc, &j.committed);
     let previous_watchdog = doc["rust_static_routing"]["legacy_watchdog"] == true;
     let preserve_commit = (j.installed.empty()
@@ -547,7 +576,8 @@ fn stamp_document(doc: &mut Value, j: &Journal) -> io::Result<()> {
     let go_trial = doc["rust_static_routing"]["go_trial"] == true
         || (j.expires != 0 && !doc["rust_static_routing"].is_object() && legacy_active(doc));
     let preserve_go = go_trial && j.committed.empty();
-    let dormant: BTreeSet<String> = doc["rust_static_routing"][active_replacement::DISABLED_REPLACEMENTS]
+    let dormant: BTreeSet<String> = doc["rust_static_routing"]
+        [active_replacement::DISABLED_REPLACEMENTS]
         .as_array()
         .into_iter()
         .flatten()
@@ -587,14 +617,20 @@ fn stamp_document(doc: &mut Value, j: &Journal) -> io::Result<()> {
             // addition until its new receipt has been durably committed.
             continue;
         }
-        if support_disable && committed_ids.contains(id) && !ids.contains(id)
+        if support_disable
+            && committed_ids.contains(id)
+            && !ids.contains(id)
             && routed_disable::disabled(&row["config"])
         {
             // Client-down preserves saved active intent; server disable has
             // already explicitly cleared it. Neither has an installed route.
             continue;
         }
-        if preserve_go || watchdog || connection_only == Some(id) || !selected && !prior.contains(id) {
+        if preserve_go
+            || watchdog
+            || connection_only == Some(id)
+            || !selected && !prior.contains(id)
+        {
             continue;
         }
         for key in ["config", "applied_config"] {
@@ -606,7 +642,9 @@ fn stamp_document(doc: &mut Value, j: &Journal) -> io::Result<()> {
     if j.idle() && !committed_dormant {
         doc.as_object_mut().unwrap().remove("rust_static_routing");
     } else {
-        let pending_failover = doc["rust_static_routing"].get(failover_order::FIELD).cloned();
+        let pending_failover = doc["rust_static_routing"]
+            .get(failover_order::FIELD)
+            .cloned();
         let dormant_dns = committed_dormant
             .then(|| doc["rust_static_routing"].get(active_replacement::DISABLED_REPLACEMENT_DNS))
             .flatten()
@@ -630,7 +668,9 @@ fn stamp_document(doc: &mut Value, j: &Journal) -> io::Result<()> {
         if preserve_go {
             doc["rust_static_routing"]["go_trial"] = json!(true);
         }
-        let routes = if j.installed.empty() || routed_disable::has_confirmed_reserve_transfer(&j.committed) {
+        let routes = if j.installed.empty()
+            || routed_disable::has_confirmed_reserve_transfer(&j.committed)
+        {
             &j.committed
         } else {
             &j.installed
@@ -638,7 +678,10 @@ fn stamp_document(doc: &mut Value, j: &Journal) -> io::Result<()> {
         if !routes.reserves.is_empty() {
             doc["rust_static_routing"]["reserve_chains"] = json!(routes.reserve_chains());
             let mut active = j.installed.active_reserves();
-            active.extend(routed_disable::transferred_reserve(&j.committed, &j.installed));
+            active.extend(routed_disable::transferred_reserve(
+                &j.committed,
+                &j.installed,
+            ));
             doc["rust_static_routing"]["active_reserves"] = json!(active);
         }
     }
@@ -649,7 +692,13 @@ fn legacy_active(doc: &Value) -> bool {
         [&r["config"], &r["applied_config"]]
             .into_iter()
             .any(|c| c["routing"]["active"] == true)
-            && !["targets", "committed_targets", active_replacement::DISABLED_REPLACEMENTS].iter().any(|k| {
+            && ![
+                "targets",
+                "committed_targets",
+                active_replacement::DISABLED_REPLACEMENTS,
+            ]
+            .iter()
+            .any(|k| {
                 doc["rust_static_routing"][*k]
                     .as_array()
                     .is_some_and(|a| a.contains(&r["id"]))
@@ -706,14 +755,16 @@ fn transition_managed_dns(
         }
     })?;
     if let Some(original) = original {
-        return Err(if Journal::read(db).is_ok_and(|current| current == *old)
-            && (!writer.cold || kernel(run).check_cold_static_empty().is_ok())
-            && verify_current().is_ok()
-        {
-            proposal.write_failure(original, old, new)
-        } else {
-            original
-        });
+        return Err(
+            if Journal::read(db).is_ok_and(|current| current == *old)
+                && (!writer.cold || kernel(run).check_cold_static_empty().is_ok())
+                && verify_current().is_ok()
+            {
+                proposal.write_failure(original, old, new)
+            } else {
+                original
+            },
+        );
     }
     Ok(())
 }
@@ -741,7 +792,15 @@ fn reassert_with_owner(
     let mut parked = current.clone();
     parked.installed = current.installed.guards_only().into();
     acceleration::transition(db, tx, run, current, current, || {
-        switch_routes_checked(db, tx, run, current, current, Some(&parked), (None, Some(verify_owner)))
+        switch_routes_checked(
+            db,
+            tx,
+            run,
+            current,
+            current,
+            Some(&parked),
+            (None, Some(verify_owner)),
+        )
     })
 }
 
@@ -781,9 +840,15 @@ fn switch_routes_checked(
         k.check_lan_zone(&new.installed)?;
     }
     let extra_rollback = safe_rollback
-        .filter(|fallback| fallback.installed != old.installed && fallback.installed != new.installed)
+        .filter(|fallback| {
+            fallback.installed != old.installed && fallback.installed != new.installed
+        })
         .map(|fallback| (&fallback.installed, objects(&fallback.installed)))
-        .filter(|(_, objects)| objects.iter().any(|o| !claims.contains(o) && !goal.contains(o)));
+        .filter(|(_, objects)| {
+            objects
+                .iter()
+                .any(|o| !claims.contains(o) && !goal.contains(o))
+        });
     let proposed;
     let proposal = if let Some((_, objects)) = &extra_rollback {
         proposed = goal.union(objects).cloned().collect();
@@ -945,7 +1010,10 @@ fn switch_routes_checked(
             // A subprocess error by itself cannot prove a kernel mutation.
             let changed_routes = route_failure
                 && current.symmetric_difference(&present).any(|object| {
-                    matches!(object, Object::Rule(_) | Object::Route(..) | Object::Stop(..))
+                    matches!(
+                        object,
+                        Object::Rule(_) | Object::Route(..) | Object::Stop(..)
+                    )
                 });
             synchronize(&k, &current, before)?;
             if &k.inventory(claims, false)? != before {
@@ -1023,7 +1091,10 @@ pub fn operate_with_redirect_and_mtu(
     snapshot: Option<&DnsSnapshot>,
     bridges: Option<&[String]>,
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
-    prove: impl FnMut(&nfqws2_awg_profile::RoutedMtuChange, &LivePeer) -> io::Result<Option<nfqws2_awg_profile::RoutedMtuPeer>>,
+    prove: impl FnMut(
+        &nfqws2_awg_profile::RoutedMtuChange,
+        &LivePeer,
+    ) -> io::Result<Option<nfqws2_awg_profile::RoutedMtuPeer>>,
 ) -> io::Result<()> {
     operate_with_inputs(
         db,
@@ -1048,14 +1119,22 @@ pub fn operate_with_native_ownership(
     run: &dyn Runner,
     op: Operation,
     (snapshot, bridges, firmware_refresh, dormant): (
-        Option<&DnsSnapshot>, Option<&[String]>, bool, Option<&DormantFirmwareProof>,
+        Option<&DnsSnapshot>,
+        Option<&[String]>,
+        bool,
+        Option<&DormantFirmwareProof>,
     ),
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
-    prove: impl FnMut(&nfqws2_awg_profile::RoutedMtuChange, &LivePeer) -> io::Result<Option<nfqws2_awg_profile::RoutedMtuPeer>>,
+    prove: impl FnMut(
+        &nfqws2_awg_profile::RoutedMtuChange,
+        &LivePeer,
+    ) -> io::Result<Option<nfqws2_awg_profile::RoutedMtuPeer>>,
     go_primary: GoFullPrimaryRecovery<'_>,
 ) -> io::Result<bool> {
     if firmware_refresh && (op != Operation::Refresh || snapshot.is_some() || dormant.is_some())
-        || dormant.is_some() && (snapshot.is_some() || !matches!(op, Operation::Recover | Operation::Refresh)) {
+        || dormant.is_some()
+            && (snapshot.is_some() || !matches!(op, Operation::Recover | Operation::Refresh))
+    {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let unchanged = Cell::new(false);
@@ -1085,7 +1164,10 @@ pub fn operate_firmware_refresh(
     run: &dyn Runner,
     bridges: Option<&[String]>,
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
-    prove: impl FnMut(&nfqws2_awg_profile::RoutedMtuChange, &LivePeer) -> io::Result<Option<nfqws2_awg_profile::RoutedMtuPeer>>,
+    prove: impl FnMut(
+        &nfqws2_awg_profile::RoutedMtuChange,
+        &LivePeer,
+    ) -> io::Result<Option<nfqws2_awg_profile::RoutedMtuPeer>>,
 ) -> io::Result<bool> {
     let unchanged = Cell::new(false);
     operate_with_inputs(
@@ -1135,7 +1217,10 @@ pub fn apply_managed_static_dns_proposal(
         run,
         Operation::Apply,
         nfqws2_awg_profile::now(),
-        (Some(DnsInput::ManagedProposal(proposal, &verify_current)), None),
+        (
+            Some(DnsInput::ManagedProposal(proposal, &verify_current)),
+            None,
+        ),
         peer,
         (|_, _| Ok(None), None),
     )
@@ -1179,7 +1264,15 @@ fn operate_with_inputs_at(
     bridges: Option<&[String]>,
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
 ) -> io::Result<()> {
-    operate_with_inputs(db, run, op, now, (snapshot.map(DnsInput::Fresh), bridges), peer, (|_, _| Ok(None), None))
+    operate_with_inputs(
+        db,
+        run,
+        op,
+        now,
+        (snapshot.map(DnsInput::Fresh), bridges),
+        peer,
+        (|_, _| Ok(None), None),
+    )
 }
 
 fn operate_with_inputs(
@@ -1190,18 +1283,29 @@ fn operate_with_inputs(
     (dns_input, bridges): (Option<DnsInput<'_>>, Option<&[String]>),
     mut peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
     (mut prove, go_primary): (
-        impl FnMut(&nfqws2_awg_profile::RoutedMtuChange, &LivePeer) -> io::Result<Option<nfqws2_awg_profile::RoutedMtuPeer>>,
+        impl FnMut(
+            &nfqws2_awg_profile::RoutedMtuChange,
+            &LivePeer,
+        ) -> io::Result<Option<nfqws2_awg_profile::RoutedMtuPeer>>,
         Option<GoFullPrimaryRecovery<'_>>,
     ),
 ) -> io::Result<()> {
     let (snapshot, static_retry, managed, firmware_refresh, dormant) = match dns_input {
         Some(DnsInput::Fresh(snapshot)) => (Some(snapshot), None, None, None, None),
-        Some(DnsInput::StaticRetry(retry, verify_current)) => {
-            (Some(retry.snapshot()), Some((retry, verify_current)), None, None, None)
-        }
-        Some(DnsInput::ManagedProposal(proposal, verify_current)) => {
-            (Some(proposal.snapshot()), None, Some((proposal, verify_current)), None, None)
-        }
+        Some(DnsInput::StaticRetry(retry, verify_current)) => (
+            Some(retry.snapshot()),
+            Some((retry, verify_current)),
+            None,
+            None,
+            None,
+        ),
+        Some(DnsInput::ManagedProposal(proposal, verify_current)) => (
+            Some(proposal.snapshot()),
+            None,
+            Some((proposal, verify_current)),
+            None,
+            None,
+        ),
         Some(DnsInput::FirmwareRefresh(accepted)) => (None, None, None, Some(accepted), None),
         Some(DnsInput::DormantRearm(proof)) => (None, None, None, None, Some(proof)),
         None => (None, None, None, None, None),
@@ -1984,8 +2088,7 @@ pub fn schedule_with_fw4_chain(db: &Store) -> io::Result<(Schedule, Option<Strin
     } else if !j.committed.reserves.is_empty()
         || j.committed.learned.is_some()
         || mtu_edit::refresh_fenced_native_full_ipv6(db, &j)?
-        || (!j.committed.targets.is_empty()
-            && plan::has_named_endpoint(&doc))
+        || (!j.committed.targets.is_empty() && plan::has_named_endpoint(&doc))
     {
         Schedule::Failover
     } else if !j.installed.fully_live() {

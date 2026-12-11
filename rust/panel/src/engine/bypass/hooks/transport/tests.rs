@@ -378,7 +378,8 @@ fn real_keenetic_dumps_parse() {
     ] {
         let snap = Snapshot::parse(raw, family).unwrap().expect("active");
         println!("{family:?} rules={}", snap.0.len());
-        let old = endpoints("162.159.195.8 2408\n188.114.97.100 2408\n217.60.27.243 443\n").unwrap();
+        let old =
+            endpoints("162.159.195.8 2408\n188.114.97.100 2408\n217.60.27.243 443\n").unwrap();
         let new = endpoints("31.59.157.86 443\n94.183.206.88 443\n162.159.195.8 8886\n162.159.195.32 2408\n217.60.27.243 443\n").unwrap();
         let next = snap.project(family, &old, &new).unwrap();
         println!("{family:?} next={} same={}", next.0.len(), next == snap);

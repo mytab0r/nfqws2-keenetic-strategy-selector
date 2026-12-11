@@ -48,7 +48,8 @@ fn full_go_multi_handoff_keeps_only_observed_ipv6_reject_until_cold_boot() {
         ]});
         row["applied_config"] = row["config"].clone();
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     let doc = nfqws2_awg_profile::read(&db).unwrap();
     let policy = crate::policy::current(&doc).unwrap();
     let mut old = Go {
@@ -57,7 +58,8 @@ fn full_go_multi_handoff_keeps_only_observed_ipv6_reject_until_cold_boot() {
             "routing_config":policy, "routing_rules":policy.zones,
             "routing_state":{"revision":5,"ready":true,"applying":false},
             "servers":[{"id":doc["active_id"],"connected":true}]
-        }).to_string(),
+        })
+        .to_string(),
         forward: format!("{REJECT}\n{REJECT}\n{FOREIGN}"),
     };
     let port = 8090.try_into().unwrap();
@@ -72,7 +74,10 @@ fn full_go_multi_handoff_keeps_only_observed_ipv6_reject_until_cold_boot() {
     }
     old.forward = FOREIGN.into();
     assert!(handoff::prepare_after(&db, &old, port, || {}, peer).unwrap());
-    let runtime_capture = || db.read_runtime::<Value>("awg-go-handoff.json", 32 << 20).unwrap();
+    let runtime_capture = || {
+        db.read_runtime::<Value>("awg-go-handoff.json", 32 << 20)
+            .unwrap()
+    };
     assert!(runtime_capture()["go_multi_v6_reject"].is_null());
     old.forward = format!("{REJECT}\n{FOREIGN}");
     assert!(handoff::prepare_after(&db, &old, port, || {}, peer).unwrap());
@@ -81,7 +86,13 @@ fn full_go_multi_handoff_keeps_only_observed_ipv6_reject_until_cold_boot() {
     // Go has stopped and taken down its exact tagged reject. Rust can create
     // its own tagged rule while retaining the unrelated forwarding entry.
     let v6_filter = || router.v6.0.lock().unwrap().firewall["filter"].clone();
-    router.v6.0.lock().unwrap().firewall.insert("filter".into(), BTreeSet::from([FOREIGN.into()]));
+    router
+        .v6
+        .0
+        .lock()
+        .unwrap()
+        .firewall
+        .insert("filter".into(), BTreeSet::from([FOREIGN.into()]));
     let now = nfqws2_awg_profile::now();
     let now_plan = || Journal::read(&db).unwrap().installed;
     let fence = Object::LegacyV6Reject("wan0".into());

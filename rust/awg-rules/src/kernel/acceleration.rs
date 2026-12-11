@@ -160,7 +160,8 @@ struct GoPreferences {
 /// This interval can rely on the kernel guard only if both snapshots are off.
 pub(super) fn check_parked_handoff(db: &Store, k: &Kernel<'_>, running_go: bool) -> io::Result<()> {
     let unsafe_offload = || err("исходное ускорение Go может обойти защиту во время обновления");
-    let unknown_restore = || err("не подтверждены исходные настройки ускорения работающей Go-панели");
+    let unknown_restore =
+        || err("не подтверждены исходные настройки ускорения работающей Go-панели");
     let firmware = read(k)?;
     if let Some(values) = &firmware {
         if !values.native.keys().any(|name| name == "hardware")
@@ -188,12 +189,14 @@ pub(super) fn check_parked_handoff(db: &Store, k: &Kernel<'_>, running_go: bool)
     if old.owner != "nfqws2-strategy/awg-acceleration"
         || old.version != 1
         || old.boot_id != boot_id(k)?
-        || old.sysctls.iter().any(|(key, value)| {
-            !FLAGS.contains(&key.as_str()) || value.parse::<u32>() != Ok(0)
-        })
-        || old.native_ppe.iter().any(|(key, enabled)| {
-            !matches!(key.as_str(), "hardware" | "software") || *enabled
-        })
+        || old
+            .sysctls
+            .iter()
+            .any(|(key, value)| !FLAGS.contains(&key.as_str()) || value.parse::<u32>() != Ok(0))
+        || old
+            .native_ppe
+            .iter()
+            .any(|(key, enabled)| !matches!(key.as_str(), "hardware" | "software") || *enabled)
     {
         return Err(unsafe_offload());
     }

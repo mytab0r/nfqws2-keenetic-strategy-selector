@@ -185,7 +185,8 @@ fn active_named_replacement_requires_both_bound_wan_peers_and_every_dns_claim() 
     .unwrap();
     let before = nfqws2_awg_profile::read(&db).unwrap();
     for record in &mut records {
-        record.fingerprint = active_named_replacement_fingerprint(&before, &record.owner.id).unwrap();
+        record.fingerprint =
+            active_named_replacement_fingerprint(&before, &record.owner.id).unwrap();
     }
     let make_proof = |extra: Option<SocketAddr>| {
         NamedActiveReplacement::prepare(&db, &before, SOURCE, TARGET, |_, id, _| {
@@ -194,15 +195,27 @@ fn active_named_replacement_requires_both_bound_wan_peers_and_every_dns_claim() 
             } else {
                 std::iter::once(records[1].endpoint).chain(extra).collect()
             })
-        }).unwrap().unwrap()
+        })
+        .unwrap()
+        .unwrap()
     };
     let writes = std::cell::Cell::new(0);
     let after = candidate(&before);
     let attempt = |peers: &[ActiveReplacementPeer; 2], names: &NamedActiveReplacement| {
-        db.transaction(|tx| replace_active_profile_with_names(
-            &db, tx, &fw, &before, &after, (peers, &["wan0".into()], names),
-            || { writes.set(writes.get() + 1); Ok(()) },
-        ))
+        db.transaction(|tx| {
+            replace_active_profile_with_names(
+                &db,
+                tx,
+                &fw,
+                &before,
+                &after,
+                (peers, &["wan0".into()], names),
+                || {
+                    writes.set(writes.get() + 1);
+                    Ok(())
+                },
+            )
+        })
     };
     let mut wrong = records.clone();
     wrong[1].endpoint.set_port(444);
@@ -213,18 +226,29 @@ fn active_named_replacement_requires_both_bound_wan_peers_and_every_dns_claim() 
     wrong[1] = records[1].clone();
     wrong[1].fingerprint[0] ^= 1;
     assert!(attempt(&wrong, &make_proof(None)).is_err());
-    assert!(attempt(&records, &make_proof(Some("203.0.113.99:443".parse().unwrap()))).is_err());
+    assert!(attempt(
+        &records,
+        &make_proof(Some("203.0.113.99:443".parse().unwrap()))
+    )
+    .is_err());
     assert_eq!(writes.get(), 0);
     assert!(!active_replacement_in_progress(&db).unwrap());
     assert_eq!(fw.0.lock().unwrap().forward(CLIENT, DEST), "awg0");
     assert_eq!(nfqws2_awg_profile::read(&db).unwrap(), before);
 
-    attempt(&records, &make_proof(Some("[2001:db8:11::20]:443".parse().unwrap()))).unwrap();
+    attempt(
+        &records,
+        &make_proof(Some("[2001:db8:11::20]:443".parse().unwrap())),
+    )
+    .unwrap();
     assert_eq!(writes.get(), 1);
     assert_eq!(fw.0.lock().unwrap().forward(CLIENT, DEST), "awg1");
     let migrated = nfqws2_awg_profile::read(&db).unwrap();
     assert_eq!(migrated["servers"][0]["config"]["endpoint"], names[1]);
-    assert_eq!(pending_active_replacement_retirement(&db).unwrap(), Some(records[0].owner.clone()));
+    assert_eq!(
+        pending_active_replacement_retirement(&db).unwrap(),
+        Some(records[0].owner.clone())
+    );
 }
 
 fn launch_preflight(
@@ -302,7 +326,12 @@ fn cold_ordinary_launch_cleanup_refuses_a_changed_standby_setting() {
     let records = peers(&before);
     launch_preflight(&db, &f, &before, &records[0], None).unwrap();
     launch_preflight(&db, &f, &before, &records[0], Some(&records[1])).unwrap();
-    assert!(active_replacement_launch_cleanup(&db).unwrap().unwrap().stop);
+    assert!(
+        active_replacement_launch_cleanup(&db)
+            .unwrap()
+            .unwrap()
+            .stop
+    );
     save_standby(true);
     assert!(active_replacement_launch_cleanup(&db).is_err());
     save_standby(false);

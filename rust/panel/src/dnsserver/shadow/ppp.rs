@@ -61,7 +61,9 @@ pub(super) fn active(
     configured: &[String],
     main: &HashSet<String>,
 ) -> Vec<Uplink> {
-    interface_records(text, |name, fields| Uplink::from_fields(name, fields, hosts, configured, main))
+    interface_records(text, |name, fields| {
+        Uplink::from_fields(name, fields, hosts, configured, main)
+    })
 }
 
 pub(crate) fn interface_records<T>(

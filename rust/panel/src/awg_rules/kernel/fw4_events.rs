@@ -130,12 +130,16 @@ mod linux {
             }
             // Truncation, malformed input or packet loss only trigger a
             // read-back of the current kernel state, never a blind mutation.
-            Ok(bytes.get(..n as usize).and_then(|s| affected(s, chain)).unwrap_or(true))
+            Ok(bytes
+                .get(..n as usize)
+                .and_then(|s| affected(s, chain))
+                .unwrap_or(true))
         }
         async fn changed(&mut self, chain: &str) -> io::Result<()> {
             while !self.dirty {
                 let mut ready = self.fd.readable().await?;
-                if let Ok(event) = ready.try_io(|fd| Self::receive(fd.get_ref(), &mut self.buffer, chain))
+                if let Ok(event) =
+                    ready.try_io(|fd| Self::receive(fd.get_ref(), &mut self.buffer, chain))
                 {
                     self.dirty = event?;
                 }
@@ -152,7 +156,9 @@ mod linux {
                         Err(e) => return Err(e),
                     }
                 }
-                if started.elapsed() >= Duration::from_millis(100) { break; }
+                if started.elapsed() >= Duration::from_millis(100) {
+                    break;
+                }
                 tokio::task::yield_now().await;
             }
             self.dirty = false;
@@ -376,41 +382,51 @@ mod tests {
         let sockets = root.join("var/run/amneziawg");
         fs::create_dir_all(&sys).unwrap();
         fs::create_dir_all(&sockets).unwrap();
-        fs::write(sys.join("tun_flags"),"0x0001\n").unwrap();
-        let socket=tokio::net::UnixListener::bind(sockets.join("awg57.sock")).unwrap();
-        let checked=std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-        let seen=checked.clone();
-        let engine=tokio::spawn(async move {
+        fs::write(sys.join("tun_flags"), "0x0001\n").unwrap();
+        let socket = tokio::net::UnixListener::bind(sockets.join("awg57.sock")).unwrap();
+        let checked = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let seen = checked.clone();
+        let engine = tokio::spawn(async move {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
             loop {
-                let (mut stream,_)=socket.accept().await.unwrap();
-                let mut request=[0u8;7];
+                let (mut stream, _) = socket.accept().await.unwrap();
+                let mut request = [0u8; 7];
                 stream.read_exact(&mut request).await.unwrap();
-                assert_eq!(&request,b"get=1\n\n");
+                assert_eq!(&request, b"get=1\n\n");
                 let reply=format!("public_key={}\nendpoint=198.51.100.231:51820\nallowed_ip=0.0.0.0/0\nlast_handshake_time_sec={}\nerrno=0\n\n",
                     "01".repeat(32),nfqws2_awg_profile::now());
                 stream.write_all(reply.as_bytes()).await.unwrap();
                 stream.shutdown().await.unwrap();
-                seen.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+                seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
         });
-        let state=crate::http::AppState::open(
-            nfqws2_config::Config{data_dir:dir.path().display().to_string(),..Default::default()},
-            &root,true).unwrap();
+        let state = crate::http::AppState::open(
+            nfqws2_config::Config {
+                data_dir: dir.path().display().to_string(),
+                ..Default::default()
+            },
+            &root,
+            true,
+        )
+        .unwrap();
         drop(super::super::worker(&state).await);
         for _ in 0..2 {
             let count = checked.load(std::sync::atomic::Ordering::Relaxed);
-            run("fw4",&["reload"]);
-            assert_eq!(own(),0);
+            run("fw4", &["reload"]);
+            assert_eq!(own(), 0);
             run("nft",&["add rule inet fw4 forward_lan oifname \"n2s_wan57\" counter drop comment \"qa-foreign\""]);
-            let keep=foreign();
-            tokio::time::timeout(Duration::from_secs(8),async {
-                while own()!=3 { tokio::time::sleep(Duration::from_millis(30)).await; }
-            }).await.expect("running panel did not restore fw4 on notification");
-            assert!(checked.load(std::sync::atomic::Ordering::Relaxed)>count);
-            assert_eq!(foreign(),keep);
+            let keep = foreign();
+            tokio::time::timeout(Duration::from_secs(8), async {
+                while own() != 3 {
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                }
+            })
+            .await
+            .expect("running panel did not restore fw4 on notification");
+            assert!(checked.load(std::sync::atomic::Ordering::Relaxed) > count);
+            assert_eq!(foreign(), keep);
         }
-        let keep=foreign();
+        let keep = foreign();
         super::super::shutdown(&state).await;
         engine.abort();
         assert_eq!(own(), 0);

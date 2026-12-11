@@ -1,14 +1,14 @@
 //! The local DNS listener and panel controls share the same resolver and lifecycle.
-pub(crate) use nfqueue::{apply_rules, NfqConfig, remove_rules, reapply_rules};
+pub(crate) use nfqueue::{apply_rules, reapply_rules, remove_rules, NfqConfig};
 pub(crate) use nfqueue_lan::discover_lan;
 mod catalog;
 mod config;
 mod fast_dns;
 mod filtering;
 mod lan;
+mod network;
 mod nfqueue;
 mod nfqueue_lan;
-mod network;
 mod openwrt;
 mod redirect;
 mod routing;
@@ -340,11 +340,14 @@ impl Service {
         }
         let discovery = discover_lan().unwrap_or_default();
         if !discovery.ok {
-            self.diag.lock().unwrap().event("warn", "nfqueue", "не удалось определить LAN-подсеть, защита порта DNS не удалена");
+            self.diag.lock().unwrap().event(
+                "warn",
+                "nfqueue",
+                "не удалось определить LAN-подсеть, защита порта DNS не удалена",
+            );
             return Ok(());
         }
-        let nfq_cfg = NfqConfig::from_configs(cfg, &self.panel_cfg)
-            .with_lan_discovery(&discovery);
+        let nfq_cfg = NfqConfig::from_configs(cfg, &self.panel_cfg).with_lan_discovery(&discovery);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let runner = nfqws2_router_command::System;
         tokio::task::spawn_blocking(move || remove_rules(&runner, &nfq_cfg, deadline))
@@ -357,11 +360,14 @@ impl Service {
         }
         let discovery = discover_lan().unwrap_or_default();
         if !discovery.ok {
-            self.diag.lock().unwrap().event("warn", "nfqueue", "не удалось определить LAN-подсеть, защита порта DNS не переустановлена");
+            self.diag.lock().unwrap().event(
+                "warn",
+                "nfqueue",
+                "не удалось определить LAN-подсеть, защита порта DNS не переустановлена",
+            );
             return Ok(());
         }
-        let nfq_cfg = NfqConfig::from_configs(cfg, &self.panel_cfg)
-            .with_lan_discovery(&discovery);
+        let nfq_cfg = NfqConfig::from_configs(cfg, &self.panel_cfg).with_lan_discovery(&discovery);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let runner = nfqws2_router_command::System;
         tokio::task::spawn_blocking(move || reapply_rules(&runner, &nfq_cfg, deadline))
@@ -780,11 +786,14 @@ impl Service {
         }
         let discovery = discover_lan().unwrap_or_default();
         if !discovery.ok {
-            self.diag.lock().unwrap().event("warn", "nfqueue", "не удалось определить LAN-подсеть, защита порта DNS не установлена");
+            self.diag.lock().unwrap().event(
+                "warn",
+                "nfqueue",
+                "не удалось определить LAN-подсеть, защита порта DNS не установлена",
+            );
             return Ok(());
         }
-        let nfq_cfg = NfqConfig::from_configs(cfg, &self.panel_cfg)
-            .with_lan_discovery(&discovery);
+        let nfq_cfg = NfqConfig::from_configs(cfg, &self.panel_cfg).with_lan_discovery(&discovery);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let runner = nfqws2_router_command::System;
         tokio::task::spawn_blocking(move || apply_rules(&runner, &nfq_cfg, deadline))

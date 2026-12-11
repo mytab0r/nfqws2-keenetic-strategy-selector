@@ -1379,7 +1379,8 @@ fn withdraw(
             .transpose()?;
         let mut new = old.clone();
         new.installed = reduced.into();
-        if retiring_full_reserve.is_some() && go_full && new.committed.go_multi_v6_reject.is_some() {
+        if retiring_full_reserve.is_some() && go_full && new.committed.go_multi_v6_reject.is_some()
+        {
             // Go clears the leftover FORWARD rejection on retirement. Keep
             // that release through recovery until the next explicit Apply.
             let mut committed = new.committed.as_ref().clone();

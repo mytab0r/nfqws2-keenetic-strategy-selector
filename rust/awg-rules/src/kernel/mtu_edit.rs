@@ -500,11 +500,20 @@ pub fn pending_mtu_edit(db: &Store) -> io::Result<bool> {
     Ok(read(db)?.is_some())
 }
 
-pub(super) fn replacement_wan(k: &Kernel<'_>, endpoint: SocketAddr, mark: u32, wan: &[String]) -> io::Result<()> {
+pub(super) fn replacement_wan(
+    k: &Kernel<'_>,
+    endpoint: SocketAddr,
+    mark: u32,
+    wan: &[String],
+) -> io::Result<()> {
     match mark {
         0 => address::verify_wan(k, endpoint.ip(), wan),
-        nfqws2_awg_profile::DIRECT_SOCKET_MARK => address::verify_consistent_wan(k, endpoint.ip(), wan),
-        _ => Err(err("прямое подключение AWG использует неподтверждённую метку")),
+        nfqws2_awg_profile::DIRECT_SOCKET_MARK => {
+            address::verify_consistent_wan(k, endpoint.ip(), wan)
+        }
+        _ => Err(err(
+            "прямое подключение AWG использует неподтверждённую метку",
+        )),
     }
 }
 

@@ -77,7 +77,10 @@ async fn static_managed_origin_receipt_rejects_replacement_and_does_not_keep_eng
 async fn warm_named_transport_observes_only_local_managed_dns_and_retains_wire_ttl() {
     use std::time::Instant;
 
-    const FAILURE: FailedRoute = FailedRoute { epoch: 23, generation: 9 };
+    const FAILURE: FailedRoute = FailedRoute {
+        epoch: 23,
+        generation: 9,
+    };
     let expected = [
         "2001:db8:118::11".parse::<std::net::IpAddr>().unwrap(),
         "2001:db8:118::12".parse::<std::net::IpAddr>().unwrap(),
@@ -87,7 +90,8 @@ async fn warm_named_transport_observes_only_local_managed_dns_and_retains_wire_t
         address_answer(wire, expected[0], 60);
         address_answer(wire, expected[1], 31);
         wire[7] = 2;
-    }).await;
+    })
+    .await;
     #[derive(Default)]
     struct Capture {
         answers: Mutex<Vec<(Instant, ManagedOriginReceipt)>>,
@@ -113,14 +117,20 @@ async fn warm_named_transport_observes_only_local_managed_dns_and_retains_wire_t
             assert_eq!(observed.name, NAME);
             nfqws2_dns::validate_answer(observed.query, observed.reply).unwrap();
             let answer = nfqws2_dns::route_answer(observed.reply).unwrap().unwrap();
-            assert_eq!(answer.addresses, [
-                "2001:db8:118::11".parse::<std::net::IpAddr>().unwrap(),
-                "2001:db8:118::12".parse::<std::net::IpAddr>().unwrap(),
-            ]);
+            assert_eq!(
+                answer.addresses,
+                [
+                    "2001:db8:118::11".parse::<std::net::IpAddr>().unwrap(),
+                    "2001:db8:118::12".parse::<std::net::IpAddr>().unwrap(),
+                ]
+            );
             assert_eq!(answer.ttl, 31);
             assert_eq!(observed.source.route, "nfqws");
             assert!(observed.source.upstream.starts_with("https://dns.test:"));
-            self.answers.lock().unwrap().push((observed.anchor, observed.resolver));
+            self.answers
+                .lock()
+                .unwrap()
+                .push((observed.anchor, observed.resolver));
         }
     }
     let capture = Arc::new(Capture::default());
@@ -137,28 +147,55 @@ async fn warm_named_transport_observes_only_local_managed_dns_and_retains_wire_t
     engine.trust(cert);
     let query = nfqws2_dns::build_query(NAME, 28, 0x138).unwrap();
     let local = Some(std::net::Ipv4Addr::LOCALHOST.into());
-    let listener = Bound::bind("127.0.0.1:0".parse().unwrap()).await.unwrap()
+    let listener = Bound::bind("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap()
         .start(engine.clone(), Default::default());
     let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     client.send_to(&query, listener.addr).await.unwrap();
     let mut response = [0; 512];
-    let (size, from) = timeout(Duration::from_secs(3), client.recv_from(&mut response)).await.unwrap().unwrap();
+    let (size, from) = timeout(Duration::from_secs(3), client.recv_from(&mut response))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(from, listener.addr);
     assert_eq!(response[3] & 15, 0);
-    assert_eq!(nfqws2_dns::route_answer(&response[..size]).unwrap().unwrap().addresses, expected);
+    assert_eq!(
+        nfqws2_dns::route_answer(&response[..size])
+            .unwrap()
+            .unwrap()
+            .addresses,
+        expected
+    );
     let mut tcp = TcpStream::connect(listener.addr).await.unwrap();
     tcp.write_u16(query.len() as u16).await.unwrap();
     tcp.write_all(&query).await.unwrap();
-    let size = timeout(Duration::from_secs(3), tcp.read_u16()).await.unwrap().unwrap();
-    tcp.read_exact(&mut response[..size as usize]).await.unwrap();
+    let size = timeout(Duration::from_secs(3), tcp.read_u16())
+        .await
+        .unwrap()
+        .unwrap();
+    tcp.read_exact(&mut response[..size as usize])
+        .await
+        .unwrap();
     assert_eq!(response[3] & 15, 0);
-    assert_eq!(nfqws2_dns::route_answer(&response[..size as usize]).unwrap().unwrap().addresses, expected);
-    assert!(engine.exchange(&query, "client", "udp", Some([198, 51, 100, 20].into())).await.is_ok());
+    assert_eq!(
+        nfqws2_dns::route_answer(&response[..size as usize])
+            .unwrap()
+            .unwrap()
+            .addresses,
+        expected
+    );
+    assert!(engine
+        .exchange(&query, "client", "udp", Some([198, 51, 100, 20].into()))
+        .await
+        .is_ok());
     assert!(engine.exchange(&query, "local", "api", local).await.is_ok());
     let resolver = ArchiveResolver::pinned_managed(engine);
     {
         let answers = capture.answers.lock().unwrap();
-        let [(anchor, receipt)] = answers.as_slice() else { panic!("one fresh upstream observation expected") };
+        let [(anchor, receipt)] = answers.as_slice() else {
+            panic!("one fresh upstream observation expected")
+        };
         assert!(*anchor <= Instant::now());
         assert!(receipt.same(&resolver));
     }

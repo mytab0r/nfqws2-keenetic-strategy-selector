@@ -15,7 +15,10 @@ async fn dormant_profile_rearm_wakes_an_idle_route_worker() {
         .await
         .unwrap();
     assert!(idle.has_changed().unwrap());
-    assert_eq!(*idle.borrow_and_update(), service.generation.load(Ordering::Acquire));
+    assert_eq!(
+        *idle.borrow_and_update(),
+        service.generation.load(Ordering::Acquire)
+    );
     assert_eq!(*idle.borrow(), 1);
 }
 

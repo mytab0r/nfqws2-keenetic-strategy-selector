@@ -6,8 +6,8 @@ mod archive_scope;
 mod combined_edit;
 #[cfg(target_os = "linux")]
 mod disabled_replacement;
-mod mixed;
 mod full_combined_host;
+mod mixed;
 mod native_full_edit;
 mod nested_edit;
 mod watchdog;
@@ -24,22 +24,40 @@ pub(super) struct Dual {
 impl Runner for Dual {
     fn run(&self, program: &str, args: &[&str], end: Instant) -> io::Result<String> {
         if let ("ip", [family, "route", "get", addr, "mark", "0xa0000000"]) = (program, args) {
-            if matches!((*family, *addr), ("-4", "198.51.100.77") | ("-6", "2001:db8:f00::1")) {
-                return Ok(format!("{addr} dev {} table 828", self.nested_outer.lock().unwrap()));
+            if matches!(
+                (*family, *addr),
+                ("-4", "198.51.100.77") | ("-6", "2001:db8:f00::1")
+            ) {
+                return Ok(format!(
+                    "{addr} dev {} table 828",
+                    self.nested_outer.lock().unwrap()
+                ));
             }
         }
-        if program == "ip" && matches!(args, ["-o","-N","-4" | "-6","rule","show"])
-            && !self.nested_outer.lock().unwrap().is_empty() {
-            let family = if args[2] == "-4" {&self.v4} else {&self.v6};
-            let mut rows = family.run(program, &["-o","-N","-4","rule","show"], end)?;
-            rows.push_str("\n60: from all fwmark 0xa0000000 lookup 828\n61: from all fwmark 0xa0000000 8");
+        if program == "ip"
+            && matches!(args, ["-o", "-N", "-4" | "-6", "rule", "show"])
+            && !self.nested_outer.lock().unwrap().is_empty()
+        {
+            let family = if args[2] == "-4" { &self.v4 } else { &self.v6 };
+            let mut rows = family.run(program, &["-o", "-N", "-4", "rule", "show"], end)?;
+            rows.push_str(
+                "\n60: from all fwmark 0xa0000000 lookup 828\n61: from all fwmark 0xa0000000 8",
+            );
             rows.push_str(&self.extra_rpdb.lock().unwrap());
             return Ok(rows);
         }
         if program == "ip"
             && matches!(
                 args,
-                ["-6", "addr", "show", "dev", "awg0" | "awg1", "scope", "global"]
+                [
+                    "-6",
+                    "addr",
+                    "show",
+                    "dev",
+                    "awg0" | "awg1",
+                    "scope",
+                    "global"
+                ]
             )
         {
             return Ok("inet6 2001:db8::1/128 scope global".into());
@@ -89,20 +107,28 @@ fn verified_single_table_go_upgrade_reaches_commit_and_restores_only_its_active_
 
 #[test]
 fn full_watchdog_only_ipv6_destinations_requires_live_blanket_and_survives_reboot() {
-    verified_legacy_upgrade(json!([
-        {"enabled":true,"route":"direct","ips":["2001:db8:20::/48"]},
-        {"enabled":true,"route":"tunnel","ips":["2001:db8:33::1"]}
-    ]), false, "resolve");
+    verified_legacy_upgrade(
+        json!([
+            {"enabled":true,"route":"direct","ips":["2001:db8:20::/48"]},
+            {"enabled":true,"route":"tunnel","ips":["2001:db8:33::1"]}
+        ]),
+        false,
+        "resolve",
+    );
 }
 
 #[test]
 fn full_watchdog_migrates_copied_sni_rules_without_creating_direct_exceptions() {
     for domain_source in ["resolve", "dnsproxy"] {
-        verified_legacy_upgrade(json!([
-            {"enabled":false,"route":"tunnel","tunnel_id":"copied","domains":["office.test"]},
-            {"enabled":true,"route":"direct","tunnel_id":"copied","domains":["office.test"]},
-            {"enabled":true,"route":"tunnel","tunnel_id":"copied","domains":["*.net.test"]}
-        ]), true, domain_source);
+        verified_legacy_upgrade(
+            json!([
+                {"enabled":false,"route":"tunnel","tunnel_id":"copied","domains":["office.test"]},
+                {"enabled":true,"route":"direct","tunnel_id":"copied","domains":["office.test"]},
+                {"enabled":true,"route":"tunnel","tunnel_id":"copied","domains":["*.net.test"]}
+            ]),
+            true,
+            domain_source,
+        );
     }
 }
 
@@ -195,7 +221,14 @@ fn verified_legacy_upgrade(zones: Value, copied: bool, domain_source: &str) {
         let still_live = observations(&db).unwrap().1.unwrap().unwrap();
         assert_eq!(still_live.decision("office.test", dst), ("direct", Some(2)));
         nfqws2_awg_profile::select(&db, "awg0").unwrap();
-        assert_eq!(new.v4.0.lock().unwrap().forward("192.168.1.3", "203.0.113.81"), "awg0");
+        assert_eq!(
+            new.v4
+                .0
+                .lock()
+                .unwrap()
+                .forward("192.168.1.3", "203.0.113.81"),
+            "awg0"
+        );
         let installed = Journal::read(&db).unwrap().installed;
         assert!(installed.full_direct.is_empty() && installed.learned.is_none());
     }
@@ -205,7 +238,15 @@ fn verified_legacy_upgrade(zones: Value, copied: bool, domain_source: &str) {
         Some(plan::LegacyFull::Dual)
     ));
     if copied {
-        assert_eq!(observations(&db).unwrap().1.unwrap().unwrap().trial_expires(), 0);
+        assert_eq!(
+            observations(&db)
+                .unwrap()
+                .1
+                .unwrap()
+                .unwrap()
+                .trial_expires(),
+            0
+        );
     } else if !p.zones.is_empty() {
         let old = Journal::read(&db).unwrap().committed.layout();
         let mut changed = nfqws2_awg_profile::read(&db).unwrap();
@@ -522,16 +563,24 @@ fn permanent_full_blocks_both_families_with_unchecked_killswitch_and_ignores_ord
             let c = &mut rows[0]["config"]["client"];
             c["fallback_tunnel_ids"] = json!(["reserve"]);
             c["double_tunnel_id"] = json!("outer");
-            if !old_receipt { c["double_tunnel_mode"] = json!("permanent"); }
+            if !old_receipt {
+                c["double_tunnel_mode"] = json!("permanent");
+            }
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         let path = |family: &Fake, v6: bool| {
             let kernel = family.0.lock().unwrap();
-            if v6 {kernel.forward("fd12::2", "2620:fe::fe").to_owned()}
-            else {kernel.forward("192.168.3.2", "9.9.9.9").to_owned()}
+            if v6 {
+                kernel.forward("fd12::2", "2620:fe::fe").to_owned()
+            } else {
+                kernel.forward("192.168.3.2", "9.9.9.9").to_owned()
+            }
         };
         let direct = |cfg: &Value, iface: &str| {
-            if !old_receipt {assert_eq!(iface, "awg0");}
+            if !old_receipt {
+                assert_eq!(iface, "awg0");
+            }
             dual_peer(cfg, iface)
         };
         let now = nfqws2_awg_profile::now();
@@ -550,7 +599,10 @@ fn permanent_full_blocks_both_families_with_unchecked_killswitch_and_ignores_ord
             }
             router.extra_rpdb.lock().unwrap().clear();
         }
-        for (offset, op) in [Operation::Apply, Operation::Commit].into_iter().enumerate() {
+        for (offset, op) in [Operation::Apply, Operation::Commit]
+            .into_iter()
+            .enumerate()
+        {
             operate_at(&db, &router, op, now + offset as u64, direct).unwrap();
         }
         if old_receipt {
@@ -558,19 +610,28 @@ fn permanent_full_blocks_both_families_with_unchecked_killswitch_and_ignores_ord
             // fence, connected ordinary reserve, even when permanent mode
             // had been saved with the same public policy and revision.
             operate_at(&db, &router, Operation::Refresh, now + 2, |cfg, iface| {
-                if iface == "awg0" {Err(io::ErrorKind::NotConnected.into())}
-                else {dual_peer(cfg, iface)}
-            }).unwrap();
+                if iface == "awg0" {
+                    Err(io::ErrorKind::NotConnected.into())
+                } else {
+                    dual_peer(cfg, iface)
+                }
+            })
+            .unwrap();
             assert_eq!(path(&router.v4, false), "awg1");
             assert!(!Journal::read(&db).unwrap().committed.killswitch);
             nfqws2_awg_profile::edit_document(&db, |d| {
                 d["servers"][0]["config"]["client"]["double_tunnel_mode"] = json!("permanent");
                 Ok(())
-            }).unwrap();
+            })
+            .unwrap();
             operate_at(&db, &router, Operation::Recover, now + 3, |cfg, iface| {
-                assert_eq!(iface, "awg0", "recovery must not query the ordinary reserve");
+                assert_eq!(
+                    iface, "awg0",
+                    "recovery must not query the ordinary reserve"
+                );
                 dual_peer(cfg, iface)
-            }).unwrap();
+            })
+            .unwrap();
         }
         assert_eq!(path(&router.v4, false), "unreachable");
         assert_eq!(path(&router.v6, true), "unreachable");
@@ -581,10 +642,16 @@ fn permanent_full_blocks_both_families_with_unchecked_killswitch_and_ignores_ord
         assert!(exempt.contains(&"198.51.100.10".parse::<std::net::IpAddr>().unwrap()));
         assert!(exempt.contains(&"198.51.100.12".parse::<std::net::IpAddr>().unwrap()));
         assert!(!exempt.contains(&"198.51.100.11".parse::<std::net::IpAddr>().unwrap()));
-        assert_eq!(nfqws2_awg_profile::read(&db).unwrap()["routing"]["killswitch"], false);
+        assert_eq!(
+            nfqws2_awg_profile::read(&db).unwrap()["routing"]["killswitch"],
+            false
+        );
         let nested = |cfg: &Value, iface: &str| {
             assert_eq!(iface, "awg0");
-            Ok(LivePeer {socket_mark: 0xa0000000, ..dual_peer(cfg, iface)?})
+            Ok(LivePeer {
+                socket_mark: 0xa0000000,
+                ..dual_peer(cfg, iface)?
+            })
         };
         *router.nested_outer.lock().unwrap() = "awg1".into();
         operate_at(&db, &router, Operation::Refresh, now + 4, nested).unwrap();
@@ -599,10 +666,18 @@ fn permanent_full_blocks_both_families_with_unchecked_killswitch_and_ignores_ord
             let mut fw = router.v4.0.lock().unwrap();
             fw.fail_after = Some(fw.changes + 1);
         }
-        assert!(operate_at(&db, &router, Operation::Refresh, now + 5, |_, _| Err(io::ErrorKind::NotConnected.into())).is_err());
+        assert!(
+            operate_at(&db, &router, Operation::Refresh, now + 5, |_, _| Err(
+                io::ErrorKind::NotConnected.into()
+            ))
+            .is_err()
+        );
         assert_eq!(path(&router.v4, false), "unreachable");
         assert_eq!(path(&router.v6, true), "unreachable");
-        operate_at(&db, &router, Operation::Refresh, now + 5, |_, _| Err(io::ErrorKind::NotConnected.into())).unwrap();
+        operate_at(&db, &router, Operation::Refresh, now + 5, |_, _| {
+            Err(io::ErrorKind::NotConnected.into())
+        })
+        .unwrap();
         assert_eq!(path(&router.v4, false), "unreachable");
         assert_eq!(path(&router.v6, true), "unreachable");
         operate_at(&db, &router, Operation::Teardown, now + 6, direct).unwrap();
@@ -643,7 +718,8 @@ fn nested_mtu_case(old_effective: u16, desired: u16, effective: u16, next_port: 
         rows[0]["config"]["client"]["double_tunnel_id"] = json!("outer");
         rows.push(outer);
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     *router.nested_outer.lock().unwrap() = "awg2".into();
     let live_mtu = std::cell::Cell::new(old_effective);
     let live_port = std::cell::Cell::new(51820);
@@ -666,22 +742,54 @@ fn nested_mtu_case(old_effective: u16, desired: u16, effective: u16, next_port: 
         revision: before.committed.revision,
         before: 1420,
         after: desired,
-        nested_outer: Some(RoutedMtuOuter { id: "outer".into(), iface: "awg2".into(), peer_key_sha256: [1; 32] }),
+        nested_outer: Some(RoutedMtuOuter {
+            id: "outer".into(),
+            iface: "awg2".into(),
+            peer_key_sha256: [1; 32],
+        }),
         nested_endpoint: next_port.is_none().then(|| OLD.into()),
         legacy_predecessor: None,
         native_mtu_endpoint: None,
         legacy_mtu_before_recorded: false,
         nested_mtu_before_recorded: false,
         implicit_before_mtu: None,
-        endpoint_edit: new_endpoint.clone().map(|after| RoutedEndpointEdit { before: OLD.into(), after, previous_reserve: None, resolved_before: vec![], resolved_after: vec![] }),
+        endpoint_edit: new_endpoint.clone().map(|after| RoutedEndpointEdit {
+            before: OLD.into(),
+            after,
+            previous_reserve: None,
+            resolved_before: vec![],
+            resolved_after: vec![],
+        }),
     };
     let path = |v4: &str, v6: &str| {
-        assert_eq!(router.v4.0.lock().unwrap().forward("192.168.3.2", "9.9.9.9"), v4);
-        assert_eq!(router.v6.0.lock().unwrap().forward("fd12::2", "2620:fe::fe"), v6);
+        assert_eq!(
+            router
+                .v4
+                .0
+                .lock()
+                .unwrap()
+                .forward("192.168.3.2", "9.9.9.9"),
+            v4
+        );
+        assert_eq!(
+            router
+                .v6
+                .0
+                .lock()
+                .unwrap()
+                .forward("fd12::2", "2620:fe::fe"),
+            v6
+        );
     };
     let v6 = |mtu| if mtu < 1280 { "unreachable" } else { "awg0" };
     path("awg0", v6(old_effective));
-    router.v4.0.lock().unwrap().mtu.insert("awg0".into(), old_effective);
+    router
+        .v4
+        .0
+        .lock()
+        .unwrap()
+        .mtu
+        .insert("awg0".into(), old_effective);
     nfqws2_awg_profile::edit_document(&db, |doc| {
         if let Some(endpoint) = &new_endpoint {
             doc["servers"][0]["config"]["endpoint"] = json!(endpoint);
@@ -691,59 +799,116 @@ fn nested_mtu_case(old_effective: u16, desired: u16, effective: u16, next_port: 
         doc["servers"][0]["rust_pending_routed_mtu"] = json!(change);
         doc["servers"][0]["rust_pending_client_profile"] = json!(vec![0_u8; 32]);
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     prepare_mtu_edit(&db, &router, &change).unwrap();
     let authority = mtu_edit::read(&db).unwrap().unwrap();
     path("unreachable", "unreachable");
-    operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, nested,
-        |_, _| panic!("proof requested before acknowledged launch")).unwrap();
+    operate_with_redirect_and_mtu(
+        &db,
+        &router,
+        Operation::Recover,
+        None,
+        None,
+        nested,
+        |_, _| panic!("proof requested before acknowledged launch"),
+    )
+    .unwrap();
     assert!(pending_mtu_edit(&db).unwrap());
     nfqws2_awg_profile::edit_document(&db, |doc| {
         let row = doc["servers"][0].as_object_mut().unwrap();
         row.remove("rust_pending_client_profile");
         row.remove("rust_pending_routed_mtu");
         Ok(())
-    }).unwrap();
-    operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, nested,
-        |_, _| panic!("proof requested for a desired edit with no launch marker")).unwrap();
+    })
+    .unwrap();
+    operate_with_redirect_and_mtu(
+        &db,
+        &router,
+        Operation::Recover,
+        None,
+        None,
+        nested,
+        |_, _| panic!("proof requested for a desired edit with no launch marker"),
+    )
+    .unwrap();
     path("unreachable", "unreachable");
     nfqws2_awg_profile::edit_document(&db, |doc| {
         doc["servers"][0]["rust_pending_routed_mtu"] = json!(change);
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     // An old generation can have the same live MTU, key, mark and address.
     // Only the profile runtime's owned configuration hash can authenticate
     // the new launch in that case. A missing verifier must leave paths parked.
     operate(&db, &router, Operation::Recover, nested).unwrap();
     path("unreachable", "unreachable");
     live_mtu.set(effective);
-    if let Some(port) = next_port { live_port.set(port); }
-    router.v4.0.lock().unwrap().mtu.insert("awg0".into(), effective);
+    if let Some(port) = next_port {
+        live_port.set(port);
+    }
+    router
+        .v4
+        .0
+        .lock()
+        .unwrap()
+        .mtu
+        .insert("awg0".into(), effective);
     let prove = |saved: &RoutedMtuChange, live: &LivePeer| {
         assert_eq!(saved, &change);
         Ok(Some(RoutedMtuPeer {
-            iface: "awg0".into(), outer_id: "outer".into(), outer_iface: "awg2".into(),
-            endpoint: live.endpoint, effective_mtu: effective, socket_mark: live.socket_mark,
+            iface: "awg0".into(),
+            outer_id: "outer".into(),
+            outer_iface: "awg2".into(),
+            endpoint: live.endpoint,
+            effective_mtu: effective,
+            socket_mark: live.socket_mark,
         }))
     };
-    operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, nested, |saved, live| {
-        let mut proof = prove(saved, live)?.unwrap();
-        proof.outer_id = "different".into();
-        Ok(Some(proof))
-    }).unwrap();
+    operate_with_redirect_and_mtu(
+        &db,
+        &router,
+        Operation::Recover,
+        None,
+        None,
+        nested,
+        |saved, live| {
+            let mut proof = prove(saved, live)?.unwrap();
+            proof.outer_id = "different".into();
+            Ok(Some(proof))
+        },
+    )
+    .unwrap();
     path("unreachable", "unreachable");
-    router.v4.0.lock().unwrap().mtu.insert("awg0".into(), effective - 1);
-    operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, nested, prove).unwrap();
+    router
+        .v4
+        .0
+        .lock()
+        .unwrap()
+        .mtu
+        .insert("awg0".into(), effective - 1);
+    operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, nested, prove)
+        .unwrap();
     path("unreachable", "unreachable");
-    router.v4.0.lock().unwrap().mtu.insert("awg0".into(), effective);
+    router
+        .v4
+        .0
+        .lock()
+        .unwrap()
+        .mtu
+        .insert("awg0".into(), effective);
     *router.nested_outer.lock().unwrap() = "awg1".into();
-    operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, nested, prove).unwrap();
+    operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, nested, prove)
+        .unwrap();
     path("unreachable", "unreachable");
     *router.nested_outer.lock().unwrap() = "awg2".into();
-    operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, nested, prove).unwrap();
+    operate_with_redirect_and_mtu(&db, &router, Operation::Recover, None, None, nested, prove)
+        .unwrap();
     assert!(!pending_mtu_edit(&db).unwrap());
     let doc = nfqws2_awg_profile::read(&db).unwrap();
-    assert!(nfqws2_awg_profile::pending_routed_mtu(&doc["servers"][0]).unwrap().is_none());
+    assert!(nfqws2_awg_profile::pending_routed_mtu(&doc["servers"][0])
+        .unwrap()
+        .is_none());
     let after = Journal::read(&db).unwrap();
     assert_eq!(after.committed.revision, before.committed.revision);
     assert_eq!(after.committed.targets["awg0"].mtu, desired);
@@ -752,10 +917,14 @@ fn nested_mtu_case(old_effective: u16, desired: u16, effective: u16, next_port: 
     // Repeat the verification after a crash between clearing the profile
     // marker and deleting the already committed routing authority.
     let mut replay = serde_json::to_value(authority).unwrap();
-    if next_port.is_some() { replay["endpoint_committed"] = json!(true); }
-    db.transaction(|tx| tx.save_runtime("awg-routed-mtu.json", &replay)).unwrap();
+    if next_port.is_some() {
+        replay["endpoint_committed"] = json!(true);
+    }
+    db.transaction(|tx| tx.save_runtime("awg-routed-mtu.json", &replay))
+        .unwrap();
     let changes = router.v4.0.lock().unwrap().changes;
-    operate_with_redirect_and_mtu(&db, &router, Operation::Refresh, None, None, nested, prove).unwrap();
+    operate_with_redirect_and_mtu(&db, &router, Operation::Refresh, None, None, nested, prove)
+        .unwrap();
     assert!(!pending_mtu_edit(&db).unwrap());
     assert_eq!(router.v4.0.lock().unwrap().changes, changes);
     operate(&db, &router, Operation::Refresh, nested).unwrap();
@@ -847,17 +1016,41 @@ fn full_policy_on_isolated_linux_tables() {
 #[test]
 #[ignore = "requires isolated netns with nested transport policy and CAP_NET_ADMIN"]
 fn permanent_full_uses_real_ipv4_ipv6_fences_and_configured_outer_route() {
-    assert_eq!(std::fs::read_to_string("/suite/permanent-full").unwrap(), "ea1-qemu-airgap");
+    assert_eq!(
+        std::fs::read_to_string("/suite/permanent-full").unwrap(),
+        "ea1-qemu-airgap"
+    );
     for (kind, var) in [("net", "N2S_PARENT_NET"), ("mnt", "N2S_PARENT_MNT")] {
         let parent = std::env::var(var).unwrap();
         assert!(parent.starts_with(&format!("{kind}:[")));
-        assert_ne!(std::fs::read_link(format!("/proc/self/ns/{kind}")).unwrap().to_str(), Some(parent.as_str()));
+        assert_ne!(
+            std::fs::read_link(format!("/proc/self/ns/{kind}"))
+                .unwrap()
+                .to_str(),
+            Some(parent.as_str())
+        );
     }
     let ip = |args: &[&str]| {
-        let out = std::process::Command::new("ip").args(args).output().unwrap();
-        out.status.success().then(|| String::from_utf8(out.stdout).unwrap())
+        let out = std::process::Command::new("ip")
+            .args(args)
+            .output()
+            .unwrap();
+        out.status
+            .success()
+            .then(|| String::from_utf8(out.stdout).unwrap())
     };
-    let route = |fam: &str| ip(&[fam, "route", "get", if fam == "-4" {"9.9.9.9"} else {"2620:fe::fe"}]);
+    let route = |fam: &str| {
+        ip(&[
+            fam,
+            "route",
+            "get",
+            if fam == "-4" {
+                "9.9.9.9"
+            } else {
+                "2620:fe::fe"
+            },
+        ])
+    };
     let (_tmp, db, _) = setup();
     nfqws2_awg_profile::edit_document(&db, |d| {
         d["routing"] = json!({"mode":"full","killswitch":false});
@@ -876,34 +1069,54 @@ fn permanent_full_uses_real_ipv4_ipv6_fences_and_configured_outer_route() {
         c["double_tunnel_id"] = json!("outer");
         c["fallback_tunnel_ids"] = json!(["reserve"]);
         Ok(())
-    }).unwrap();
-    let go = |op, mark| operate(&db, &nfqws2_router_command::System, op, |c, i| {
-        assert_eq!(i, "awg0");
-        Ok(LivePeer {socket_mark: mark, ..dual_peer(c, i)?})
-    });
-    let before = ["-4","-6"].map(|f| ip(&[f,"rule","show"]).unwrap());
+    })
+    .unwrap();
+    let go = |op, mark| {
+        operate(&db, &nfqws2_router_command::System, op, |c, i| {
+            assert_eq!(i, "awg0");
+            Ok(LivePeer {
+                socket_mark: mark,
+                ..dual_peer(c, i)?
+            })
+        })
+    };
+    let before = ["-4", "-6"].map(|f| ip(&[f, "rule", "show"]).unwrap());
     go(Operation::Apply, 0).unwrap();
     go(Operation::Commit, 0).unwrap();
-    for f in ["-4","-6"] {
+    for f in ["-4", "-6"] {
         assert!(route(f).is_none());
-        assert!(ip(&[f,"route","show","table","17842"]).unwrap().contains("unreachable default"));
+        assert!(ip(&[f, "route", "show", "table", "17842"])
+            .unwrap()
+            .contains("unreachable default"));
     }
     // In this isolated guest the launcher has installed the real encrypted
     // socket lookup (60), prohibit rule (61) and peer route via awg2. Only
     // the userspace UAPI/handshake sample is injected.
     go(Operation::Refresh, 0xa0000000).unwrap();
-    for f in ["-4","-6"] {
+    for f in ["-4", "-6"] {
         assert!(route(f).unwrap().contains("dev awg0"));
     }
-    assert!(ip(&["-6","route","replace","2001:db8:f00::1/128","dev","awg1","table","828","proto","99"]).is_some());
+    assert!(ip(&[
+        "-6",
+        "route",
+        "replace",
+        "2001:db8:f00::1/128",
+        "dev",
+        "awg1",
+        "table",
+        "828",
+        "proto",
+        "99"
+    ])
+    .is_some());
     go(Operation::Refresh, 0xa0000000).unwrap();
-    for f in ["-4","-6"] {
+    for f in ["-4", "-6"] {
         assert!(route(f).is_none());
     }
     go(Operation::Teardown, 0).unwrap();
-    for (f, rules) in ["-4","-6"].into_iter().zip(before) {
+    for (f, rules) in ["-4", "-6"].into_iter().zip(before) {
         assert!(route(f).unwrap().contains("dev wan0"));
-        assert_eq!(ip(&[f,"rule","show"]).unwrap(), rules);
+        assert_eq!(ip(&[f, "rule", "show"]).unwrap(), rules);
     }
 }
 
@@ -1079,7 +1292,9 @@ fn zone_ipv6_an_offline_probe_cannot_carry_is_dropped_instead_of_failing_the_app
     // A tunnel that never verified is still a loud failure.
     let doc = nfqws2_awg_profile::read(&db).unwrap();
     let unresolved = plan::compile(&doc, None, true).unwrap();
-    let down = |_: &Value, _: &str| -> io::Result<LivePeer> { Err(err("пир не подтверждён")) };
+    let down = |_: &Value, _: &str| -> io::Result<LivePeer> {
+        Err(err("пир не подтверждён"))
+    };
     assert!(plan::resolve(&doc, unresolved, false, None, down).is_err());
 }
 #[test]

@@ -39,15 +39,18 @@ impl LanSubnet {
                 (net & 0xFF000000 == 0x0A000000 && prefix >= 8) ||       // 10/8
                 (net & 0xFFF00000 == 0xAC100000 && prefix >= 12) ||     // 172.16/12
                 (net & 0xFFFF0000 == 0xC0A80000 && prefix >= 16) ||     // 192.168/16
-                (net & 0xFFC00000 == 0x64400000 && prefix >= 10)        // 100.64/10
+                (net & 0xFFC00000 == 0x64400000 && prefix >= 10) // 100.64/10
             }
             (IpAddr::V6(net), IpAddr::V6(mask)) => {
                 let net = u128::from(*net);
                 let mask = u128::from(*mask);
                 let prefix = mask.leading_ones() as u8;
                 // ULA: fc00::/7, link-local: fe80::/10
-                (net & 0xFE000000000000000000000000000000 == 0xFC000000000000000000000000000000 && prefix >= 7) ||
-                (net & 0xFFC00000000000000000000000000000 == 0xFE800000000000000000000000000000 && prefix >= 10)
+                (net & 0xFE000000000000000000000000000000 == 0xFC000000000000000000000000000000
+                    && prefix >= 7)
+                    || (net & 0xFFC00000000000000000000000000000
+                        == 0xFE800000000000000000000000000000
+                        && prefix >= 10)
             }
             _ => false,
         }
@@ -131,7 +134,11 @@ fn prefix_length(mask: IpAddr) -> u8 {
 /// Get the best router IP for INPUT rules (prefers IPv4 br0)
 pub fn best_router_ip(discovery: &LanDiscovery) -> Option<IpAddr> {
     // Prefer IPv4 on br0
-    discovery.router_ips.iter().find(|ip| ip.is_ipv4()).copied()
+    discovery
+        .router_ips
+        .iter()
+        .find(|ip| ip.is_ipv4())
+        .copied()
         .or_else(|| discovery.router_ips.first().copied())
 }
 
@@ -145,7 +152,9 @@ pub fn input_dest_match(discovery: &LanDiscovery) -> Option<String> {
 
 /// Generate INPUT rule source matches from discovery (one per LAN subnet)
 pub fn input_src_matches(discovery: &LanDiscovery) -> Vec<String> {
-    discovery.lan_subnets.iter()
+    discovery
+        .lan_subnets
+        .iter()
         .map(|s| format!("-s {} -i {}", s.cidr, s.bridge))
         .collect()
 }
@@ -263,8 +272,14 @@ mod tests {
 
     #[test]
     fn test_prefix_length() {
-        assert_eq!(prefix_length(IpAddr::V4(Ipv4Addr::new(255, 255, 255, 0))), 24);
-        assert_eq!(prefix_length(IpAddr::V4(Ipv4Addr::new(255, 255, 255, 128))), 25);
+        assert_eq!(
+            prefix_length(IpAddr::V4(Ipv4Addr::new(255, 255, 255, 0))),
+            24
+        );
+        assert_eq!(
+            prefix_length(IpAddr::V4(Ipv4Addr::new(255, 255, 255, 128))),
+            25
+        );
         assert_eq!(prefix_length(IpAddr::V4(Ipv4Addr::new(255, 0, 0, 0))), 8);
     }
 }

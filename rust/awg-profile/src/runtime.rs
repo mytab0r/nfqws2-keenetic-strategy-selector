@@ -410,7 +410,9 @@ impl Runtime {
         if let Ok(mut f) = File::open(self.root.join("proc/modules")) {
             let mut mods = String::new();
             let _ = f.read_to_string(&mut mods);
-            obfs_module = mods.lines().any(|l| l.split_whitespace().next() == Some("xt_WGOBFS"));
+            obfs_module = mods
+                .lines()
+                .any(|l| l.split_whitespace().next() == Some("xt_WGOBFS"));
         }
         let detected = kernel.contains("ndm");
         let usable = false;
@@ -757,19 +759,24 @@ mod tests {
         );
         assert!(routing_peer(response.as_bytes(), &cfg, 190, |_| {}).is_err());
         let mut state = None;
-        let (endpoint, grants) = routing_peer_sample(response.as_bytes(), &cfg, 190, false, |live| {
-            state = live["connected"].as_bool();
-        }).unwrap();
+        let (endpoint, grants) =
+            routing_peer_sample(response.as_bytes(), &cfg, 190, false, |live| {
+                state = live["connected"].as_bool();
+            })
+            .unwrap();
         assert_eq!(state, Some(false));
         assert_eq!(endpoint.to_string(), "192.0.2.20:443");
         assert_eq!(grants, ["0.0.0.0/0"]);
         assert!(routing_peer_sample(
-            response.replace(&"01".repeat(32), &"02".repeat(32)).as_bytes(),
+            response
+                .replace(&"01".repeat(32), &"02".repeat(32))
+                .as_bytes(),
             &cfg,
             190,
             false,
             |_| {}
-        ).is_err());
+        )
+        .is_err());
     }
     #[test]
     #[cfg(target_os = "linux")]
@@ -868,29 +875,51 @@ mod tests {
     fn native_awg_detected_when_ndm_kernel_and_xt_wgobfs() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("proc")).unwrap();
-        std::fs::write(dir.path().join("proc/version"), "Linux version 4.9.223 (ndm@builder) #1 SMP").unwrap();
-        std::fs::write(dir.path().join("proc/modules"), "xt_WGOBFS 12345 0 - Live 0x00000000\n").unwrap();
+        std::fs::write(
+            dir.path().join("proc/version"),
+            "Linux version 4.9.223 (ndm@builder) #1 SMP",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("proc/modules"),
+            "xt_WGOBFS 12345 0 - Live 0x00000000\n",
+        )
+        .unwrap();
         let rt = Runtime::new(dir.path(), dir.path().join("engine"));
         let native = rt.detect_native_awg();
         assert_eq!(native["detected"], true);
         assert!(native["kernel"].as_str().unwrap().contains("ndm"));
         assert_eq!(native["obfs_module"], true);
         assert_eq!(native["usable"], false);
-        assert!(native["reason"].as_str().unwrap().contains("прошивка поддерживает wireguard asc и xt_WGOBFS"));
+        assert!(native["reason"]
+            .as_str()
+            .unwrap()
+            .contains("прошивка поддерживает wireguard asc и xt_WGOBFS"));
     }
 
     #[test]
     fn native_awg_partial_detected_when_ndm_but_no_obfs() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("proc")).unwrap();
-        std::fs::write(dir.path().join("proc/version"), "Linux version 4.9.223 (ndm@builder) #1 SMP").unwrap();
-        std::fs::write(dir.path().join("proc/modules"), "xt_other 12345 0 - Live 0x00000000\n").unwrap();
+        std::fs::write(
+            dir.path().join("proc/version"),
+            "Linux version 4.9.223 (ndm@builder) #1 SMP",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("proc/modules"),
+            "xt_other 12345 0 - Live 0x00000000\n",
+        )
+        .unwrap();
         let rt = Runtime::new(dir.path(), dir.path().join("engine"));
         let native = rt.detect_native_awg();
         assert_eq!(native["detected"], true);
         assert_eq!(native["obfs_module"], false);
         assert_eq!(native["usable"], false);
-        assert!(native["reason"].as_str().unwrap().contains("xt_WGOBFS не загружен"));
+        assert!(native["reason"]
+            .as_str()
+            .unwrap()
+            .contains("xt_WGOBFS не загружен"));
     }
 
     #[test]

@@ -299,7 +299,8 @@ async fn delete_server(
                 let doc = nfqws2_awg_profile::read(&s.store)?;
                 if nfqws2_awg_profile::active_replacement_source(&doc, id) {
                     if nfqws2_awg_profile::disabled_active_replacement_target(&doc, target)?
-                        .is_some() != withdraw
+                        .is_some()
+                        != withdraw
                     {
                         return Err(std::io::ErrorKind::Interrupted.into());
                     }
@@ -331,20 +332,22 @@ async fn delete_server(
                                     },
                                 );
                             }
-                            let named_check = |stage: nfqws2_awg_profile::ActiveReplacementStage<'_>| {
-                                if let Some(warm) = warm {
-                                    warm.verify(&s)?;
-                                }
-                                kernel::prepare_named_active_replacement_launch(
-                                    &s.store,
-                                    &nfqws2_router_command::System,
-                                    stage,
-                                    wan,
-                                    names.ok_or(std::io::ErrorKind::InvalidInput)?,
-                                )
-                            };
+                            let named_check =
+                                |stage: nfqws2_awg_profile::ActiveReplacementStage<'_>| {
+                                    if let Some(warm) = warm {
+                                        warm.verify(&s)?;
+                                    }
+                                    kernel::prepare_named_active_replacement_launch(
+                                        &s.store,
+                                        &nfqws2_router_command::System,
+                                        stage,
+                                        wan,
+                                        names.ok_or(std::io::ErrorKind::InvalidInput)?,
+                                    )
+                                };
                             let preparation = nfqws2_awg_profile::ActiveReplacementPreparation {
-                                defer_unresolved_name: names.is_some_and(kernel::NamedActiveReplacement::target_unresolved),
+                                defer_unresolved_name: names
+                                    .is_some_and(kernel::NamedActiveReplacement::target_unresolved),
                                 check: &|stage| {
                                     kernel::prepare_active_replacement_launch(
                                         &s.store,
@@ -412,46 +415,43 @@ async fn delete_server(
                                 target,
                                 wan,
                                 deleted_connection_ref,
-                                (
-                                    preparation,
-                                    |tx, before, after, peers| {
-                                        if let Some(names) = &names {
-                                            if let Some(warm) = warm {
-                                                return kernel::replace_active_profile_with_warm_name(
-                                                    &s.store,
-                                                    tx,
-                                                    &nfqws2_router_command::System,
-                                                    before,
-                                                    after,
-                                                    (peers, wan, names, &|| warm.verify_origin(&s)),
-                                                    || before_write(true),
-                                                );
-                                            }
-                                            return kernel::replace_active_profile_with_names(
+                                (preparation, |tx, before, after, peers| {
+                                    if let Some(names) = &names {
+                                        if let Some(warm) = warm {
+                                            return kernel::replace_active_profile_with_warm_name(
                                                 &s.store,
                                                 tx,
                                                 &nfqws2_router_command::System,
                                                 before,
                                                 after,
-                                                (peers, wan, names),
+                                                (peers, wan, names, &|| warm.verify_origin(&s)),
                                                 || before_write(true),
                                             );
                                         }
-                                        kernel::replace_active_profile_with_dns(
+                                        return kernel::replace_active_profile_with_names(
                                             &s.store,
                                             tx,
                                             &nfqws2_router_command::System,
                                             before,
                                             after,
-                                            (
-                                                peers,
-                                                wan,
-                                                renewed.as_ref().map(|renewed| &renewed.proof),
-                                            ),
+                                            (peers, wan, names),
                                             || before_write(true),
-                                        )
-                                    },
-                                ),
+                                        );
+                                    }
+                                    kernel::replace_active_profile_with_dns(
+                                        &s.store,
+                                        tx,
+                                        &nfqws2_router_command::System,
+                                        before,
+                                        after,
+                                        (
+                                            peers,
+                                            wan,
+                                            renewed.as_ref().map(|renewed| &renewed.proof),
+                                        ),
+                                        || before_write(true),
+                                    )
+                                }),
                             )
                         },
                     );

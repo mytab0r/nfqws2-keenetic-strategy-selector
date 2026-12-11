@@ -266,9 +266,7 @@ pub(super) fn protects(rules: &str, ep: SocketAddr) -> bool {
         }
         if let Some(i) = parent {
             jumps[i].get_or_insert(rest == ["-j", BYPASS]);
-        } else if BUILTIN.contains(chain)
-            && (line.contains("NFQUEUE") || rest.contains(&"QUEUE"))
-        {
+        } else if BUILTIN.contains(chain) && (line.contains("NFQUEUE") || rest.contains(&"QUEUE")) {
             // A queue directly in a builtin chain may receive unprotected
             // traffic. Queues inside foreign user chains are normal on stock
             // firmware (_NDM_OUTPUT_DELAY, N2S_DNS_PRE/POST) and Go's
@@ -433,7 +431,8 @@ mod tests {
         // unexempted NFQUEUE classifier and blocked every tunnel deploy.
         let nat = include_str!("../../tests/data/nat-keenetic.txt");
         assert!(
-            !nat.lines().any(|l| l.contains("NFQUEUE") || l.split_ascii_whitespace().any(|w| w == "QUEUE")),
+            !nat.lines()
+                .any(|l| l.contains("NFQUEUE") || l.split_ascii_whitespace().any(|w| w == "QUEUE")),
             "fixture must contain no real queue target"
         );
         assert!(
@@ -461,9 +460,9 @@ mod tests {
             |bin, args| match (bin, args) {
                 ("nft", ["list", "ruleset"]) => Ok(String::new()),
                 ("iptables", ["-t", "mangle", "-S"]) => Ok(mangle.into()),
-                ("iptables", ["-t", "nat", "-S"]) => {
-                    Ok(format!("{nat}\n-A POSTROUTING -p udp -j NFQUEUE --queue-num 300"))
-                }
+                ("iptables", ["-t", "nat", "-S"]) => Ok(format!(
+                    "{nat}\n-A POSTROUTING -p udp -j NFQUEUE --queue-num 300"
+                )),
                 (bin, args) => panic!("unrecognized probe: {bin} {args:?}"),
             },
         )
@@ -503,7 +502,7 @@ mod tests {
             ),
             BODY.replace("-d 192.0.2.4", "! -d 192.0.2.4"),
             BODY.replace("-j ACCEPT\n", "-j RETURN\n"),
-              format!("{BODY}\n-A OUTPUT -j NFQUEUE"),
+            format!("{BODY}\n-A OUTPUT -j NFQUEUE"),
             format!("{BODY}\n-N AWG2_MARK"),
             BODY.replace(
                 "-A nfqws2_bypass -p udp",

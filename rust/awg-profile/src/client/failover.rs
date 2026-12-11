@@ -25,7 +25,10 @@ impl<'de> Deserialize<'de> for Failover {
                 Ok(Failover::default())
             }
 
-            fn visit_map<M: de::MapAccess<'de>>(self, mut fields: M) -> Result<Self::Value, M::Error> {
+            fn visit_map<M: de::MapAccess<'de>>(
+                self,
+                mut fields: M,
+            ) -> Result<Self::Value, M::Error> {
                 let mut request = Failover::default();
                 while let Some(mut field) = fields.next_key::<String>()? {
                     if !field.is_ascii() {
@@ -67,7 +70,9 @@ impl Failover {
         let mut seen = BTreeSet::new();
         for id in self.fallback_tunnel_ids.iter().map(|id| id.trim()) {
             if id == primary {
-                return Err(invalid("подключение не может быть резервом для самого себя"));
+                return Err(invalid(
+                    "подключение не может быть резервом для самого себя",
+                ));
             }
             if !id.is_empty() && seen.insert(id) {
                 backups.push(id);
@@ -78,7 +83,10 @@ impl Failover {
 
     fn validate_mode(&self) -> io::Result<()> {
         if self.double_tunnel_mode.as_deref().is_some_and(|mode| {
-            !matches!(mode, "automatic" | "preferred" | "permanent" | "last_resort")
+            !matches!(
+                mode,
+                "automatic" | "preferred" | "permanent" | "last_resort"
+            )
         }) {
             return Err(invalid("неизвестный режим двойного туннеля"));
         }
@@ -629,7 +637,11 @@ impl Runtime {
         db: &Store,
         id: &str,
         change: &Failover,
-        seal: impl FnOnce(&Value, &mut Value, Option<&super::settings::RoutedNestedTransport>) -> io::Result<()>,
+        seal: impl FnOnce(
+            &Value,
+            &mut Value,
+            Option<&super::settings::RoutedNestedTransport>,
+        ) -> io::Result<()>,
     ) -> io::Result<bool> {
         let mut guard = self
             .clients
@@ -650,7 +662,11 @@ impl Runtime {
             change.validate_mode()?;
             let old_outer = s(client, "double_tunnel_id");
             let old_mode = s(client, "double_tunnel_mode");
-            let outer = change.double_tunnel_id.as_deref().map(str::trim).unwrap_or(old_outer);
+            let outer = change
+                .double_tunnel_id
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or(old_outer);
             let mode = if change.double_tunnel_id.is_some() && outer.is_empty() {
                 "last_resort"
             } else {
@@ -660,7 +676,7 @@ impl Runtime {
             let was_standby = client["standby"] == true;
             let change_standby = was_standby != change.standby;
             if change_transport
-                    && (was_standby || change_standby || old_mode == "permanent" || mode == "permanent")
+                && (was_standby || change_standby || old_mode == "permanent" || mode == "permanent")
                 || super::settings::has_saved_edit(row)
             {
                 return Err(unavailable());
@@ -756,7 +772,8 @@ impl Runtime {
         let need_start = edit_document(db, |doc| {
             let row = find(doc, id)?;
             let old = &row["config"]["client"];
-            if routes_use(doc, id) {                return Err(invalid(
+            if routes_use(doc, id) {
+                return Err(invalid(
                     "сначала снимите статические маршруты этих подключений",
                 ));
             }
@@ -873,9 +890,9 @@ impl Runtime {
             {
                 candidates.rotate_left(1);
             }
-            let effective = candidates.into_iter()
-                .filter(|_| n.enabled)
-                .find(|s| graph.0[*s].enabled && states.get(s).is_some_and(|health| health.authenticated));
+            let effective = candidates.into_iter().filter(|_| n.enabled).find(|s| {
+                graph.0[*s].enabled && states.get(s).is_some_and(|health| health.authenticated)
+            });
             let mut status = json!({
                 "fallback_tunnel_ids": n.backups,
                 "standby": n.standby,
@@ -919,23 +936,29 @@ mod tests {
         );
         {
             let mut owned = runtime.clients.0.lock().unwrap();
-            owned.insert("primary".into(), Managed {
-                tunnel: Box::new(supervisor::Stopped),
-                iface: "awg0".into(),
-                fingerprint: [0; 32],
-                recovery,
-            });
+            owned.insert(
+                "primary".into(),
+                Managed {
+                    tunnel: Box::new(supervisor::Stopped),
+                    iface: "awg0".into(),
+                    fingerprint: [0; 32],
+                    recovery,
+                },
+            );
         }
         assert_eq!(runtime.failover_view(&doc)["standby"]["activated"], true);
         {
             let mut owned = runtime.clients.0.lock().unwrap();
             owned.remove("primary");
-            owned.insert("standby".into(), Managed {
-                tunnel: Box::new(supervisor::Stopped),
-                iface: "awg1".into(),
-                fingerprint: [0; 32],
-                recovery: Default::default(),
-            });
+            owned.insert(
+                "standby".into(),
+                Managed {
+                    tunnel: Box::new(supervisor::Stopped),
+                    iface: "awg1".into(),
+                    fingerprint: [0; 32],
+                    recovery: Default::default(),
+                },
+            );
         }
         assert_eq!(runtime.failover_view(&doc)["standby"]["activated"], false);
     }
@@ -953,13 +976,20 @@ mod tests {
             "double_tunnel_mode": "last_resort",
             "double_tunnel_active": false
         });
-        assert_eq!(crate::status(&db, &runtime).unwrap()["servers"][0]["failover"], expected);
+        assert_eq!(
+            crate::status(&db, &runtime).unwrap()["servers"][0]["failover"],
+            expected
+        );
         edit_document(&db, |doc| {
             doc["servers"][0]["config"]["client"]["double_tunnel_mode"] = json!("old-value");
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         let old = read(&db).unwrap();
-        assert_eq!(crate::status(&db, &runtime).unwrap()["servers"][0]["failover"], expected);
+        assert_eq!(
+            crate::status(&db, &runtime).unwrap()["servers"][0]["failover"],
+            expected
+        );
         assert_eq!(read(&db).unwrap(), old);
     }
 
@@ -981,7 +1011,8 @@ mod tests {
         assert!(serde_json::from_str::<Failover>(r#"{"standby":"true"}"#).is_err());
         let request: Failover = serde_json::from_str("null").unwrap();
         assert!(!request.standby && request.fallback_tunnel_ids.is_empty());
-        let request: Failover = serde_json::from_str(r#"{"double_tunnel_id":"","double_tunnel_mode":"off"}"#).unwrap();
+        let request: Failover =
+            serde_json::from_str(r#"{"double_tunnel_id":"","double_tunnel_mode":"off"}"#).unwrap();
         assert!(request.validate_mode().is_err());
     }
 
@@ -1001,9 +1032,15 @@ mod tests {
         let graph = Graph::load(&doc).unwrap();
         let expected = ["primary", "permanent", "later", "tail"];
         assert_eq!(graph.candidates("primary"), expected);
-        assert_eq!(graph.for_rule("primary", &["permanent".into()]).unwrap(), expected);
+        assert_eq!(
+            graph.for_rule("primary", &["permanent".into()]).unwrap(),
+            expected
+        );
         assert_eq!(graph.candidates("permanent"), ["permanent"]);
-        assert_eq!(graph.for_rule("permanent", &["later".into()]).unwrap(), ["permanent"]);
+        assert_eq!(
+            graph.for_rule("permanent", &["later".into()]).unwrap(),
+            ["permanent"]
+        );
     }
 
     #[test]
@@ -1012,23 +1049,37 @@ mod tests {
         let db = Store::open(temp.path()).unwrap();
         let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
         let backups: Vec<String> = (1..=24).map(|i| format!("reserve-{i:02}")).collect();
-        let expected: Vec<&str> =
-            std::iter::once("primary").chain(backups.iter().map(String::as_str)).collect();
+        let expected: Vec<&str> = std::iter::once("primary")
+            .chain(backups.iter().map(String::as_str))
+            .collect();
         edit_document(&db, |doc| {
-            let rows: Vec<_> = expected.iter().enumerate().map(|(index, id)| {
-                let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
-                cfg["enabled"] = json!(true);
-                cfg["client"]["enabled"] = json!(true);
-                cfg["client"]["rust_managed"] = json!(true);
-                cfg["client_iface"] = json!(format!("awg{index}"));
-                json!({"id": id, "config": cfg})
-            }).collect();
+            let rows: Vec<_> = expected
+                .iter()
+                .enumerate()
+                .map(|(index, id)| {
+                    let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+                    cfg["enabled"] = json!(true);
+                    cfg["client"]["enabled"] = json!(true);
+                    cfg["client"]["rust_managed"] = json!(true);
+                    cfg["client_iface"] = json!(format!("awg{index}"));
+                    json!({"id": id, "config": cfg})
+                })
+                .collect();
             doc["servers"] = json!(rows);
             Ok(())
-        }).unwrap();
-        runtime.set_failover(&db, "primary", Failover {
-            fallback_tunnel_ids: backups.clone(), ..Default::default()
-        }, &[]).unwrap();
+        })
+        .unwrap();
+        runtime
+            .set_failover(
+                &db,
+                "primary",
+                Failover {
+                    fallback_tunnel_ids: backups.clone(),
+                    ..Default::default()
+                },
+                &[],
+            )
+            .unwrap();
         let doc = read(&db).unwrap();
         let graph = Graph::load(&doc).unwrap();
         assert_eq!(graph.for_rule("primary", &[]).unwrap(), expected);
@@ -1134,42 +1185,65 @@ mod tests {
         let db = Store::open(temp.path()).unwrap();
         let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
         edit_document(&db, |doc| {
-            let rows = ["primary", "backup"].into_iter().enumerate().map(|(i, id)| {
-                let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
-                cfg["enabled"] = json!(true);
-                cfg["client"]["enabled"] = json!(true);
-                cfg["client_iface"] = json!(format!("awg{i}"));
-                if id == "primary" {
-                    cfg["client"]["fallback_tunnel_ids"] = json!(["backup"]);
-                }
-                json!({"id": id, "config": cfg})
-            }).collect::<Vec<_>>();
+            let rows = ["primary", "backup"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, id)| {
+                    let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+                    cfg["enabled"] = json!(true);
+                    cfg["client"]["enabled"] = json!(true);
+                    cfg["client_iface"] = json!(format!("awg{i}"));
+                    if id == "primary" {
+                        cfg["client"]["fallback_tunnel_ids"] = json!(["backup"]);
+                    }
+                    json!({"id": id, "config": cfg})
+                })
+                .collect::<Vec<_>>();
             doc["servers"] = json!(rows);
             doc["routing_revision"] = json!(1);
-            doc["rust_static_routing"] = json!({"targets":["primary","backup"],"active_reserves":["backup"]});
+            doc["rust_static_routing"] =
+                json!({"targets":["primary","backup"],"active_reserves":["backup"]});
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         let original = read(&db).unwrap();
         for id in ["primary", "backup"] {
             let row = find(&original, id).unwrap();
             let spec = saved_specification(&original, row, false).unwrap();
-            runtime.clients.0.lock().unwrap().insert(id.into(), Managed {
-                fingerprint: Sha256::digest(spec.conf.as_bytes()).into(),
-                iface: spec.iface,
-                recovery: supervisor::Recovery::from_inherited(&InheritedPeer, row, &original),
-                tunnel: Box::new(InheritedPeer),
-            });
+            runtime.clients.0.lock().unwrap().insert(
+                id.into(),
+                Managed {
+                    fingerprint: Sha256::digest(spec.conf.as_bytes()).into(),
+                    iface: spec.iface,
+                    recovery: supervisor::Recovery::from_inherited(&InheritedPeer, row, &original),
+                    tunnel: Box::new(InheritedPeer),
+                },
+            );
         }
-        let change = Failover { standby: true, ..Default::default() };
-        assert!(runtime.stage_active_failover_order(&db, "backup", &change, |_, _, _| {
-            panic!("healthy primary leaves no standby demand")
-        }).is_err());
+        let change = Failover {
+            standby: true,
+            ..Default::default()
+        };
+        assert!(runtime
+            .stage_active_failover_order(&db, "backup", &change, |_, _, _| {
+                panic!("healthy primary leaves no standby demand")
+            })
+            .is_err());
         assert_eq!(read(&db).unwrap(), original);
-        runtime.clients.0.lock().unwrap().get_mut("primary").unwrap().recovery = Default::default();
-        assert!(runtime.stage_active_failover_order(&db, "backup", &change, |_, doc, _| {
-            assert_eq!(find(doc, "backup")?["config"]["client"]["standby"], true);
-            Ok(())
-        }).unwrap());
+        runtime
+            .clients
+            .0
+            .lock()
+            .unwrap()
+            .get_mut("primary")
+            .unwrap()
+            .recovery = Default::default();
+        assert!(runtime
+            .stage_active_failover_order(&db, "backup", &change, |_, doc, _| {
+                assert_eq!(find(doc, "backup")?["config"]["client"]["standby"], true);
+                Ok(())
+            })
+            .unwrap());
     }
 
     #[test]
@@ -1178,27 +1252,46 @@ mod tests {
         let db = Store::open(temp.path()).unwrap();
         let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
         edit_document(&db, |doc| {
-            let rows: Vec<_> = ["offline", "live"].into_iter().enumerate().map(|(i, id)| {
-                let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
-                cfg["enabled"] = json!(id == "live");
-                cfg["client"]["enabled"] = json!(true);
-                cfg["client"]["rust_managed"] = json!(true);
-                cfg["client_iface"] = json!(format!("awg{i}"));
-                cfg["routing"]["active"] = json!(id == "live");
-                json!({"id": id, "config": cfg})
-            }).collect();
+            let rows: Vec<_> = ["offline", "live"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, id)| {
+                    let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+                    cfg["enabled"] = json!(id == "live");
+                    cfg["client"]["enabled"] = json!(true);
+                    cfg["client"]["rust_managed"] = json!(true);
+                    cfg["client_iface"] = json!(format!("awg{i}"));
+                    cfg["routing"]["active"] = json!(id == "live");
+                    json!({"id": id, "config": cfg})
+                })
+                .collect();
             doc["servers"] = json!(rows);
             doc["routing_revision"] = json!(11);
             doc["rust_static_routing"] = json!({"targets":["live"],"committed_targets":["live"]});
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         let before = read(&db).unwrap();
-        runtime.set_failover(&db, "offline", Failover {
-            fallback_tunnel_ids: vec!["live".into()], ..Default::default()
-        }, &[]).unwrap();
+        runtime
+            .set_failover(
+                &db,
+                "offline",
+                Failover {
+                    fallback_tunnel_ids: vec!["live".into()],
+                    ..Default::default()
+                },
+                &[],
+            )
+            .unwrap();
         let after = read(&db).unwrap();
-        assert_eq!(find(&after, "offline").unwrap()["config"]["client"]["fallback_tunnel_ids"], json!(["live"]));
-        assert_eq!(find(&after, "live").unwrap(), find(&before, "live").unwrap());
+        assert_eq!(
+            find(&after, "offline").unwrap()["config"]["client"]["fallback_tunnel_ids"],
+            json!(["live"])
+        );
+        assert_eq!(
+            find(&after, "live").unwrap(),
+            find(&before, "live").unwrap()
+        );
         assert_eq!(after["rust_static_routing"], before["rust_static_routing"]);
         assert_eq!(after["routing_revision"], before["routing_revision"]);
     }

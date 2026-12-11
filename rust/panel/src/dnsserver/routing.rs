@@ -111,7 +111,10 @@ impl FirmwareHints {
             return;
         }
         let parked = self.dormant.take().unwrap();
-        if self.publication.is_none_or(|current| current.revision != next.revision) {
+        if self
+            .publication
+            .is_none_or(|current| current.revision != next.revision)
+        {
             self.records.clear();
         }
         self.records.retain(|hint| hint.usable_for_refresh(now));
@@ -120,7 +123,10 @@ impl FirmwareHints {
                 break;
             }
             if hint.policy_expires.is_some_and(|deadline| deadline > now)
-                && self.records.iter().all(|current| current.query != hint.query)
+                && self
+                    .records
+                    .iter()
+                    .all(|current| current.query != hint.query)
             {
                 self.records.push_back(hint);
             }
@@ -712,9 +718,15 @@ impl Observer {
     ) -> io::Result<Option<nfqws2_awg_rules::kernel::DormantFirmwareProof>> {
         use nfqws2_awg_rules::kernel::DormantFirmwareAnswer;
         let (stamp, previous_revision) = request.transfer_stamp();
-        let hints = self.firmware_hints.lock().map_err(|_| io::ErrorKind::WouldBlock)?;
-        let Some(parked) = hints.dormant.as_ref()
-            .filter(|old| old.stamp == stamp && old.revision == previous_revision) else {
+        let hints = self
+            .firmware_hints
+            .lock()
+            .map_err(|_| io::ErrorKind::WouldBlock)?;
+        let Some(parked) = hints
+            .dormant
+            .as_ref()
+            .filter(|old| old.stamp == stamp && old.revision == previous_revision)
+        else {
             return Ok(None);
         };
         let eligible = parked.records.iter().filter_map(|hint| {
@@ -1055,7 +1067,11 @@ impl Observer {
             let (names, client, ingress) = if let Some(names) = configured.or(archived) {
                 (names, group.client, None)
             } else if let Some(hint) = witness {
-                ([hint.query.name.clone()].into(), Some(hint.query.client), hint.query.ingress.clone())
+                (
+                    [hint.query.name.clone()].into(),
+                    Some(hint.query.client),
+                    hint.query.ingress.clone(),
+                )
             } else {
                 return Err(io::ErrorKind::WouldBlock.into());
             };
@@ -1995,17 +2011,29 @@ mod tests {
         let live = start + Duration::from_secs(50);
         let expired = start + Duration::from_secs(5);
         let resumed = start + Duration::from_secs(10);
-        let old = RoutePublication { revision: 31, generation: 9 };
-        let held = RoutePublication { revision: 32, generation: 13 };
-        let next = RoutePublication { revision: 32, generation: 14 };
+        let old = RoutePublication {
+            revision: 31,
+            generation: 9,
+        };
+        let held = RoutePublication {
+            revision: 32,
+            generation: 13,
+        };
+        let next = RoutePublication {
+            revision: 32,
+            generation: 14,
+        };
         let hint = |name: &str, address: u8, policy_expires| FirmwareHint {
             query: recent::SourceQuery {
-                name: name.to_owned(), client: "192.168.1.10".parse().unwrap(),
-                ingress: Some("br0".to_owned()), kind: 1,
+                name: name.to_owned(),
+                client: "192.168.1.10".parse().unwrap(),
+                ingress: Some("br0".to_owned()),
+                kind: 1,
             },
             record: recent::Record {
                 addresses: vec![IpAddr::from([198, 18, 0, address])],
-                expires: expired, managed: None,
+                expires: expired,
+                managed: None,
             },
             policy_expires: Some(policy_expires),
         };

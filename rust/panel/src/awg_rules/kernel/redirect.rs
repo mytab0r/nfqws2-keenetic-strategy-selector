@@ -221,7 +221,12 @@ fn operate_inner(
             &s.store,
             &System,
             op,
-            (snapshot, candidate.as_deref(), firmware_refresh.is_some(), dormant.as_ref()),
+            (
+                snapshot,
+                candidate.as_deref(),
+                firmware_refresh.is_some(),
+                dormant.as_ref(),
+            ),
             peer,
             prove,
             kernel::GoFullPrimaryRecovery {

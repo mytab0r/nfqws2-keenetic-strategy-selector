@@ -23,17 +23,25 @@ struct DormantDns {
 fn dns_policy_key(policy: &crate::Routing, revision: u64, id: &str) -> io::Result<String> {
     let mut policy = policy.clone();
     policy.active = false;
-    let sources = policy.zones.iter().map(|z| &z.source_key).collect::<Vec<_>>();
+    let sources = policy
+        .zones
+        .iter()
+        .map(|z| &z.source_key)
+        .collect::<Vec<_>>();
     profile_rebind::digest(&(revision, id, &policy, sources))
 }
 
 impl DormantDns {
     fn save(doc: &mut Value, transfer: &Transfer, id: &str) -> io::Result<()> {
         let prior = &transfer.prior.installed;
-        let held_id = transfer.held_direct.as_ref().map(|held| held.owner.id.as_str());
+        let held_id = transfer
+            .held_direct
+            .as_ref()
+            .map(|held| held.owner.id.as_str());
         let (policy, _) = explicit_policy(doc, id, held_id)?;
         let saved_at = nfqws2_awg_profile::now();
-        let (firmware, members) = live_dns_members(prior)?.iter()
+        let (firmware, members) = live_dns_members(prior)?
+            .iter()
             .filter(|m| m.until > saved_at && policy.zones[m.zone].tunnel_id == id)
             .cloned()
             .partition(|m| m.until == RETAINED_FIRMWARE_MEMBER);
@@ -52,7 +60,9 @@ impl DormantDns {
     fn load(doc: &Value, policy: &crate::Routing, revision: u64, id: &str) -> io::Result<Self> {
         let raw = &doc["rust_static_routing"][DNS];
         let finite = raw["members"].as_array().map_or(129, Vec::len);
-        let firmware = raw.get("firmware").map_or(0, |v| v.as_array().map_or(129, Vec::len));
+        let firmware = raw
+            .get("firmware")
+            .map_or(0, |v| v.as_array().map_or(129, Vec::len));
         if finite + firmware > 128 {
             return Err(ineligible());
         }
@@ -64,16 +74,32 @@ impl DormantDns {
                     || m.until <= receipt.saved_at
                     || !Prefix::host(m.ip).safe()
             })
-            || receipt.members.iter().any(|m| m.until == RETAINED_FIRMWARE_MEMBER)
-            || receipt.firmware.iter().any(|m| m.until != RETAINED_FIRMWARE_MEMBER)
-            || receipt.members.windows(2).any(|p| (p[0].zone, p[0].ip) >= (p[1].zone, p[1].ip))
-            || receipt.firmware.windows(2).any(|p| (p[0].zone, p[0].ip) >= (p[1].zone, p[1].ip))
-            || (!receipt.firmware.is_empty() && (receipt.stamp.len() != 64
-                || !receipt.members.is_empty()
-                || receipt.bridges.is_empty()
-                || receipt.bridges.len() > 128
-                || receipt.bridges.windows(2).any(|pair| pair[0] >= pair[1])
-                || !receipt.bridges.iter().all(|bridge| super::super::valid_dns_bridge(bridge))))
+            || receipt
+                .members
+                .iter()
+                .any(|m| m.until == RETAINED_FIRMWARE_MEMBER)
+            || receipt
+                .firmware
+                .iter()
+                .any(|m| m.until != RETAINED_FIRMWARE_MEMBER)
+            || receipt
+                .members
+                .windows(2)
+                .any(|p| (p[0].zone, p[0].ip) >= (p[1].zone, p[1].ip))
+            || receipt
+                .firmware
+                .windows(2)
+                .any(|p| (p[0].zone, p[0].ip) >= (p[1].zone, p[1].ip))
+            || (!receipt.firmware.is_empty()
+                && (receipt.stamp.len() != 64
+                    || !receipt.members.is_empty()
+                    || receipt.bridges.is_empty()
+                    || receipt.bridges.len() > 128
+                    || receipt.bridges.windows(2).any(|pair| pair[0] >= pair[1])
+                    || !receipt
+                        .bridges
+                        .iter()
+                        .all(|bridge| super::super::valid_dns_bridge(bridge))))
         {
             return Err(ineligible());
         }
@@ -110,13 +136,23 @@ impl DormantFirmwareDns {
         let doc = nfqws2_awg_profile::read(db)?;
         let j = Journal::read(db)?;
         let restored = j.committed.revision == self.revision
-            && j.expires == 0 && j.preparing.is_empty()
+            && j.expires == 0
+            && j.preparing.is_empty()
             && j.installed == j.committed
-            && j.committed.targets.values().any(|owner| owner.id == self.target)
+            && j.committed
+                .targets
+                .values()
+                .any(|owner| owner.id == self.target)
             && doc["routing_revision"].as_u64() == Some(self.revision)
             && doc["rust_static_routing"][TARGETS].is_null()
             && profile_rebind::owner_matches_all(
-                &doc, &j, j.committed.targets.values().map(|target| target.id.as_str()), self.revision,
+                &doc,
+                &j,
+                j.committed
+                    .targets
+                    .values()
+                    .map(|target| target.id.as_str()),
+                self.revision,
             );
         Ok(restored.then_some(self.revision))
     }
@@ -128,8 +164,13 @@ impl DormantFirmwareDns {
         let now = Instant::now();
         let mut members = BTreeMap::new();
         for answer in answers.into_iter().take(128) {
-            if answer.until <= now || answer.addresses.len() > 128
-                || self.receipt.bridges.iter().all(|name| name != answer.ingress)
+            if answer.until <= now
+                || answer.addresses.len() > 128
+                || self
+                    .receipt
+                    .bridges
+                    .iter()
+                    .all(|name| name != answer.ingress)
             {
                 continue;
             }
@@ -143,7 +184,10 @@ impl DormantFirmwareDns {
                 }
             }
         }
-        DormantFirmwareProof { stamp: self.receipt.stamp.clone(), members }
+        DormantFirmwareProof {
+            stamp: self.receipt.stamp.clone(),
+            members,
+        }
     }
 }
 
@@ -157,7 +201,11 @@ pub fn dormant_firmware_dns(db: &Store) -> io::Result<Option<DormantFirmwareDns>
         return Ok(None);
     };
     let id = profile["id"].as_str().ok_or_else(ineligible)?;
-    let held = j.committed.targets.first_key_value().map(|(_, target)| target.id.as_str());
+    let held = j
+        .committed
+        .targets
+        .first_key_value()
+        .map(|(_, target)| target.id.as_str());
     let (policy, _) = explicit_policy(&doc, id, held)?;
     let receipt = DormantDns::load(&doc, &policy, j.committed.revision, id)?;
     Ok(Some(DormantFirmwareDns {
@@ -248,7 +296,12 @@ fn withheld(plan: &Plan, held: Option<&str>) -> io::Result<Plan> {
 
 fn held_dns_policy(mut policy: crate::Routing, held: &str) -> io::Result<crate::Routing> {
     if mixed_dns_sources(&policy).is_none_or(|shape| !shape.independent)
-        || policy.zones.iter().filter(|zone| zone.tunnel_id == held).count() != 1
+        || policy
+            .zones
+            .iter()
+            .filter(|zone| zone.tunnel_id == held)
+            .count()
+            != 1
     {
         return Err(ineligible());
     }
@@ -269,9 +322,11 @@ fn check_held_dns_projection(
     let before_saved = before.learned.as_ref().ok_or_else(ineligible)?;
     let kept_saved = kept.learned.as_ref().ok_or_else(ineligible)?;
     let mut expected = before_saved.routing()?;
-    let retained = before_saved.members.iter().filter(|member| {
-        expected.zones[member.zone].tunnel_id == held.id
-    }).eq(&kept_saved.members);
+    let retained = before_saved
+        .members
+        .iter()
+        .filter(|member| expected.zones[member.zone].tunnel_id == held.id)
+        .eq(&kept_saved.members);
     if !retained {
         return Err(ineligible());
     }
@@ -573,28 +628,38 @@ fn rearm_intent<'a>(doc: &'a Value, j: &'a Journal) -> Option<RearmIntent<'a>> {
     let dns = !doc["rust_static_routing"][DNS].is_null();
     let plan = &j.committed;
     let supported = if let (true, Some((iface, _))) = (dns, held) {
-        plan.learned.is_some() && !plan.dns_bridges.is_empty()
-            && plan.targets.len() == 1 && plan.prefixes.is_empty()
-            && plan.scoped.iter().all(|(scope, owner)| scope.source.any() && owner == iface)
+        plan.learned.is_some()
+            && !plan.dns_bridges.is_empty()
+            && plan.targets.len() == 1
+            && plan.prefixes.is_empty()
+            && plan
+                .scoped
+                .iter()
+                .all(|(scope, owner)| scope.source.any() && owner == iface)
     } else {
-        literal_plan(plan, held.map(|(iface, _)| iface), usize::from(held.is_some()))
+        literal_plan(
+            plan,
+            held.map(|(iface, _)| iface),
+            usize::from(held.is_some()),
+        )
     };
-    (j.installed == j.committed && supported)
-    .then_some(RearmIntent { target, held, dns })
+    (j.installed == j.committed && supported).then_some(RearmIntent { target, held, dns })
 }
 
 fn rearm_projection(
-    plan: &Plan, dormant: &Plan, id: &str, held: Option<&str>, dns: bool,
+    plan: &Plan,
+    dormant: &Plan,
+    id: &str,
+    held: Option<&str>,
+    dns: bool,
 ) -> io::Result<Plan> {
     if dns {
         if plan.learned.is_none()
-            || replacement_route_target(
-                &Journal {
-                    installed: plan.clone().into(),
-                    committed: plan.clone().into(),
-                    ..Journal::default()
-                },
-            )?
+            || replacement_route_target(&Journal {
+                installed: plan.clone().into(),
+                committed: plan.clone().into(),
+                ..Journal::default()
+            })?
             .1
             .id != id
         {
@@ -607,7 +672,10 @@ fn rearm_projection(
             let profile = &dormant.targets.get(held).ok_or_else(ineligible)?.id;
             let mut expected = withheld(plan, Some(held))?;
             let policy = saved.routing()?;
-            let retained = saved.members.iter().filter(|m| policy.zones[m.zone].tunnel_id == *profile);
+            let retained = saved
+                .members
+                .iter()
+                .filter(|m| policy.zones[m.zone].tunnel_id == *profile);
             if !retained.eq(&kept.members)
                 || serde_json::to_value(held_dns_policy(policy, profile)?)?
                     != serde_json::to_value(kept.routing()?)?
@@ -642,11 +710,15 @@ pub(super) fn parked_dns_scope(
     let target = marked_profile(doc, journal)?["id"].as_str()?;
     let mut all = routing.clone();
     let held = journal.committed.targets.values().next()?;
-    if doc["rust_static_routing"][DNS].is_null() || all.zones.len() != 2
+    if doc["rust_static_routing"][DNS].is_null()
+        || all.zones.len() != 2
         || journal.committed.targets.len() != 1
         || all.zones.iter().any(|zone| {
-            if zone.tunnel_id == target { zone.enabled }
-            else { zone.tunnel_id != held.id || !zone.enabled }
+            if zone.tunnel_id == target {
+                zone.enabled
+            } else {
+                zone.tunnel_id != held.id || !zone.enabled
+            }
         })
     {
         return None;
@@ -811,14 +883,25 @@ pub(in crate::kernel) fn rearm(
     let (cfg, iface, _) = plan::profile(doc, rows, id)?;
     let (policy, names, members) = if dns {
         let (policy, _) = explicit_policy(doc, id, held_id)?;
-        let names = bridges.filter(|names| !names.is_empty()).ok_or_else(ineligible)?;
+        let names = bridges
+            .filter(|names| !names.is_empty())
+            .ok_or_else(ineligible)?;
         let mut receipt = DormantDns::load(doc, &policy, j.committed.revision, id)?;
-        receipt.members.retain(|m| now >= receipt.saved_at && m.until > now);
-        if let Some(firmware) = firmware.filter(|f| f.stamp == receipt.stamp && names == receipt.bridges) {
+        receipt
+            .members
+            .retain(|m| now >= receipt.saved_at && m.until > now);
+        if let Some(firmware) =
+            firmware.filter(|f| f.stamp == receipt.stamp && names == receipt.bridges)
+        {
             let now = Instant::now();
-            receipt.members.extend(receipt.firmware.into_iter().filter(|member| {
-                firmware.members.get(&(member.zone, member.ip)).is_some_and(|until| *until > now)
-            }));
+            receipt
+                .members
+                .extend(receipt.firmware.into_iter().filter(|member| {
+                    firmware
+                        .members
+                        .get(&(member.zone, member.ip))
+                        .is_some_and(|until| *until > now)
+                }));
         }
         if let Some(learned) = &j.committed.learned {
             receipt.members.extend(learned.members.iter().cloned());
@@ -867,7 +950,8 @@ pub(in crate::kernel) fn rearm(
     }
     let held_iface = held.map(|(iface, _)| iface);
     if plan.targets.get(&iface).is_none_or(|t| t.id != id)
-        || rearm_projection(&plan, &j.committed, id, held_iface, dns)? != *j.committed {
+        || rearm_projection(&plan, &j.committed, id, held_iface, dns)? != *j.committed
+    {
         return Err(ineligible());
     }
     if k.inventory_for(&j.claims(), &objects(&plan), true)? != objects(&j.installed) {
@@ -928,27 +1012,47 @@ pub fn replace_active_profile_with_disabled_target(
         return Err(ineligible());
     }
     let learned = prior.installed.learned.is_some();
-    let policy = transfer_policy(before, after, &source.owner.id, &target, (held.is_some(), learned))?;
+    let policy = transfer_policy(
+        before,
+        after,
+        &source.owner.id,
+        &target,
+        (held.is_some(), learned),
+    )?;
     let k = kernel(run);
     let retained = if let Some(held) = held.filter(|_| learned) {
         cold_launch_target(&prior, Some(&held.owner))?;
         let (policy, _) = explicit_policy(after, &target.id, Some(&held.owner.id))?;
         let policy = held_dns_policy(policy, &held.owner.id)?;
-        let members = live_dns_members(&prior.installed)?.iter().filter(|member| {
-            policy.zones[member.zone].enabled
-        }).cloned().collect::<Vec<_>>();
+        let members = live_dns_members(&prior.installed)?
+            .iter()
+            .filter(|member| policy.zones[member.zone].enabled)
+            .cloned()
+            .collect::<Vec<_>>();
         let mut layout = prior.installed.layout();
         layout.keep_global_scoped = true;
-        layout.scoped_slots.insert(held.owner.iface.clone(), prior.installed.scoped_slot(&held.owner.iface));
+        layout.scoped_slots.insert(
+            held.owner.iface.clone(),
+            prior.installed.scoped_slot(&held.owner.iface),
+        );
         Some(resolve(
-            &k, after, policy, (held, None), layout, &BTreeSet::new(),
+            &k,
+            after,
+            policy,
+            (held, None),
+            layout,
+            &BTreeSet::new(),
             (&prior.installed.dns_bridges, &members),
         )?)
     } else {
         None
     };
     let next = projection(
-        &prior, &source.owner, held.map(|held| &held.owner), &target.id, retained.as_ref(),
+        &prior,
+        &source.owner,
+        held.map(|held| &held.owner),
+        &target.id,
+        retained.as_ref(),
     )?;
     if after["routing_revision"].as_u64() != Some(next.committed.revision) {
         return Err(ineligible());
@@ -974,7 +1078,10 @@ pub fn replace_active_profile_with_disabled_target(
         (source, held),
         prior.installed.layout(),
         &BTreeSet::new(),
-        (&prior.installed.dns_bridges, live_dns_members(&prior.installed)?),
+        (
+            &prior.installed.dns_bridges,
+            live_dns_members(&prior.installed)?,
+        ),
     )? != *prior.committed
         || boot_id(&k)? != prior.boot
         || k.inventory_for(&prior.claims(), &objects(&next.installed), true)?
@@ -1015,7 +1122,11 @@ pub fn replace_active_profile_with_disabled_target(
     transfer.token = token_for(&transfer)?;
     validate(&transfer)?;
     if learned {
-        DormantDns::save(&mut candidate, &transfer, &transfer.disabled_target.as_ref().ok_or_else(ineligible)?.id)?;
+        DormantDns::save(
+            &mut candidate,
+            &transfer,
+            &transfer.disabled_target.as_ref().ok_or_else(ineligible)?.id,
+        )?;
     }
     stamp_document(&mut candidate, &transfer.next)?;
     candidate[FIELD] = json!({"id": transfer.source.id, "token": transfer.token, "disabled_target": transfer.disabled_target});

@@ -238,7 +238,10 @@ fn check_transition_size(text: &str, f: Family, target: &BTreeSet<Object>) -> io
         .collect::<BTreeSet<_>>();
     let mut required = text.len() + desired.saturating_sub(own);
     for obj in target {
-        if obj.family() == f && (obj.fixed_mss() || matches!(obj,Object::GroupFirewall(_,_,_,_,Firewall::Clamp))) {
+        if obj.family() == f
+            && (obj.fixed_mss()
+                || matches!(obj, Object::GroupFirewall(_, _, _, _, Firewall::Clamp)))
+        {
             let (_, chain, spec) = obj.xtables().unwrap();
             let line = format!("-A {chain} {}", spec.join(" "));
             if !installed.contains(&line) {
@@ -383,7 +386,10 @@ pub(super) fn inventory(
             fence::check_priorities(&rpdb, &protected, f, proposed)?;
         }
         let mut source = k.call(f.firewall(), &["-w", "-t", "mangle", "-S"])?;
-        if claims.iter().any(|o| matches!(o, Object::LegacyClassifier(family, _) if *family == f)) {
+        if claims
+            .iter()
+            .any(|o| matches!(o, Object::LegacyClassifier(family, _) if *family == f))
+        {
             // The full-tunnel classifier has a disjoint pair of marks. Its complete
             // rule sequence was checked by legacy_scope::inventory.
             source = source

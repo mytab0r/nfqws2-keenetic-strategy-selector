@@ -178,7 +178,9 @@ mod tests {
             let raw = Base64UrlUnpadded::decode_vec(uri.strip_prefix("vpn://").unwrap()).unwrap();
             let root: Value = serde_json::from_reader(ZlibDecoder::new(&raw[4..])).unwrap();
             let last: Value = serde_json::from_str(
-                root["containers"][0]["wireguard"]["last_config"].as_str().unwrap(),
+                root["containers"][0]["wireguard"]["last_config"]
+                    .as_str()
+                    .unwrap(),
             )
             .unwrap();
             assert_eq!(root["dns1"], "192.0.2.61");
@@ -230,7 +232,10 @@ mod tests {
         for (saved, expected) in [
             ("", ["1.1.1.1", "1.0.0.1"]),
             (" , 192.0.2.60 ,", ["192.0.2.60", "192.0.2.60"]),
-            (" , 192.0.2.61, , 2001:db8::52, 192.0.2.63", ["192.0.2.61", "2001:db8::52"]),
+            (
+                " , 192.0.2.61, , 2001:db8::52, 192.0.2.63",
+                ["192.0.2.61", "2001:db8::52"],
+            ),
         ] {
             cfg["dns"] = json!(saved);
             let conf = conf::export(&cfg, &peer).unwrap();
@@ -241,13 +246,22 @@ mod tests {
             assert_eq!(root["dns1"], expected[0]);
             assert_eq!(root["dns2"], expected[1]);
             assert_eq!(root["hostName"], "[2001:db8::1]");
-            let protocol = if root["defaultContainer"] == "amnezia-awg" { "awg" } else { "wireguard" };
+            let protocol = if root["defaultContainer"] == "amnezia-awg" {
+                "awg"
+            } else {
+                "wireguard"
+            };
             let wire: Value = serde_json::from_str(
-                root["containers"][0][protocol]["last_config"].as_str().unwrap(),
+                root["containers"][0][protocol]["last_config"]
+                    .as_str()
+                    .unwrap(),
             )
             .unwrap();
             assert_eq!(wire["hostName"], "[2001:db8::1]");
-            assert!(wire["config"].as_str().unwrap().contains("Endpoint = [2001:db8::1]:51820"));
+            assert!(wire["config"]
+                .as_str()
+                .unwrap()
+                .contains("Endpoint = [2001:db8::1]:51820"));
         }
     }
 

@@ -335,7 +335,10 @@ pub(in crate::client) fn hostname_port(endpoint: &str) -> Option<u16> {
     host.parse::<IpAddr>().is_err().then_some(port)
 }
 
-pub(in crate::client) fn validate_named_addresses(raw: &str, addresses: &[SocketAddr]) -> io::Result<()> {
+pub(in crate::client) fn validate_named_addresses(
+    raw: &str,
+    addresses: &[SocketAddr],
+) -> io::Result<()> {
     let bad = || invalid("неверные записанные адреса имени endpoint AWG");
     let port = hostname_port(raw).ok_or_else(bad)?;
     if addresses.len() > MAX_HOST_ADDRESSES {
@@ -2264,9 +2267,7 @@ impl Runtime {
                         let authorized = match (hooks.read)(&change) {
                             Ok(RoutedEndpointLaunch::Primary) => Some(None),
                             Ok(RoutedEndpointLaunch::Alternate(endpoint)) => Some(Some(endpoint)),
-                            Ok(RoutedEndpointLaunch::Waiting) => {
-                                return Ok(())
-                            }
+                            Ok(RoutedEndpointLaunch::Waiting) => return Ok(()),
                             Err(error) if error.kind() == io::ErrorKind::Unsupported => None,
                             Err(error) => {
                                 cycling = true;

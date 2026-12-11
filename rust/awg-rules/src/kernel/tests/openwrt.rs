@@ -39,11 +39,16 @@ struct Fw4 {
 fn fw4_renamed_zone_and_pending_trial_preserve_foreign_ownership_and_deadline() {
     let (_tmp, db, routes) = setup();
     routes.0.lock().unwrap().openwrt = "fw4";
-    let fw = Fw4 { routes, rules: Default::default() };
+    let fw = Fw4 {
+        routes,
+        rules: Default::default(),
+    };
     operate_at(&db, &fw, Operation::Apply, 10, peer).unwrap();
     let old = Journal::read(&db).unwrap();
     assert!(old.installed.fw4_zone.is_none());
-    assert!(!serde_json::to_string(old.installed.as_ref()).unwrap().contains("fw4_zone"));
+    assert!(!serde_json::to_string(old.installed.as_ref())
+        .unwrap()
+        .contains("fw4_zone"));
     let tag = r#"iifname "eth9" drop comment "admin""#;
     let collision = r#"ip daddr 203.0.113.0/24 oifname "awg0" accept comment "n2s-awg-cidr""#;
     let mut rules = fw.rules.lock().unwrap();
@@ -51,21 +56,44 @@ fn fw4_renamed_zone_and_pending_trial_preserve_foreign_ownership_and_deadline() 
     // must survive. An identical tagged grant at the new location is not
     // ours: the persisted previous generation never claimed forward_home.
     rules.get_mut("forward_lan").unwrap().insert(tag.into());
-    rules.insert("forward_home".into(), BTreeSet::from([tag.into(), collision.into()]));
+    rules.insert(
+        "forward_home".into(),
+        BTreeSet::from([tag.into(), collision.into()]),
+    );
     drop(rules);
     fw.routes.0.lock().unwrap().renamed_zone = true;
     assert!(operate_at(&db, &fw, Operation::FirewallReload, 11, peer).is_err());
-    assert_eq!(fw.rules.lock().unwrap()["forward_lan"], BTreeSet::from([tag.into()]));
-    assert!(fw.rules.lock().unwrap().get_mut("forward_home").unwrap().remove(collision));
-    assert!(operate_at(&db, &fw, Operation::FirewallReload, 12, |_, _| Err(io::ErrorKind::NotConnected.into())).is_err());
-    assert_eq!(fw.rules.lock().unwrap()["forward_home"], BTreeSet::from([tag.into()]));
+    assert_eq!(
+        fw.rules.lock().unwrap()["forward_lan"],
+        BTreeSet::from([tag.into()])
+    );
+    assert!(fw
+        .rules
+        .lock()
+        .unwrap()
+        .get_mut("forward_home")
+        .unwrap()
+        .remove(collision));
+    assert!(
+        operate_at(&db, &fw, Operation::FirewallReload, 12, |_, _| Err(
+            io::ErrorKind::NotConnected.into()
+        ))
+        .is_err()
+    );
+    assert_eq!(
+        fw.rules.lock().unwrap()["forward_home"],
+        BTreeSet::from([tag.into()])
+    );
     assert_eq!(Journal::read(&db).unwrap(), old);
     operate_at(&db, &fw, Operation::FirewallReload, 13, peer).unwrap();
     let rebound = Journal::read(&db).unwrap();
     assert_eq!(rebound.installed.fw4_zone.as_deref(), Some("home"));
     assert_eq!(rebound.expires, old.expires);
     assert!(rebound.preparing.is_empty());
-    assert_eq!(schedule_with_fw4_chain(&db).unwrap().1.as_deref(), Some("forward_home"));
+    assert_eq!(
+        schedule_with_fw4_chain(&db).unwrap().1.as_deref(),
+        Some("forward_home")
+    );
     operate_at(&db, &fw, Operation::Commit, 14, peer).unwrap();
     operate_at(&db, &fw, Operation::Suspend, 15, peer).unwrap();
     assert!(Journal::read(&db).unwrap().committed.fw4_zone.is_none());
@@ -111,16 +139,27 @@ fn fw4_conflicting_writer_under_reload_lock_is_never_adopted_or_deleted_by_rollb
     for rename in [false, true] {
         let (_tmp, db, routes) = setup();
         routes.0.lock().unwrap().openwrt = "fw4";
-        let fw = Fw4 { routes, rules: Default::default() };
+        let fw = Fw4 {
+            routes,
+            rules: Default::default(),
+        };
         if rename {
             operate_at(&db, &fw, Operation::Apply, 10, peer).unwrap();
             fw.routes.0.lock().unwrap().renamed_zone = true;
             fw.rules.lock().unwrap().remove("forward_lan");
         }
         let old = Journal::read(&db).unwrap();
-        let op = if rename {Operation::FirewallReload} else {Operation::Apply};
+        let op = if rename {
+            Operation::FirewallReload
+        } else {
+            Operation::Apply
+        };
         assert!(operate_at(&db, &Race(&fw), op, 11, peer).is_err());
-        let chain = if rename {"forward_home"} else {"forward_lan"};
+        let chain = if rename {
+            "forward_home"
+        } else {
+            "forward_lan"
+        };
         assert_eq!(fw.rules.lock().unwrap()[chain].len(), 1);
         let now = Journal::read(&db).unwrap();
         assert_eq!(now.installed, old.installed);
@@ -191,16 +230,19 @@ fn fw3_renamed_lan_zone_retains_trial_and_leaves_admin_rules_untouched() {
         Err(io::ErrorKind::NotConnected.into())
     })
     .is_err());
-    assert_eq!(f.0.lock().unwrap().firewall["filter"], BTreeSet::from([admin.into()]));
+    assert_eq!(
+        f.0.lock().unwrap().firewall["filter"],
+        BTreeSet::from([admin.into()])
+    );
     assert_eq!(Journal::read(&db).unwrap(), trial);
     action(&db, &f, Operation::Refresh, 12).unwrap();
     let rebound = Journal::read(&db).unwrap();
     assert_eq!(rebound.expires, trial.expires);
     assert_eq!(rebound.installed.fw4_zone.as_deref(), Some("home"));
     assert!(inspect(&db, &f).unwrap().active);
-    assert!(f.0.lock().unwrap().firewall["filter"].iter().any(|rule| {
-        rule.starts_with("-A zone_home_forward -d 203.0.113.0/24 -o awg0")
-    }));
+    assert!(f.0.lock().unwrap().firewall["filter"]
+        .iter()
+        .any(|rule| { rule.starts_with("-A zone_home_forward -d 203.0.113.0/24 -o awg0") }));
     action(&db, &f, Operation::Commit, 13).unwrap();
     action(&db, &f, Operation::Suspend, 14).unwrap();
     assert!(Journal::read(&db).unwrap().committed.fw4_zone.is_none());
@@ -211,7 +253,10 @@ fn fw3_renamed_lan_zone_retains_trial_and_leaves_admin_rules_untouched() {
     assert!(inspect(&db, &f).unwrap().active);
     assert!(Journal::read(&db).unwrap().committed.fw4_zone.is_none());
     action(&db, &f, Operation::Teardown, 17).unwrap();
-    assert_eq!(f.0.lock().unwrap().firewall["filter"], BTreeSet::from([admin.into()]));
+    assert_eq!(
+        f.0.lock().unwrap().firewall["filter"],
+        BTreeSet::from([admin.into()])
+    );
 }
 
 #[test]
@@ -222,14 +267,27 @@ fn fw3_fresh_renamed_zone_rejects_unowned_matching_grant() {
         let mut fw = f.0.lock().unwrap();
         fw.openwrt = "fw3";
         fw.renamed_zone = true;
-        fw.firewall.entry("filter".into()).or_default().insert(foreign.into());
+        fw.firewall
+            .entry("filter".into())
+            .or_default()
+            .insert(foreign.into());
     }
     assert!(action(&db, &f, Operation::Apply, 10).is_err());
     assert!(Journal::read(&db).unwrap().idle());
     assert_eq!(f.0.lock().unwrap().changes, 0);
-    assert!(f.0.lock().unwrap().firewall.get_mut("filter").unwrap().remove(foreign));
+    assert!(f
+        .0
+        .lock()
+        .unwrap()
+        .firewall
+        .get_mut("filter")
+        .unwrap()
+        .remove(foreign));
     action(&db, &f, Operation::Apply, 11).unwrap();
-    assert_eq!(Journal::read(&db).unwrap().installed.fw4_zone.as_deref(), Some("home"));
+    assert_eq!(
+        Journal::read(&db).unwrap().installed.fw4_zone.as_deref(),
+        Some("home")
+    );
     action(&db, &f, Operation::Teardown, 12).unwrap();
     assert!(f.0.lock().unwrap().firewall["filter"].is_empty());
 }
@@ -276,7 +334,10 @@ fn fw4_teardown_after_lan_zone_rename_removes_remaining_owned_objects() {
     assert!(!inspect(&db, &fw).unwrap().active);
     fw.rules.lock().unwrap().remove("forward_lan");
     operate_at(&db, &fw, Operation::Refresh, 12, peer).unwrap();
-    assert_eq!(Journal::read(&db).unwrap().committed.fw4_zone.as_deref(), Some("home"));
+    assert_eq!(
+        Journal::read(&db).unwrap().committed.fw4_zone.as_deref(),
+        Some("home")
+    );
     operate_at(&db, &fw, Operation::Teardown, 13, peer).unwrap();
     assert!(fw.rules.lock().unwrap().values().all(BTreeSet::is_empty));
     assert!(fw.routes.0.lock().unwrap().routes.is_empty());
@@ -335,23 +396,31 @@ fn fw4_uses_zones_recovers_after_reload_and_preserves_foreign_rules() {
 fn fw4_event_reasserts_a_trial_without_extending_it_and_refuses_stale_identity_or_routes() {
     let (_dir, db, f) = setup();
     f.0.lock().unwrap().openwrt = "fw4";
-    let router = Fw4 {routes: f, rules: Default::default()};
-    operate_at(&db,&router,Operation::Apply,10,peer).unwrap();
+    let router = Fw4 {
+        routes: f,
+        rules: Default::default(),
+    };
+    operate_at(&db, &router, Operation::Apply, 10, peer).unwrap();
     let original = Journal::read(&db).unwrap();
     let deadline = original.expires;
     assert!(scheduled_with_fw4(&db).unwrap().1);
     let rules = router.rules.lock().unwrap().clone();
-    assert_eq!(rules.len(),3);
+    assert_eq!(rules.len(), 3);
     let events = router.routes.0.lock().unwrap().changes;
     router.rules.lock().unwrap().clear();
-    operate_at(&db,&router,Operation::FirewallReload,deadline,peer).unwrap();
+    operate_at(&db, &router, Operation::FirewallReload, deadline, peer).unwrap();
     assert!(router.rules.lock().unwrap().is_empty());
-    assert!(operate_at(&db,&router,Operation::FirewallReload,13,|_,_|Err(io::ErrorKind::NotConnected.into())).is_err());
+    assert!(
+        operate_at(&db, &router, Operation::FirewallReload, 13, |_, _| Err(
+            io::ErrorKind::NotConnected.into()
+        ))
+        .is_err()
+    );
     assert!(router.rules.lock().unwrap().is_empty());
-    router.routes.0.lock().unwrap().rule=false;
-    assert!(operate_at(&db,&router,Operation::FirewallReload,14,peer).is_err());
+    router.routes.0.lock().unwrap().rule = false;
+    assert!(operate_at(&db, &router, Operation::FirewallReload, 14, peer).is_err());
     assert!(router.rules.lock().unwrap().is_empty());
-    router.routes.0.lock().unwrap().rule=true;
+    router.routes.0.lock().unwrap().rule = true;
     struct LostAck<'a>(&'a Fw4);
     impl Runner for LostAck<'_> {
         fn run(&self, prog: &str, args: &[&str], deadline: Instant) -> io::Result<String> {
@@ -362,20 +431,20 @@ fn fw4_event_reasserts_a_trial_without_extending_it_and_refuses_stale_identity_o
             Ok(reply)
         }
     }
-    operate_at(&db,&LostAck(&router),Operation::FirewallReload,15,peer).unwrap();
-    assert_eq!(*router.rules.lock().unwrap(),rules);
-    assert_eq!(Journal::read(&db).unwrap(),original);
-    assert_eq!(router.routes.0.lock().unwrap().changes,events);
-    operate_at(&db,&router,Operation::Commit,16,peer).unwrap();
+    operate_at(&db, &LostAck(&router), Operation::FirewallReload, 15, peer).unwrap();
+    assert_eq!(*router.rules.lock().unwrap(), rules);
+    assert_eq!(Journal::read(&db).unwrap(), original);
+    assert_eq!(router.routes.0.lock().unwrap().changes, events);
+    operate_at(&db, &router, Operation::Commit, 16, peer).unwrap();
     let foreign = r#"oifname "eth0" drop comment "n2s-awg-cidr""#;
-    let overwritten = BTreeMap::from([("forward_lan".into(),BTreeSet::from([foreign.into()]))]);
-    *router.rules.lock().unwrap()=overwritten.clone();
-    assert!(operate_at(&db,&router,Operation::FirewallReload,17,peer).is_err());
-    assert_eq!(*router.rules.lock().unwrap(),overwritten);
-    operate_at(&db,&router,Operation::Suspend,18,peer).unwrap();
+    let overwritten = BTreeMap::from([("forward_lan".into(), BTreeSet::from([foreign.into()]))]);
+    *router.rules.lock().unwrap() = overwritten.clone();
+    assert!(operate_at(&db, &router, Operation::FirewallReload, 17, peer).is_err());
+    assert_eq!(*router.rules.lock().unwrap(), overwritten);
+    operate_at(&db, &router, Operation::Suspend, 18, peer).unwrap();
     assert!(!scheduled_with_fw4(&db).unwrap().1);
-    operate_at(&db,&router,Operation::FirewallReload,19,peer).unwrap();
-    assert_eq!(*router.rules.lock().unwrap(),overwritten);
+    operate_at(&db, &router, Operation::FirewallReload, 19, peer).unwrap();
+    assert_eq!(*router.rules.lock().unwrap(), overwritten);
 }
 
 #[test]

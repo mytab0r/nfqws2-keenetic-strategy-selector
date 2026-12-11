@@ -18,25 +18,32 @@ jobs:
   build-feed:
     runs-on: [self-hosted, n2s-lab]
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout rust source from main branch
+        uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           ref: main
           sparse-checkout: |
             .development/next/rust
+          path: rust-source
+
+      - name: Checkout feed workflow
+        uses: actions/checkout@v4
+        with:
+          ref: rust
+          path: feed-repo
 
       - name: Extract version from CHANGELOG
         id: version
         run: |
           # Look specifically for the rust ea version pattern (2.0.0-ea-1+rustN)
-          VERSION=$(grep -E '^## \[2\.0\.0-ea-1\+rust[0-9]+\]' .development/next/rust/CHANGELOG.md | head -1 | sed -E 's/## \[([^\]]+)\].*/\1/')
+          VERSION=$(grep -E '^## \[2\.0\.0-ea-1\+rust[0-9]+\]' rust-source/.development/next/rust/CHANGELOG.md | head -1 | sed -E 's/## \[([^\]]+)\].*/\1/')
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Version: $VERSION"
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          key: rust-${{ runner.os }}-${{ hashFiles('.development/next/rust/Cargo.lock') }}
+          key: rust-${{ runner.os }}-${{ hashFiles('rust-source/.development/next/rust/Cargo.lock') }}
 
       - name: Set up musl toolchain environment
         run: |
@@ -52,15 +59,15 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: .development/next/rust/frontend/package-lock.json
+          cache-dependency-path: rust-source/.development/next/rust/frontend/package-lock.json
 
       - name: Build frontend (compact)
         run: |
-          npm --prefix .development/next/rust/frontend ci
-          npm --prefix .development/next/rust/frontend run build:compact
+          npm --prefix rust-source/.development/next/rust/frontend ci
+          npm --prefix rust-source/.development/next/rust/frontend run build:compact
 
       - name: Build Rust compact panel for mipsel
-        working-directory: .development/next/rust
+        working-directory: rust-source/.development/next/rust
         run: |
           sh scripts/build-rust-compact.sh mipsel mipsel-3.4_kn "${{ steps.version.outputs.version }}"
 
@@ -68,13 +75,14 @@ jobs:
         run: |
           mkdir -p feed-stage/mipsel-3.4_kn
           # Copy new version feed
-          cp -r .development/next/rust/dist/rust-feeds/mipsel-3.4_kn/${{ steps.version.outputs.version }}/* feed-stage/mipsel-3.4_kn/
+          cp -r rust-source/.development/next/rust/dist/rust-feeds/mipsel-3.4_kn/${{ steps.version.outputs.version }}/* feed-stage/mipsel-3.4_kn/
 
       - name: Merge with existing gh-pages feed
         id: merge
         run: |
           set -eu
           # Fetch gh-pages if exists
+          cd feed-repo
           if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
             git fetch origin gh-pages:gh-pages 2>/dev/null || true
             if [ -d "gh-pages/mipsel-3.4_kn" ]; then
@@ -83,11 +91,12 @@ jobs:
                 [ -d "$d" ] || continue
                 version_name=$(basename "$d")
                 if [ "$version_name" != "${{ steps.version.outputs.version }}" ]; then
-                  cp -r "$d" feed-stage/mipsel-3.4_kn/
+                  cp -r "$d" ../../feed-stage/mipsel-3.4_kn/
                 fi
               done
             fi
           fi
+          cd ..
 
       - name: Regenerate merged Packages and Packages.gz
         run: |
@@ -125,7 +134,7 @@ jobs:
           set -eu
           VERSION="${{ steps.version.outputs.version }}"
           TAG="v$VERSION"
-          NOTES=$(sh .development/next/rust/scripts/release-notes.sh "$VERSION" .development/next/rust/CHANGELOG.md)
+          NOTES=$(sh rust-source/.development/next/rust/scripts/release-notes.sh "$VERSION" rust-source/.development/next/rust/CHANGELOG.md)
           echo "notes<<EOF" >> $GITHUB_OUTPUT
           echo "$NOTES" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
@@ -148,7 +157,7 @@ jobs:
           VERSION="${{ steps.version.outputs.version }}"
           TAG="v$VERSION"
           # Upload all 7 ipks + Packages.gz from the new version directory
-          for f in .development/next/rust/dist/rust-feeds/mipsel-3.4_kn/$VERSION/*.ipk .development/next/rust/dist/rust-feeds/mipsel-3.4_kn/$VERSION/Packages.gz; do
+          for f in rust-source/.development/next/rust/dist/rust-feeds/mipsel-3.4_kn/$VERSION/*.ipk rust-source/.development/next/rust/dist/rust-feeds/mipsel-3.4_kn/$VERSION/Packages.gz; do
             if [ -f "$f" ]; then
               echo "Uploading $f"
               gh release upload "$TAG" --repo mytab0r/nfqws2-keenetic-strategy-selector "$f" --clobber

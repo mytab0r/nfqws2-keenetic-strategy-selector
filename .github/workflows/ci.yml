@@ -17,6 +17,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/ci.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,7 +34,9 @@ concurrency:
 jobs:
   rust:
     runs-on: [self-hosted, n2s-lab]
-    working-directory: rust
+    defaults:
+      run:
+        working-directory: rust
     env:
       CARGO_INCREMENTAL: "0"
     steps:
@@ -44,6 +47,8 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Run core tests
         run: cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules
+      # Follow-up: panel tests (nfqws2-panel dnsserver) need real NFQUEUE/iptables and netns;
+      # classify known failures in docs/ci-known-failures.md first, then add a nightly job.
 
   frontend:
     runs-on: ubuntu-latest
@@ -56,6 +61,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
         run: npm ci
+        working-directory: frontend
+      - name: Run tests
+        run: npm test
         working-directory: frontend
       - name: Build compact
         run: npm run build:compact

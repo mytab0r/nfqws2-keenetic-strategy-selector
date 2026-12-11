@@ -1,0 +1,35 @@
+name: Nightly Rust test sweep
+
+on:
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nightly:
+    runs-on: [self-hosted, n2s-lab]
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run full workspace test suite (includes ignored)
+        run: cargo test --workspace --locked -- --include-ignored
+        continue-on-error: true
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-test-log
+          path: |
+            target/debug/deps/*.d
+          retention-days: 7

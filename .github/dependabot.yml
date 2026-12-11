@@ -1,6 +1,20 @@
 version: 2
 updates:
-  # Go dependencies
+  - package-ecosystem: "cargo"
+    directory: "/rust"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+    groups:
+      rust-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 5
+
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
@@ -8,14 +22,14 @@ updates:
       day: "monday"
       time: "04:00"
     groups:
-      minor-and-patch:
+      go-minor-patch:
         patterns:
           - "*"
         update-types:
           - "minor"
           - "patch"
+    open-pull-requests-limit: 5
 
-  # npm dependencies (frontend)
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
@@ -23,17 +37,25 @@ updates:
       day: "monday"
       time: "04:00"
     groups:
-      minor-and-patch:
+      npm-minor-patch:
         patterns:
           - "*"
         update-types:
           - "minor"
           - "patch"
+    open-pull-requests-limit: 5
 
-  # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
       time: "04:00"
+    groups:
+      actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 5

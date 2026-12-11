@@ -361,7 +361,6 @@ mod tests {
         NfqConfig {
             main_queue: 300,
             dns_port: 5355,
-            listen_host: "auto".to_string(),
             lan: Some(LanDiscovery {
                 router_ips: vec![IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1))],
                 lan_subnets: vec![LanSubnet {
@@ -507,7 +506,6 @@ mod tests {
         let cfg = NfqConfig {
             main_queue: 300,
             dns_port: 5355,
-            listen_host: "auto".to_string(),
             lan: Some(LanDiscovery {
                 router_ips: vec![IpAddr::V4(Ipv4Addr::new(192, 168, 10, 1))],
                 lan_subnets: vec![LanSubnet {
@@ -569,21 +567,19 @@ mod tests {
                 &self,
                 cmd: &str,
                 args: &[&str],
-                deadline: std::time::Instant,
+                _deadline: std::time::Instant,
             ) -> io::Result<String> {
-                if cmd == "iptables" || cmd == "ip6tables" {
-                    if args.iter().any(|a| *a == "-S") {
-                        return Ok(String::new());
-                    }
+                if (cmd == "iptables" || cmd == "ip6tables") && args.contains(&"-S") {
+                    return Ok(String::new());
                 }
                 Ok(String::new())
             }
             fn run_input(
                 &self,
-                cmd: &str,
-                args: &[&str],
+                _cmd: &str,
+                _args: &[&str],
                 input: &[u8],
-                deadline: std::time::Instant,
+                _deadline: std::time::Instant,
             ) -> io::Result<String> {
                 let s = String::from_utf8_lossy(input).to_string();
                 self.inputs.lock().unwrap().push(s);
@@ -591,10 +587,10 @@ mod tests {
             }
             fn run_bounded(
                 &self,
-                cmd: &str,
-                args: &[&str],
-                deadline: std::time::Instant,
-                limit: usize,
+                _cmd: &str,
+                _args: &[&str],
+                _deadline: std::time::Instant,
+                _limit: usize,
             ) -> io::Result<String> {
                 Ok(String::new())
             }

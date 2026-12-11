@@ -457,7 +457,7 @@ mod tests {
             })
             .unwrap();
 
-        let result = fetch_with(&state, |path, _url| {
+        let result = fetch_with(&state, |path, url| {
             if url.contains("itdoginfo") || url.contains("allow-domains") {
                 panic!("geosite2 should not be downloaded when disabled");
             }
@@ -517,7 +517,7 @@ mod tests {
 
         let mut geosite_fetched = false;
         let mut geosite2_fetched = false;
-        let result = fetch_with(&state, |path, _url| {
+        let result = fetch_with(&state, |path, url| {
             if url.contains("itdoginfo") || url.contains("allow-domains") {
                 geosite2_fetched = true;
                 return Err(invalid("network error on second source"));
@@ -586,7 +586,7 @@ mod tests {
             .unwrap();
 
         let mut geosite2_fetched = false;
-        let result = fetch_with(&state, |path, _url| {
+        let result = fetch_with(&state, |path, url| {
             if url.contains("itdoginfo") || url.contains("allow-domains") {
                 geosite2_fetched = true;
                 let mut file = NamedTempFile::new_in(path)?;

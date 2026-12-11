@@ -22,6 +22,29 @@ use super::compact_version::{candidate, Target, BASE};
 const RECEIPT: &str = "compact-update.json";
 static REFRESHED: Mutex<Option<Instant>> = Mutex::const_new(None);
 
+// A diagnostic sidecar can run the same build with its own data directory.
+// Only the executable behind the active compact service may run its installer.
+fn installer(config: &Config) -> io::Result<PathBuf> {
+    let paths = Resolver::current();
+    let root = paths.path(Key::ModuleDir).parent().unwrap();
+    let panel = root.join("n2s-compact");
+    let script = root.join("install.sh");
+    let installed = fs::metadata(&panel);
+    let running = fs::metadata("/proc/self/exe")?;
+    let data = fs::canonicalize(&config.data_dir);
+    if !installed.is_ok_and(|m| (m.dev(), m.ino()) == (running.dev(), running.ino()))
+        || fs::read_link(paths.path(Key::StrategyBin)).ok().as_ref() != Some(&panel)
+        || !data.is_ok_and(|p| {
+            fs::canonicalize(paths.path(Key::DataDir)).is_ok_and(|expected| expected == p)
+        })
+        || Path::new(&config.init_script) != paths.path(Key::StrategyInit)
+        || !script.is_file()
+    {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, update_help()));
+    }
+    Ok(script)
+}
+
 /// Marker for resumable update state
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 struct UpdateMarker {
@@ -46,10 +69,12 @@ fn read_channel(config: &Config) -> String {
     let store = Store::open(&config.data_dir).ok();
     store
         .and_then(|s| s.read::<Value>("settings.json").ok())
-        .and_then(|v| v.get(SETTINGS_CHANNEL_KEY))
-        .and_then(|v| v.as_str())
-        .filter(|c| UPDATE_CHANNELS.contains(c))
-        .unwrap_or(crate::constants::DEFAULT_UPDATE_CHANNEL)
+        .and_then(|v| {
+            v.get(SETTINGS_CHANNEL_KEY)
+                .and_then(|v| v.as_str().map(str::to_owned))
+        })
+        .filter(|c| UPDATE_CHANNELS.contains(&c.as_str()))
+        .unwrap_or_else(|| crate::constants::DEFAULT_UPDATE_CHANNEL.to_string())
         .to_string()
 }
 
@@ -355,9 +380,9 @@ pub(super) async fn update(s: Shared) {
 
         // If we're resuming, use the stored target version
         let target_version = if !marker.target_version.is_empty() {
-            &marker.target_version
+            marker.target_version.clone()
         } else {
-            &target.build
+            target.build.clone()
         };
 
         // Stage: stop service

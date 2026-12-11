@@ -417,7 +417,6 @@ mod tests {
             published_at: "2026-12-10T12:00:00Z".to_string(),
             body: None,
             draft: false,
-            prerelease: false,
         };
         let (version, date) = parse_github_release(&release);
         assert_eq!(version, "2.0.0");
@@ -431,7 +430,6 @@ mod tests {
             published_at: "2026-11-21T10:00:00Z".to_string(),
             body: None,
             draft: false,
-            prerelease: false,
         };
         let (version, date) = parse_github_release(&release);
         assert_eq!(version, "1.9.1");

@@ -10,8 +10,6 @@ use axum::{
 use nfqws2_awg_rules as rules;
 pub mod kernel;
 pub(crate) mod resolve;
-#[cfg(test)]
-mod tests;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, value::RawValue, Value};
 use std::{

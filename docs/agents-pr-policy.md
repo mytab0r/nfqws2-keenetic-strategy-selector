@@ -45,3 +45,13 @@ See `.github/pull_request_template.md` for the checklist every PR must satisfy.
 - `allow_rebase_merge: true` (default, unchanged)
 - No branch protection on `n2s` or `gh-pages`
 - No merge queue
+## Проверка перед коммитом
+
+Проверять надо ровно то, что собирает продукт, а не то, что собирается по умолчанию:
+
+```
+cargo clippy --locked --all-targets -- -D warnings
+cargo check --locked --no-default-features --features nfqws2-strategy/compact -p nfqws2-strategy
+```
+
+`--all-targets` ловит тестовые цели, `--features nfqws2-strategy/compact` — роутерную сборку. За 2026-12-11 три агента отчитались «зелёно», проверив одну цель без фич: дважды это стоило сломанной сборки, один раз — поломки в тестах.

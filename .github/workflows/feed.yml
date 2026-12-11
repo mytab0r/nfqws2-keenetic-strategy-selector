@@ -26,7 +26,7 @@ jobs:
       - name: Extract version from CHANGELOG
         id: version
         run: |
-          VERSION=$(grep -E '^## \[[0-9]' .development/next/rust/CHANGELOG.md | head -1 | sed -E 's/## \[([^\]]+)\].*/\1/')
+          VERSION=$(grep -E '^## \[v?[0-9]' .development/next/rust/CHANGELOG.md | head -1 | sed -E 's/## \[([^\]]+)\].*/\1/')
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Version: $VERSION"
 

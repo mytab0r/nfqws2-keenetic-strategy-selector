@@ -6,3 +6,6 @@ publish = false
 
 [dependencies]
 nfqws2-core = { path = "../core" }
+
+[lints]
+workspace = true

@@ -27,3 +27,6 @@ signal-hook-registry = "1"
 rcgen = { version="0.14",default-features=false,features=["ring","crypto"] }
 rustls = { version="0.23",default-features=false,features=["std","ring","tls12"] }
 base64ct = { version="1",features=["alloc"] }
+
+[lints]
+workspace = true

@@ -216,11 +216,11 @@ fn exact(tokens: &[&str], endpoint: SocketAddr, incoming: bool) -> bool {
     let mut host = false;
     let mut protocol = false;
     let mut number = false;
-    let mut pairs = tokens.chunks_exact(2);
-    if !pairs.remainder().is_empty() {
+    let (pairs, rest) = tokens.as_chunks::<2>();
+    if !rest.is_empty() {
         return false;
     }
-    pairs.all(|v| match v {
+    pairs.iter().all(|v| match v {
         ["-p", "udp"] if !protocol => {
             protocol = true;
             true

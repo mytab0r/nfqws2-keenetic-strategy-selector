@@ -11,3 +11,6 @@ memmap2 = "0.9"
 tempfile = "3"
 zip = { version = "9.1", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", features = ["rust_backend"] }
+
+[lints]
+workspace = true

@@ -1,4 +1,9 @@
 //! Single source of truth for repository and feed constants.
+//!
+//! Часть значений нужна только сборке `compact`, поэтому без неё они выглядят
+//! неиспользуемыми; держим их здесь, чтобы адрес фида и имена пакетов не
+//! разъезжались по коду.
+#![allow(dead_code)]
 //! All code and shell scripts must reference these values instead of hardcoding.
 
 /// Our repository (not upstream).

@@ -13,3 +13,9 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Nightly clippy suggests as_chunks for constant-size chunks_exact. The rewrite is
+# churn with no behaviour change, and the suggestion itself changes between nightly
+# builds, so the workspace allows exactly that lint instead of chasing it per file.
+[workspace.lints.clippy]
+chunks_exact_to_as_chunks = "allow"

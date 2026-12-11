@@ -481,14 +481,11 @@ fn ipt_with(
         return Err(io::ErrorKind::TimedOut.into());
     }
     let mut refs = Vec::with_capacity(args.len() + 2);
-    match wait {
-        Some(value) => {
-            refs.push("-w");
-            if !value.is_empty() {
-                refs.push(value);
-            }
+    if let Some(value) = wait {
+        refs.push("-w");
+        if !value.is_empty() {
+            refs.push(value);
         }
-        None => {}
     }
     refs.extend(args.iter().map(String::as_str));
     runner.run(

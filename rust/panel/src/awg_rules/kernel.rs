@@ -1316,7 +1316,9 @@ async fn worker(s: &Shared) -> watch::Sender<usize> {
                                 &format!("ревизия {} успешно применена", saved_rev),
                             );
                             // Clear resync state on success
-                            RESYNC_STATE.lock().map(|mut g| *g = None);
+                            if let Ok(mut g) = RESYNC_STATE.lock() {
+                                *g = None;
+                            }
                         }
                         Err(e) => {
                             state.logs.append(

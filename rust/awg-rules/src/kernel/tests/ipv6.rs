@@ -1284,7 +1284,6 @@ fn zone_ipv6_an_offline_probe_cannot_carry_is_dropped_instead_of_failing_the_app
         match selector.dest.family() {
             Family::V4 => v4_owner = Some(owner),
             Family::V6 => v6_owner = Some(owner),
-            _ => {}
         }
     }
     assert_eq!(v4_owner, Some(Some("awg0".to_string())));

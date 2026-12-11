@@ -36,3 +36,6 @@ socket2 = { version = "0.6", features = ["all"] }
 tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
 rcgen = { version = "0.14", default-features = false, features=["ring","crypto"] }
+
+[lints]
+workspace = true

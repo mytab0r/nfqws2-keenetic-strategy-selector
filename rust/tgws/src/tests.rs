@@ -373,7 +373,8 @@ async fn legacy_websocket_eof_finishes_fragmented_packet_before_close() {
             let mut wire = ws.into_inner();
             init_seen.send(()).unwrap();
 
-            let mut chunks = expected.chunks_exact(16384);
+            let full = expected.len() - expected.len() % 16384;
+            let mut chunks = expected[..full].chunks(16384);
             let mut observed_first = Some(fragment_seen);
             for chunk in &mut chunks {
                 let (header, mut bytes) = read_masked_frame(&mut wire, 16384).await;
@@ -387,7 +388,7 @@ async fn legacy_websocket_eof_finishes_fragmented_packet_before_close() {
             let (header, mut bytes) = read_masked_frame(&mut wire, 16384).await;
             assert_eq!(header, 0x80, "tail must be a final continuation");
             decrypt.apply_keystream(&mut bytes);
-            assert_eq!(bytes, chunks.remainder());
+            assert_eq!(bytes, &expected[full..]);
             let (header, empty) = read_masked_frame(&mut wire, 0).await;
             assert_eq!(header, 0x88);
             assert!(empty.is_empty());

@@ -27,3 +27,6 @@ windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt","time","test-util"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring","crypto"] }
+
+[lints]
+workspace = true

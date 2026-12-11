@@ -8,3 +8,6 @@ publish = false
 nfqws2-config = { path = "../config" }
 serde_json.workspace = true
 sha2 = "0.11"
+
+[lints]
+workspace = true

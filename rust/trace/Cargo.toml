@@ -13,3 +13,6 @@ nfqws2-monitor = { path = "../monitor" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[lints]
+workspace = true

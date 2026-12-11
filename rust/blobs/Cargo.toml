@@ -12,3 +12,6 @@ tempfile = "3"
 zip = { version = "9.1", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", features = ["rust_backend"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
+
+[lints]
+workspace = true

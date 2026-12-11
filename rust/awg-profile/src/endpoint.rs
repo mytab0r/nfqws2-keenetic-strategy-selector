@@ -196,7 +196,7 @@ fn query_host(
     // A firmware resolver may keep running after the caller's deadline.
     static RESOLVING: AtomicUsize = AtomicUsize::new(0);
     RESOLVING
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
             (n < 2).then_some(n + 1)
         })
         .map_err(|_| io::Error::new(io::ErrorKind::WouldBlock, "служба DNS занята"))?;

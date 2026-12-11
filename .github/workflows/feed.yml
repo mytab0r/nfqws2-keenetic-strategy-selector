@@ -25,7 +25,7 @@ jobs:
       - name: Extract version from CHANGELOG
         id: version
         run: |
-          VERSION=$(grep -E '^## \[[0-9]' CHANGELOG.md | head -1 | sed -E 's/## \[([^\]]+)\].*/\1/')
+          VERSION=$(grep -E '^## \[[0-9]' .development/next/rust/CHANGELOG.md | head -1 | sed -E 's/## \[([^\]]+)\].*/\1/')
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Version: $VERSION"
 
@@ -48,14 +48,15 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: .development/next/rust/frontend/package-lock.json
 
       - name: Build frontend (compact)
         run: |
-          npm --prefix frontend ci
-          npm --prefix frontend run build:compact
+          npm --prefix .development/next/rust/frontend ci
+          npm --prefix .development/next/rust/frontend run build:compact
 
       - name: Build Rust compact panel for mipsel
+        working-directory: .development/next/rust
         run: |
           sh scripts/build-rust-compact.sh mipsel mipsel-3.4_kn "${{ steps.version.outputs.version }}"
 
@@ -63,7 +64,7 @@ jobs:
         run: |
           mkdir -p feed-stage/mipsel-3.4_kn
           # Copy new version feed
-          cp -r dist/rust-feeds/mipsel-3.4_kn/${{ steps.version.outputs.version }}/* feed-stage/mipsel-3.4_kn/
+          cp -r .development/next/rust/dist/rust-feeds/mipsel-3.4_kn/${{ steps.version.outputs.version }}/* feed-stage/mipsel-3.4_kn/
 
       - name: Merge with existing gh-pages feed
         id: merge
@@ -120,7 +121,7 @@ jobs:
           set -eu
           VERSION="${{ steps.version.outputs.version }}"
           TAG="v$VERSION"
-          NOTES=$(sh scripts/release-notes.sh "$VERSION" CHANGELOG.md)
+          NOTES=$(sh .development/next/rust/scripts/release-notes.sh "$VERSION" .development/next/rust/CHANGELOG.md)
           echo "notes<<EOF" >> $GITHUB_OUTPUT
           echo "$NOTES" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
@@ -143,7 +144,7 @@ jobs:
           VERSION="${{ steps.version.outputs.version }}"
           TAG="v$VERSION"
           # Upload all 7 ipks + Packages.gz from the new version directory
-          for f in dist/rust-feeds/mipsel-3.4_kn/$VERSION/*.ipk dist/rust-feeds/mipsel-3.4_kn/$VERSION/Packages.gz; do
+          for f in .development/next/rust/dist/rust-feeds/mipsel-3.4_kn/$VERSION/*.ipk .development/next/rust/dist/rust-feeds/mipsel-3.4_kn/$VERSION/Packages.gz; do
             if [ -f "$f" ]; then
               echo "Uploading $f"
               gh release upload "$TAG" --repo mytab0r/nfqws2-keenetic-strategy-selector "$f" --clobber
@@ -163,4 +164,4 @@ jobs:
         run: |
           echo "Release URL: https://github.com/mytab0r/nfqws2-keenetic-strategy-selector/releases/tag/v${{ steps.version.outputs.version }}"
           echo "Release notes (first 2 lines):"
-          zcat feed-stage/mipsel-3.4_kn/Packages.gz | head -20
+          echo "${{ steps.release.outputs.notes }}" | head -2

@@ -2240,7 +2240,7 @@ impl Runtime {
                                 if !routed_endpoint_initial_pending(row)?
                                     || routing_direct_literal_pool(row)?.is_none()
                                 {
-                                    return Err(io::ErrorKind::WouldBlock.into());
+                                    return Ok(());
                                 }
                                 if owned
                                     .get(id)
@@ -2265,7 +2265,7 @@ impl Runtime {
                             Ok(RoutedEndpointLaunch::Primary) => Some(None),
                             Ok(RoutedEndpointLaunch::Alternate(endpoint)) => Some(Some(endpoint)),
                             Ok(RoutedEndpointLaunch::Waiting) => {
-                                return Err(io::ErrorKind::WouldBlock.into())
+                                return Ok(())
                             }
                             Err(error) if error.kind() == io::ErrorKind::Unsupported => None,
                             Err(error) => {

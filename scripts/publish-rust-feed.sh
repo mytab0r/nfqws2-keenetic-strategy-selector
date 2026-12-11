@@ -1,6 +1,6 @@
 #!/bin/sh
 # Publish one built Rust feed version into the personal opkg feed.
-# Layout: root (router feed), stable/ and dev/ (panel update channels).
+# Layout: mipsel-3.4_kn (the feed the router uses), stable/ and dev/ (panel channels).
 # Usage: sh scripts/publish-rust-feed.sh <version> [feed-checkout]
 set -eu
 version=${1:?usage: publish-rust-feed.sh VERSION [feed-checkout]}
@@ -10,7 +10,7 @@ feed=${2:-/tmp/feed}
 [ -d "$src" ] || { echo "no build for $version: $src" >&2; exit 2; }
 [ -d "$feed/.git" ] || { echo "feed checkout missing: $feed" >&2; exit 2; }
 
-for dest in "" stable/mipsel-3.4_kn dev/mipsel-3.4_kn; do
+for dest in mipsel-3.4_kn stable/mipsel-3.4_kn dev/mipsel-3.4_kn; do
     dir="$feed/$dest"
     mkdir -p "$dir"
     cp "$src"/*.ipk "$dir/"

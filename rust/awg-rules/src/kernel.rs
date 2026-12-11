@@ -210,25 +210,34 @@ impl Journal {
         };
         journal.validated()
     }
-    fn validated(self) -> io::Result<Self> {
-        let journal = self;
-        if journal.preparing.len() > LEGACY_PREPARATIONS + 1
-            || !boot_valid(&journal.boot)
-            || !journal.committed.offline.is_empty()
-            || !journal.committed.selected.is_empty()
+    fn validated(mut self) -> io::Result<Self> {
+        if self.preparing.len() > LEGACY_PREPARATIONS + 1
+            || !boot_valid(&self.boot)
+            || !self.committed.offline.is_empty()
+            || !self.committed.selected.is_empty()
         {
             return Err(err("повреждена запись владения маршрутами"));
         }
-        for plan in journal.unique_generations() {
+        for plan in [&mut self.installed, &mut self.committed]
+            .into_iter()
+            .chain(&mut self.preparing)
+        {
+            if plan.validate().is_ok() {
+                continue;
+            }
+            // A snapshot written by an older build can carry reserve rows for
+            // selectors it no longer routes. Those rows can never be applied, so
+            // drop them and keep the rest of the ownership record.
+            plan.prune_unrouted();
             plan.validate()?;
         }
-        if journal.preparing.len() > LEGACY_PREPARATIONS
-            && journal.preparing.last().map(Snapshot::as_ref)
-                != Some(&journal.committed.guards_only())
+        if self.preparing.len() > LEGACY_PREPARATIONS
+            && self.preparing.last().map(Snapshot::as_ref)
+                != Some(&self.committed.guards_only())
         {
             return Err(err("повреждена точка восстановления маршрутных правил"));
         }
-        Ok(journal)
+        Ok(self)
     }
     fn claims(&self) -> BTreeSet<Object> {
         let mut set = objects(&self.installed);

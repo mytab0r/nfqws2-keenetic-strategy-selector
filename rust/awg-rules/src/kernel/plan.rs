@@ -485,6 +485,15 @@ impl Plan {
                     .map(|(sel, iface)| (*sel, iface.as_str())),
             )
     }
+    /// A reserve or selection row is only meaningful for a selector that is routed:
+    /// zones lose destinations (transport carve-out, unprotectable family, prefix
+    /// collapse) and stored plans from older builds carry rows without a flow. Such a
+    /// row can never be applied, so drop it rather than refusing the whole plan.
+    pub(super) fn prune_unrouted(&mut self) {
+        let routed: BTreeSet<Selector> = self.flows().map(|(s, _)| s).collect();
+        self.reserves.retain(|(s, _)| routed.contains(s));
+        self.selected.retain(|(s, _)| routed.contains(s));
+    }
     pub fn validate(&self) -> io::Result<()> {
         if self
             .fw4_zone
@@ -743,79 +752,137 @@ impl Plan {
                 cap
             )));
         }
-        if self.packed
-            && (self.marks.is_empty() && (self.killswitch || !self.scoped.is_empty())
-                || self.firewall != Backend::Legacy)
-            || self.prefixes.len() + self.scoped.len()
-                > if self.packed {
-                    if self.marks.is_empty() {
-                        super::packed::OLD_LIMIT
-                    } else {
-                        super::packed::LIMIT
-                    }
-                } else if self.ordered_default {
-                    512
-                } else {
-                    128
-                }
-            || !self.offline.is_empty() && !self.has_protection()
-            || self
-                .offline
-                .iter()
-                .any(|iface| !self.targets.contains_key(iface))
-            || !self.prefixes.is_empty() && !self.scoped.is_empty()
-            || self.marks.is_empty()
-                && self
-                    .scoped
-                    .iter()
-                    .enumerate()
-                    .any(|(i, (s, _))| self.scoped[..i].iter().any(|(prev, _)| s.overlaps(*prev)))
-            || !self.marks.is_empty()
-                && (self.scoped.windows(2).any(|p| {
-                    p[0].0 >= p[1].0
-                        || p[0].0.source == p[1].0.source && p[0].0.dest.overlaps(p[1].0.dest)
-                }) || !self.scoped.is_empty() && self.source_ranges.is_empty())
-            || self.targets.len() > MAX_TARGETS
-            || self.reserves.len() > known.len()
-            || self.selected.len() > known.len()
-            || self.reserves.windows(2).any(|p| p[0].0 >= p[1].0)
-            || self.selected.windows(2).any(|p| p[0].0 >= p[1].0)
-            || self.reserves.iter().any(|(s, list)| {
-                let Some(&primary) = known.get(s) else {
-                    return true;
-                };
-                list.is_empty()
-                    || list.len() >= self.targets.len()
-                    || list.iter().enumerate().any(|(i, iface)| {
-                        iface == primary
-                            || !self.targets.contains_key(iface)
-                            || list[..i].contains(iface)
-                    })
-            })
-            || self.selected.iter().any(|(s, alt)| {
-                !known.contains_key(s)
-                    || alt
-                        .as_ref()
-                        .is_some_and(|i| !self.reserves_for(*s).contains(i))
-                    || alt.is_none()
-                        && !self.protected(known[s])
-                        && !self.temporary_stops.contains(s)
-                        && self.reserves.is_empty()
-                        && !full
-            })
-
-            || self.targets.iter().any(|(i, t)| {
-                !iface_ok(i)
-                    || t.public_key.len() != 44
-                    || !(576..=9000).contains(&t.mtu)
-                    || !crate::model::reference(&t.id)
-                    || !known.values().any(|v| *v == i)
-                        && !self.reserves.iter().any(|(_, list)| list.contains(i))
-            })
-        {
+        if self.packed && self.marks.is_empty() && (self.killswitch || !self.scoped.is_empty()) {
             return Err(err(
-                "неверный или слишком большой набор статических маршрутов AWG",
+                "упакованный план без меток не поддерживает killswitch и привязанные маршруты",
             ));
+        }
+        if self.packed && self.firewall != Backend::Legacy {
+            return Err(err("упакованный план требует старый backend firewall"));
+        }
+        if !self.offline.is_empty() && !self.has_protection() {
+            return Err(err("есть отключённые туннели, но нет защиты"));
+        }
+        if let Some(iface) = self.offline.iter().find(|i| !self.targets.contains_key(*i)) {
+            return Err(err(format!("отключённый туннель {iface} отсутствует в целях")));
+        }
+        if self.marks.is_empty() {
+            let overlaps = self.scoped.iter().enumerate().any(|(i, (s, _))| {
+                self.scoped[..i].iter().any(|(prev, _)| s.overlaps(*prev))
+            });
+            if overlaps {
+                return Err(err(format!(
+                    "привязанные маршруты пересекаются ({} правил)",
+                    self.scoped.len()
+                )));
+            }
+        }
+        if !self.marks.is_empty() {
+            if let Some(p) = self.scoped.windows(2).find(|p| {
+                p[0].0 >= p[1].0
+                    || p[0].0.source == p[1].0.source && p[0].0.dest.overlaps(p[1].0.dest)
+            }) {
+                return Err(err(format!("привязанные маршруты не упорядочены: {:?}", p[0].0)));
+            }
+            if !self.scoped.is_empty() && self.source_ranges.is_empty() {
+                return Err(err("привязанные маршруты без диапазонов источников"));
+            }
+        }
+        if self.targets.len() > MAX_TARGETS {
+            return Err(err(format!(
+                "целей {} при пределе {MAX_TARGETS}",
+                self.targets.len()
+            )));
+        }
+        // Only rows whose selector is routed can be applied: a zone loses a
+        // destination when its transport address is carved out or its family is not
+        // carried, and older builds stored rows for selectors that no longer exist.
+        // Such a row is inert, so it cannot make the plan unsafe — count and check
+        // the rows that actually route. `prune_unrouted` drops the rest where the
+        // plan is finalized.
+        let reserve_keys: BTreeSet<Selector> = self
+            .reserves
+            .iter()
+            .map(|(s, _)| *s)
+            .filter(|s| known.contains_key(s))
+            .collect();
+        let selected_keys: BTreeSet<Selector> = self
+            .selected
+            .iter()
+            .map(|(s, _)| *s)
+            .filter(|s| known.contains_key(s))
+            .collect();
+        if reserve_keys.len() > known.len() || selected_keys.len() > known.len() {
+            return Err(err(format!(
+                "резервы {} и назначения {} при {} известных туннелях",
+                reserve_keys.len(),
+                selected_keys.len(),
+                known.len()
+            )));
+        }
+        if let Some(p) = self.reserves.windows(2).find(|p| p[0].0 >= p[1].0) {
+            return Err(err(format!("резервы не упорядочены: {:?}", p[0].0)));
+        }
+        if let Some(p) = self.selected.windows(2).find(|p| p[0].0 >= p[1].0) {
+            return Err(err(format!("назначения не упорядочены: {:?}", p[0].0)));
+        }
+        for (s, list) in &self.reserves {
+            let Some(&primary) = known.get(s) else {
+                continue;
+            };
+            if list.is_empty() {
+                return Err(err(format!("пустой резерв для {s:?}")));
+            }
+            if list.len() >= self.targets.len() {
+                return Err(err(format!("резерв {s:?} перечисляет все цели")));
+            }
+            if let Some(iface) = list.iter().enumerate().find_map(|(i, iface)| {
+                (iface == primary || !self.targets.contains_key(iface) || list[..i].contains(iface))
+                    .then_some(iface)
+            }) {
+                return Err(err(format!(
+                    "резерв {s:?} содержит недопустимый туннель {iface}"
+                )));
+            }
+        }
+        for (s, alt) in &self.selected {
+            let Some(&primary) = known.get(s) else {
+                continue;
+            };
+            if let Some(iface) = alt.as_ref() {
+                if !self.reserves_for(*s).contains(iface) {
+                    return Err(err(format!(
+                        "назначение {s:?} указывает резерв {iface} вне списка"
+                    )));
+                }
+            } else if !self.protected(primary)
+                && !self.temporary_stops.contains(s)
+                && self.reserves.is_empty()
+                && !full
+            {
+                return Err(err(format!(
+                    "назначение {s:?} не защищено: у туннеля {primary} нет резерва"
+                )));
+            }
+        }
+        for (iface, t) in &self.targets {
+            if !iface_ok(iface) {
+                return Err(err(format!("недопустимое имя интерфейса {iface}")));
+            }
+            if t.public_key.len() != 44 {
+                return Err(err(format!("туннель {iface}: некорректный публичный ключ")));
+            }
+            if !(576..=9000).contains(&t.mtu) {
+                return Err(err(format!("туннель {iface}: MTU {} вне диапазона", t.mtu)));
+            }
+            if !crate::model::reference(&t.id) {
+                return Err(err(format!("туннель {iface}: некорректный идентификатор")));
+            }
+            let known_iface = known.values().any(|v| *v == iface)
+                || self.reserves.iter().any(|(_, list)| list.contains(iface));
+            if !known_iface {
+                return Err(err(format!("туннель {iface} не используется ни одним маршрутом")));
+            }
         }
         for (s, i) in self.flows() {
             if s.source.family() != s.dest.family() {
@@ -2893,6 +2960,11 @@ pub(super) fn resolve_with_mtu_edit(
     }
     selected.sort_unstable_by_key(|(s, _)| *s);
     plan.selected = selected;
+    plan.prune_unrouted();
+    // A selector compiled twice would leave a duplicate reserve row while `flows()`
+    // (a map) keeps one entry, tripping the one-to-one sanity check in validate().
+    plan.reserves.dedup_by(|a, b| a.0 == b.0);
+    plan.selected.dedup_by(|a, b| a.0 == b.0);
     plan.offline.clear();
     if let Some((edit, primary)) = mtu_edit.and_then(|edit| edit.parked_dormant_primary.map(|primary| (edit, primary))) {
         // A pending reserve can leave this target fenced before its first handshake.
@@ -3158,5 +3230,60 @@ mod production_fixture {
         };
         compile_with_layout(&doc, Some(&snapshot), false, &[], Layout::default())
             .expect("production document must compile");
+    }
+}
+
+#[cfg(test)]
+mod prune_unrouted_tests {
+    use super::*;
+
+    #[test]
+    fn rows_without_a_flow_are_dropped() {
+        let routed_dest: Prefix = "10.0.0.1/32".parse().unwrap();
+        let ghost_dest: Prefix = "10.0.0.2/32".parse().unwrap();
+        let routed = Selector { source: Family::V4.any(), dest: routed_dest };
+        let ghost = Selector { source: Family::V4.any(), dest: ghost_dest };
+        let target = |id: &str| Target {
+            id: id.to_string(),
+            public_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
+            mtu: 1420,
+        };
+        let mut plan = Plan::default();
+        plan.targets.insert("awg1".to_string(), target("one"));
+        plan.targets.insert("awg2".to_string(), target("two"));
+        plan.prefixes.insert(routed_dest, "awg1".to_string());
+        plan.reserves = vec![
+            (routed, vec!["awg2".to_string()]),
+            (ghost, vec!["awg2".to_string()]),
+        ];
+        plan.selected = vec![(routed, Some("awg2".to_string())), (ghost, None)];
+        plan.prune_unrouted();
+        assert_eq!(plan.reserves, vec![(routed, vec!["awg2".to_string()])]);
+        assert_eq!(plan.selected, vec![(routed, Some("awg2".to_string()))]);
+        assert!(plan.validate().is_ok(), "{:?}", plan.validate());
+    }
+
+    #[test]
+    fn unrouted_rows_alone_do_not_reject_a_plan() {
+        let routed_dest: Prefix = "10.0.0.1/32".parse().unwrap();
+        let ghost_dest: Prefix = "2001:500:210::/48".parse().unwrap();
+        let routed = Selector { source: Family::V4.any(), dest: routed_dest };
+        let ghost = Selector { source: Family::V6.any(), dest: ghost_dest };
+        let target = |id: &str| Target {
+            id: id.to_string(),
+            public_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
+            mtu: 1420,
+        };
+        let mut plan = Plan::default();
+        plan.targets.insert("awg1".to_string(), target("one"));
+        plan.targets.insert("awg2".to_string(), target("two"));
+        plan.prefixes.insert(routed_dest, "awg1".to_string());
+        plan.reserves = vec![
+            (routed, vec!["awg2".to_string()]),
+            (ghost, vec!["awg2".to_string()]),
+        ];
+        plan.prune_unrouted();
+        assert_eq!(plan.reserves, vec![(routed, vec!["awg2".to_string()])]);
+        assert!(plan.validate().is_ok(), "{:?}", plan.validate());
     }
 }

@@ -1,0 +1,210 @@
+name: Security sweep
+
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  security-events: read
+
+jobs:
+  security-sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Query Dependabot alerts
+        id: dependabot
+        run: |
+          TOKEN="${{ github.token }}"
+          OWNER="mytab0r"
+          REPO="nfqws2-keenetic-strategy-selector"
+          resp=$(curl -s -w "\n%{http_code}" -H "Authorization: Bearer $TOKEN" \
+            "https://api.github.com/repos/$OWNER/$REPO/dependabot/alerts?state=open&per_page=100")
+          http_code=$(echo "$resp" | tail -n1)
+          body=$(echo "$resp" | sed '$d')
+          echo "$body" > dependabot.json
+          echo "http_code=$http_code" >> $GITHUB_OUTPUT
+
+      - name: Query code scanning alerts
+        id: code-scanning
+        run: |
+          TOKEN="${{ github.token }}"
+          OWNER="mytab0r"
+          REPO="nfqws2-keenetic-strategy-selector"
+          resp=$(curl -s -w "\n%{http_code}" -H "Authorization: Bearer $TOKEN" \
+            "https://api.github.com/repos/$OWNER/$REPO/code-scanning/alerts?state=open&per_page=100")
+          http_code=$(echo "$resp" | tail -n1)
+          body=$(echo "$resp" | sed '$d')
+          echo "$body" > code-scanning.json
+          echo "http_code=$http_code" >> $GITHUB_OUTPUT
+
+      - name: Query secret scanning alerts
+        id: secret-scanning
+        run: |
+          TOKEN="${{ github.token }}"
+          OWNER="mytab0r"
+          REPO="nfqws2-keenetic-strategy-selector"
+          resp=$(curl -s -w "\n%{http_code}" -H "Authorization: Bearer $TOKEN" \
+            "https://api.github.com/repos/$OWNER/$REPO/secret-scanning/alerts?state=open&per_page=100")
+          http_code=$(echo "$resp" | tail -n1)
+          body=$(echo "$resp" | sed '$d')
+          echo "$body" > secret-scanning.json
+          echo "http_code=$http_code" >> $GITHUB_OUTPUT
+
+      - name: Generate report and sync issue
+        uses: actions/github-script@v7
+        env:
+          DEPENDABOT_FILE: dependabot.json
+          DEPENDABOT_CODE: ${{ steps.dependabot.outputs.http_code }}
+          CODE_SCANNING_FILE: code-scanning.json
+          CODE_SCANNING_CODE: ${{ steps.code-scanning.outputs.http_code }}
+          SECRET_SCANNING_FILE: secret-scanning.json
+          SECRET_SCANNING_CODE: ${{ steps.secret-scanning.outputs.http_code }}
+        with:
+          script: |
+            const fs = require('fs');
+    
+            const owner = 'mytab0r';
+            const repo = 'nfqws2-keenetic-strategy-selector';
+
+            function parseAlerts(file, code) {
+              if (code === '403' || code === '404') {
+                return { note: `Endpoint returned ${code}`, items: [] };
+              }
+              try {
+                const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+                return { note: '', items: data };
+              } catch {
+                return { note: 'Failed to parse response', items: [] };
+              }
+            }
+
+            const dependabot = parseAlerts(process.env.DEPENDABOT_FILE, process.env.DEPENDABOT_CODE);
+            const codeScanning = parseAlerts(process.env.CODE_SCANNING_FILE, process.env.CODE_SCANNING_CODE);
+            const secretScanning = parseAlerts(process.env.SECRET_SCANNING_FILE, process.env.SECRET_SCANNING_CODE);
+
+            // Code scanning reports severity under rule.severity, but default setup
+            // also uses rule.security_severity_level, and dependabot nests it under
+            // security_advisory.severity. Try the known spots instead of one path,
+            // otherwise every alert silently counts as zero.
+            function severityOf(item) {
+              const spots = [
+                item.rule?.security_severity_level,
+                item.rule?.severity,
+                item.security_advisory?.severity,
+                item.severity,
+              ];
+              for (const spot of spots) {
+                const sev = String(spot || '').toLowerCase();
+                if (sev) return sev;
+              }
+              return '';
+            }
+
+            function countBySeverity(items) {
+              const counts = { critical: 0, high: 0, medium: 0, low: 0 };
+              for (const item of items) {
+                const sev = severityOf(item);
+                if (counts.hasOwnProperty(sev)) counts[sev]++;
+              }
+              return counts;
+            }
+
+            function formatTop(items, limit = 10, getPkg, getSev, getUrl) {
+              return items.slice(0, limit).map(item => {
+                const pkg = getPkg(item);
+                const sev = getSev(item);
+                const url = getUrl(item);
+                return `- \`${pkg}\` (${sev}) — ${url}`;
+              }).join('\n');
+            }
+
+            const depCounts = countBySeverity(dependabot.items);
+            const codeCounts = countBySeverity(codeScanning.items);
+            const secretCounts = countBySeverity(secretScanning.items);
+
+            const depTop = formatTop(dependabot.items, 10,
+              i => i.security_advisory?.package?.name || i.dependency?.package?.name || 'unknown',
+              i => i.security_advisory?.severity || 'unknown',
+              i => i.html_url || i.url || '');
+
+            const codeTop = formatTop(codeScanning.items, 10,
+              i => i.rule?.name || 'unknown',
+              i => i.rule?.severity || 'unknown',
+              i => i.html_url || '');
+
+            const secretTop = formatTop(secretScanning.items, 10,
+              i => i.secret_type || 'unknown',
+              i => 'secret',
+              i => i.html_url || '');
+
+            const timestamp = new Date().toISOString();
+
+            let body = `## Security sweep report (${timestamp})\n\n`;
+            body += `### Dependabot alerts\n`;
+            body += `| Critical | High | Medium | Low |\n|---|---|---|---|\n| ${depCounts.critical} | ${depCounts.high} | ${depCounts.medium} | ${depCounts.low} |\n`;
+            if (dependabot.note) body += `\n> ${dependabot.note}\n`;
+            if (depTop) body += `\n**Top 10:**\n${depTop}\n`;
+
+            body += `\n### Code scanning alerts\n`;
+            body += `| Critical | High | Medium | Low |\n|---|---|---|---|\n| ${codeCounts.critical} | ${codeCounts.high} | ${codeCounts.medium} | ${codeCounts.low} |\n`;
+            if (codeScanning.note) body += `\n> ${codeScanning.note}\n`;
+            if (codeTop) body += `\n**Top 10:**\n${codeTop}\n`;
+
+            body += `\n### Secret scanning alerts\n`;
+            body += `| Count |\n|---|\n| ${secretCounts.low} |\n`;
+            if (secretScanning.note) body += `\n> ${secretScanning.note}\n`;
+            if (secretTop) body += `\n**Top 10:**\n${secretTop}\n`;
+
+            const totalCritical = depCounts.critical + codeCounts.critical;
+            const totalHigh = depCounts.high + codeCounts.high;
+            const totalMedium = depCounts.medium + codeCounts.medium;
+            const totalLow = depCounts.low + codeCounts.low + secretCounts.low;
+
+            // Find existing issue
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'all', labels: ['security-sweep'], per_page: 10
+            });
+            const existing = issues.find(i => i.title === 'Security sweep');
+
+            // An endpoint we could not read is not a clean sweep: report it rather
+            // than hide the blind spot behind a closed issue.
+            const blind = [dependabot.note, codeScanning.note, secretScanning.note].filter(Boolean);
+            const alertsSeen = dependabot.items.length + codeScanning.items.length + secretScanning.items.length;
+            if (alertsSeen === 0 && blind.length === 0) {
+              if (existing) {
+                await github.rest.issues.update({
+                  owner, repo, issue_number: existing.number,
+                  state: 'closed',
+                  body: body + '\n\n---\n_All clean — issue closed automatically._'
+                });
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: existing.number,
+                  body: 'Sweep clean — closing.'
+                });
+                console.log('Closed existing security sweep issue');
+              } else {
+                console.log('No issues found and no existing issue to close');
+              }
+            } else {
+              if (existing) {
+                await github.rest.issues.update({
+                  owner, repo, issue_number: existing.number,
+                  state: 'open',
+                  body
+                });
+                console.log('Updated existing security sweep issue');
+              } else {
+                await github.rest.issues.create({
+                  owner, repo,
+                  title: 'Security sweep',
+                  body,
+                  labels: ['security-sweep']
+                });
+                console.log('Created new security sweep issue');
+              }
+            }

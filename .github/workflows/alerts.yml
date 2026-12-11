@@ -64,126 +64,125 @@ jobs:
           CODE_SCANNING_CODE: ${{ steps.code-scanning.outputs.http_code }}
           SECRET_SCANNING_FILE: secret-scanning.json
           SECRET_SCANNING_CODE: ${{ steps.secret-scanning.outputs.http_code }}
-        script: |
-          const fs = require('fs');
-          const { Octokit } = require('@octokit/rest');
-          const octokit = new Octokit({ auth: process.env.GITHUB_TOKEN });
+        with:
+          script: |
+            const fs = require('fs');
+    
+            const owner = 'mytab0r';
+            const repo = 'nfqws2-keenetic-strategy-selector';
 
-          const owner = 'mytab0r';
-          const repo = 'nfqws2-keenetic-strategy-selector';
-
-          function parseAlerts(file, code) {
-            if (code === '403' || code === '404') {
-              return { note: `Endpoint returned ${code}`, items: [] };
+            function parseAlerts(file, code) {
+              if (code === '403' || code === '404') {
+                return { note: `Endpoint returned ${code}`, items: [] };
+              }
+              try {
+                const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+                return { note: '', items: data };
+              } catch {
+                return { note: 'Failed to parse response', items: [] };
+              }
             }
-            try {
-              const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-              return { note: '', items: data };
-            } catch {
-              return { note: 'Failed to parse response', items: [] };
+
+            const dependabot = parseAlerts(process.env.DEPENDABOT_FILE, process.env.DEPENDABOT_CODE);
+            const codeScanning = parseAlerts(process.env.CODE_SCANNING_FILE, process.env.CODE_SCANNING_CODE);
+            const secretScanning = parseAlerts(process.env.SECRET_SCANNING_FILE, process.env.SECRET_SCANNING_CODE);
+
+            function countBySeverity(items, severityField = 'severity') {
+              const counts = { critical: 0, high: 0, medium: 0, low: 0 };
+              for (const item of items) {
+                const sev = (item[severityField] || '').toLowerCase();
+                if (counts.hasOwnProperty(sev)) counts[sev]++;
+              }
+              return counts;
             }
-          }
 
-          const dependabot = parseAlerts(process.env.DEPENDABOT_FILE, process.env.DEPENDABOT_CODE);
-          const codeScanning = parseAlerts(process.env.CODE_SCANNING_FILE, process.env.CODE_SCANNING_CODE);
-          const secretScanning = parseAlerts(process.env.SECRET_SCANNING_FILE, process.env.SECRET_SCANNING_CODE);
-
-          function countBySeverity(items, severityField = 'severity') {
-            const counts = { critical: 0, high: 0, medium: 0, low: 0 };
-            for (const item of items) {
-              const sev = (item[severityField] || '').toLowerCase();
-              if (counts.hasOwnProperty(sev)) counts[sev]++;
+            function formatTop(items, limit = 10, getPkg, getSev, getUrl) {
+              return items.slice(0, limit).map(item => {
+                const pkg = getPkg(item);
+                const sev = getSev(item);
+                const url = getUrl(item);
+                return `- \`${pkg}\` (${sev}) — ${url}`;
+              }).join('\n');
             }
-            return counts;
-          }
 
-          function formatTop(items, limit = 10, getPkg, getSev, getUrl) {
-            return items.slice(0, limit).map(item => {
-              const pkg = getPkg(item);
-              const sev = getSev(item);
-              const url = getUrl(item);
-              return `- \`${pkg}\` (${sev}) — ${url}`;
-            }).join('\n');
-          }
+            const depCounts = countBySeverity(dependabot.items, 'security_advisory.severity');
+            const codeCounts = countBySeverity(codeScanning.items, 'rule.severity');
+            const secretCounts = countBySeverity(secretScanning.items, 'secret_type');
 
-          const depCounts = countBySeverity(dependabot.items, 'security_advisory.severity');
-          const codeCounts = countBySeverity(codeScanning.items, 'rule.severity');
-          const secretCounts = countBySeverity(secretScanning.items, 'secret_type');
+            const depTop = formatTop(dependabot.items, 10,
+              i => i.security_advisory?.package?.name || i.dependency?.package?.name || 'unknown',
+              i => i.security_advisory?.severity || 'unknown',
+              i => i.html_url || i.url || '');
 
-          const depTop = formatTop(dependabot.items, 10,
-            i => i.security_advisory?.package?.name || i.dependency?.package?.name || 'unknown',
-            i => i.security_advisory?.severity || 'unknown',
-            i => i.html_url || i.url || '');
+            const codeTop = formatTop(codeScanning.items, 10,
+              i => i.rule?.name || 'unknown',
+              i => i.rule?.severity || 'unknown',
+              i => i.html_url || '');
 
-          const codeTop = formatTop(codeScanning.items, 10,
-            i => i.rule?.name || 'unknown',
-            i => i.rule?.severity || 'unknown',
-            i => i.html_url || '');
+            const secretTop = formatTop(secretScanning.items, 10,
+              i => i.secret_type || 'unknown',
+              i => 'secret',
+              i => i.html_url || '');
 
-          const secretTop = formatTop(secretScanning.items, 10,
-            i => i.secret_type || 'unknown',
-            i => 'secret',
-            i => i.html_url || '');
+            const timestamp = new Date().toISOString();
 
-          const timestamp = new Date().toISOString();
+            let body = `## Security sweep report (${timestamp})\n\n`;
+            body += `### Dependabot alerts\n`;
+            body += `| Critical | High | Medium | Low |\n|---|---|---|---|\n| ${depCounts.critical} | ${depCounts.high} | ${depCounts.medium} | ${depCounts.low} |\n`;
+            if (dependabot.note) body += `\n> ${dependabot.note}\n`;
+            if (depTop) body += `\n**Top 10:**\n${depTop}\n`;
 
-          let body = `## Security sweep report (${timestamp})\n\n`;
-          body += `### Dependabot alerts\n`;
-          body += `| Critical | High | Medium | Low |\n|---|---|---|---|\n| ${depCounts.critical} | ${depCounts.high} | ${depCounts.medium} | ${depCounts.low} |\n`;
-          if (dependabot.note) body += `\n> ${dependabot.note}\n`;
-          if (depTop) body += `\n**Top 10:**\n${depTop}\n`;
+            body += `\n### Code scanning alerts\n`;
+            body += `| Critical | High | Medium | Low |\n|---|---|---|---|\n| ${codeCounts.critical} | ${codeCounts.high} | ${codeCounts.medium} | ${codeCounts.low} |\n`;
+            if (codeScanning.note) body += `\n> ${codeScanning.note}\n`;
+            if (codeTop) body += `\n**Top 10:**\n${codeTop}\n`;
 
-          body += `\n### Code scanning alerts\n`;
-          body += `| Critical | High | Medium | Low |\n|---|---|---|---|\n| ${codeCounts.critical} | ${codeCounts.high} | ${codeCounts.medium} | ${codeCounts.low} |\n`;
-          if (codeScanning.note) body += `\n> ${codeScanning.note}\n`;
-          if (codeTop) body += `\n**Top 10:**\n${codeTop}\n`;
+            body += `\n### Secret scanning alerts\n`;
+            body += `| Count |\n|---|\n| ${secretCounts.low} |\n`;
+            if (secretScanning.note) body += `\n> ${secretScanning.note}\n`;
+            if (secretTop) body += `\n**Top 10:**\n${secretTop}\n`;
 
-          body += `\n### Secret scanning alerts\n`;
-          body += `| Count |\n|---|\n| ${secretCounts.low} |\n`;
-          if (secretScanning.note) body += `\n> ${secretScanning.note}\n`;
-          if (secretTop) body += `\n**Top 10:**\n${secretTop}\n`;
+            const totalCritical = depCounts.critical + codeCounts.critical;
+            const totalHigh = depCounts.high + codeCounts.high;
+            const totalMedium = depCounts.medium + codeCounts.medium;
+            const totalLow = depCounts.low + codeCounts.low + secretCounts.low;
 
-          const totalCritical = depCounts.critical + codeCounts.critical;
-          const totalHigh = depCounts.high + codeCounts.high;
-          const totalMedium = depCounts.medium + codeCounts.medium;
-          const totalLow = depCounts.low + codeCounts.low + secretCounts.low;
+            // Find existing issue
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'all', labels: ['security-sweep'], per_page: 10
+            });
+            const existing = issues.find(i => i.title === 'Security sweep');
 
-          // Find existing issue
-          const issues = await octokit.paginate(octokit.issues.listForRepo, {
-            owner, repo, state: 'all', labels: ['security-sweep'], per_page: 10
-          });
-          const existing = issues.find(i => i.title === 'Security sweep');
-
-          if (totalCritical === 0 && totalHigh === 0 && totalMedium === 0 && totalLow === 0) {
-            if (existing) {
-              await octokit.issues.update({
-                owner, repo, issue_number: existing.number,
-                state: 'closed',
-                body: body + '\n\n---\n_All clean — issue closed automatically._'
-              });
-              await octokit.issues.createComment({
-                owner, repo, issue_number: existing.number,
-                body: 'Sweep clean — closing.'
-              });
-              console.log('Closed existing security sweep issue');
+            if (totalCritical === 0 && totalHigh === 0 && totalMedium === 0 && totalLow === 0) {
+              if (existing) {
+                await github.rest.issues.update({
+                  owner, repo, issue_number: existing.number,
+                  state: 'closed',
+                  body: body + '\n\n---\n_All clean — issue closed automatically._'
+                });
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: existing.number,
+                  body: 'Sweep clean — closing.'
+                });
+                console.log('Closed existing security sweep issue');
+              } else {
+                console.log('No issues found and no existing issue to close');
+              }
             } else {
-              console.log('No issues found and no existing issue to close');
+              if (existing) {
+                await github.rest.issues.update({
+                  owner, repo, issue_number: existing.number,
+                  state: 'open',
+                  body
+                });
+                console.log('Updated existing security sweep issue');
+              } else {
+                await github.rest.issues.create({
+                  owner, repo,
+                  title: 'Security sweep',
+                  body,
+                  labels: ['security-sweep']
+                });
+                console.log('Created new security sweep issue');
+              }
             }
-          } else {
-            if (existing) {
-              await octokit.issues.update({
-                owner, repo, issue_number: existing.number,
-                state: 'open',
-                body
-              });
-              console.log('Updated existing security sweep issue');
-            } else {
-              await octokit.issues.create({
-                owner, repo,
-                title: 'Security sweep',
-                body,
-                labels: ['security-sweep']
-              });
-              console.log('Created new security sweep issue');
-            }
-          }

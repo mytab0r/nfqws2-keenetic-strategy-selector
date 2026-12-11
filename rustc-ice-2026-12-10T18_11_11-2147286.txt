@@ -1,0 +1,67 @@
+thread 'rustc' panicked at /rustc-dev/375b1431b7d89d1c2e2bc168c011848ae12b7d14/compiler/rustc_middle/src/verify_ich.rs:82:9:
+Found unstable fingerprints for evaluate_obligation(184d290d86c68ed0-a1a4c3e34f93c022): Ok(EvaluatedToOk)
+stack backtrace:
+   0:     0x702b1cbb29fb - <std[e0000199304a77bb]::backtrace::Backtrace>::create
+   1:     0x702b1cbb2945 - <std[e0000199304a77bb]::backtrace::Backtrace>::force_capture
+   2:     0x702b1bb9fdd5 - std[e0000199304a77bb]::panicking::update_hook::<alloc[f423f3121815f883]::boxed::Box<rustc_driver_impl[47292830eb6ec04e]::install_ice_hook::{closure#1}>>::{closure#0}
+   3:     0x702b1cbc68c2 - std[e0000199304a77bb]::panicking::panic_with_hook
+   4:     0x702b1cba80f2 - std[e0000199304a77bb]::panicking::panic_handler::{closure#0}
+   5:     0x702b1cb9eda9 - std[e0000199304a77bb]::sys::backtrace::__rust_end_short_backtrace::<std[e0000199304a77bb]::panicking::panic_handler::{closure#0}, !>
+   6:     0x702b1cba9a5d - __rustc[d994dce46cc2e841]::rust_begin_unwind
+   7:     0x702b1994e1ac - core[8e6704b3d39e2a0]::panicking::panic_fmt
+   8:     0x702b1c1879b6 - rustc_middle[4dc648c3c886519e]::verify_ich::incremental_verify_ich_failed
+   9:     0x702b1da5f62c - rustc_middle[4dc648c3c886519e]::verify_ich::incremental_verify_ich::<rustc_middle[4dc648c3c886519e]::query::erase::ErasedData<[u8; 2usize]>>
+  10:     0x702b1df6a233 - rustc_query_impl[1a2b09c0542d77c6]::execution::try_execute_query::<rustc_middle[4dc648c3c886519e]::query::caches::DefaultCache<rustc_type_ir[ab526171fda24e38]::canonical::CanonicalQueryInput<rustc_middle[4dc648c3c886519e]::ty::context::TyCtxt, rustc_middle[4dc648c3c886519e]::ty::ParamEnvAnd<rustc_middle[4dc648c3c886519e]::ty::predicate::Predicate>>, rustc_middle[4dc648c3c886519e]::query::erase::ErasedData<[u8; 2usize]>>, true>
+  11:     0x702b1df68cd3 - rustc_query_impl[1a2b09c0542d77c6]::query_impl::evaluate_obligation::execute_query_incr::__rust_end_short_backtrace
+  12:     0x702b1d8187c5 - <rustc_trait_selection[9af5e27d8902d7f2]::traits::fulfill::FulfillProcessor as rustc_data_structures[af5c7745213d1e48]::obligation_forest::ObligationProcessor>::process_obligation
+  13:     0x702b1d205b51 - <rustc_data_structures[af5c7745213d1e48]::obligation_forest::ObligationForest<rustc_trait_selection[9af5e27d8902d7f2]::traits::fulfill::PendingPredicateObligation>>::process_obligations::<rustc_trait_selection[9af5e27d8902d7f2]::traits::fulfill::FulfillProcessor>
+  14:     0x702b1e47b035 - rustc_hir_typeck[2bb3c2ae03b1b8b5]::typeck_with_inspect::{closure#0}
+  15:     0x702b1e477cf0 - rustc_query_impl[1a2b09c0542d77c6]::query_impl::typeck_root::invoke_provider_fn::__rust_begin_short_backtrace
+  16:     0x702b1d698eed - rustc_query_impl[1a2b09c0542d77c6]::execution::try_execute_query::<rustc_data_structures[af5c7745213d1e48]::vec_cache::VecCache<rustc_span[d58167f555b4684d]::def_id::LocalDefId, rustc_middle[4dc648c3c886519e]::query::erase::ErasedData<[u8; 8usize]>, rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepNodeIndex>, true>
+  17:     0x702b1e6c1617 - rustc_query_impl[1a2b09c0542d77c6]::execution::force_query_dep_node::<rustc_data_structures[af5c7745213d1e48]::vec_cache::VecCache<rustc_span[d58167f555b4684d]::def_id::LocalDefId, rustc_middle[4dc648c3c886519e]::query::erase::ErasedData<[u8; 8usize]>, rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepNodeIndex>>
+  18:     0x702b1e6c156d - <rustc_query_impl[1a2b09c0542d77c6]::dep_kind_vtables::make_dep_kind_vtable_for_query<rustc_query_impl[1a2b09c0542d77c6]::query_impl::typeck_root::VTableGetter>::{closure#0} as core[8e6704b3d39e2a0]::ops::function::FnOnce<(rustc_middle[4dc648c3c886519e]::ty::context::TyCtxt, rustc_middle[4dc648c3c886519e]::dep_graph::dep_node::DepNode, rustc_middle[4dc648c3c886519e]::dep_graph::serialized::SerializedDepNodeIndex)>>::call_once
+  19:     0x702b1d22845f - <rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepGraphData>::try_mark_previous_green
+  20:     0x702b1d228148 - <rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepGraphData>::try_mark_previous_green
+  21:     0x702b1d228148 - <rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepGraphData>::try_mark_previous_green
+  22:     0x702b1d228148 - <rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepGraphData>::try_mark_previous_green
+  23:     0x702b1d228148 - <rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepGraphData>::try_mark_previous_green
+  24:     0x702b1d228148 - <rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepGraphData>::try_mark_previous_green
+  25:     0x702b1d228148 - <rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepGraphData>::try_mark_previous_green
+  26:     0x702b1d439f4c - rustc_query_impl[1a2b09c0542d77c6]::execution::try_execute_query::<rustc_middle[4dc648c3c886519e]::query::caches::DefIdCache<rustc_middle[4dc648c3c886519e]::query::erase::ErasedData<[u8; 8usize]>>, true>
+  27:     0x702b1d4379ae - rustc_query_impl[1a2b09c0542d77c6]::query_impl::type_of::execute_query_incr::__rust_end_short_backtrace
+  28:     0x702b1d282d4b - <rustc_privacy[8befed8bbf90329d]::ReachEverythingInTheInterfaceVisitor>::ty
+  29:     0x702b1da443df - rustc_privacy[8befed8bbf90329d]::effective_visibilities
+  30:     0x702b1e3fc4c6 - rustc_query_impl[1a2b09c0542d77c6]::execution::try_execute_query::<rustc_middle[4dc648c3c886519e]::query::caches::SingleCache<rustc_middle[4dc648c3c886519e]::query::erase::ErasedData<[u8; 8usize]>>, true>
+  31:     0x702b1e3fbfef - rustc_query_impl[1a2b09c0542d77c6]::execution::force_query_dep_node::<rustc_middle[4dc648c3c886519e]::query::caches::SingleCache<rustc_middle[4dc648c3c886519e]::query::erase::ErasedData<[u8; 8usize]>>>
+  32:     0x702b1c6b203d - <rustc_query_impl[1a2b09c0542d77c6]::dep_kind_vtables::make_dep_kind_vtable_for_query<rustc_query_impl[1a2b09c0542d77c6]::query_impl::effective_visibilities::VTableGetter>::{closure#0} as core[8e6704b3d39e2a0]::ops::function::FnOnce<(rustc_middle[4dc648c3c886519e]::ty::context::TyCtxt, rustc_middle[4dc648c3c886519e]::dep_graph::dep_node::DepNode, rustc_middle[4dc648c3c886519e]::dep_graph::serialized::SerializedDepNodeIndex)>>::call_once
+  33:     0x702b1d22845f - <rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepGraphData>::try_mark_previous_green
+  34:     0x702b1d44715b - rustc_query_impl[1a2b09c0542d77c6]::execution::ensure_can_skip_execution::<rustc_data_structures[af5c7745213d1e48]::vec_cache::VecCache<rustc_span[d58167f555b4684d]::def_id::LocalDefId, rustc_middle[4dc648c3c886519e]::query::erase::ErasedData<[u8; 1usize]>, rustc_middle[4dc648c3c886519e]::dep_graph::graph::DepNodeIndex>>
+  35:     0x702b1d44bdcf - rustc_query_impl[1a2b09c0542d77c6]::query_impl::check_well_formed::execute_query_incr::__rust_end_short_backtrace
+  36:     0x702b1dfa1c8a - rustc_hir_analysis[3010f3fef62f96a3]::check::wfcheck::check_type_wf
+  37:     0x702b1dfa1b93 - rustc_query_impl[1a2b09c0542d77c6]::query_impl::check_type_wf::invoke_provider_fn::__rust_begin_short_backtrace
+  38:     0x702b1e7f45a1 - rustc_query_impl[1a2b09c0542d77c6]::execution::try_execute_query::<rustc_middle[4dc648c3c886519e]::query::caches::SingleCache<rustc_middle[4dc648c3c886519e]::query::erase::ErasedData<[u8; 1usize]>>, true>
+  39:     0x702b1e7f3f12 - rustc_query_impl[1a2b09c0542d77c6]::query_impl::check_type_wf::execute_query_incr::__rust_end_short_backtrace
+  40:     0x702b1da5a2da - rustc_hir_analysis[3010f3fef62f96a3]::check_crate
+  41:     0x702b1d78b6bf - rustc_interface[b0156300669411b]::passes::analysis
+  42:     0x702b1e0dbebb - rustc_query_impl[1a2b09c0542d77c6]::execution::try_execute_query::<rustc_middle[4dc648c3c886519e]::query::caches::SingleCache<rustc_middle[4dc648c3c886519e]::query::erase::ErasedData<[u8; 0usize]>>, true>
+  43:     0x702b1e0db67d - rustc_query_impl[1a2b09c0542d77c6]::query_impl::analysis::execute_query_incr::__rust_end_short_backtrace
+  44:     0x702b1e37bc89 - rustc_interface[b0156300669411b]::interface::run_compiler::<(), rustc_driver_impl[47292830eb6ec04e]::run_compiler::{closure#0}>::{closure#1}
+  45:     0x702b1e3cf13a - std[e0000199304a77bb]::sys::backtrace::__rust_begin_short_backtrace::<rustc_interface[b0156300669411b]::util::run_in_thread_with_globals<rustc_interface[b0156300669411b]::util::run_in_thread_pool_with_globals<rustc_interface[b0156300669411b]::interface::run_compiler<(), rustc_driver_impl[47292830eb6ec04e]::run_compiler::{closure#0}>::{closure#1}, ()>::{closure#0}, ()>::{closure#0}::{closure#0}, ()>
+  46:     0x702b1e3ceeed - <std[e0000199304a77bb]::thread::lifecycle::spawn_unchecked<rustc_interface[b0156300669411b]::util::run_in_thread_with_globals<rustc_interface[b0156300669411b]::util::run_in_thread_pool_with_globals<rustc_interface[b0156300669411b]::interface::run_compiler<(), rustc_driver_impl[47292830eb6ec04e]::run_compiler::{closure#0}>::{closure#1}, ()>::{closure#0}, ()>::{closure#0}::{closure#0}, ()>::{closure#1} as core[8e6704b3d39e2a0]::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+  47:     0x702b1e3d3310 - <std[e0000199304a77bb]::sys::thread::unix::Thread>::new::thread_start
+  48:     0x702b1fe3a1f5 - <unknown>
+  49:     0x702b1feba8ec - <unknown>
+  50:                0x0 - <unknown>
+
+
+rustc version: 1.99.0-nightly (375b1431b 2026-07-10)
+platform: x86_64-unknown-linux-gnu
+
+query stack during panic:
+#0 [evaluate_obligation] evaluating trait selection obligation `std::sync::poison::mutex::Mutex<dnsserver::routing::recent::Recent>: core::marker::Sync`
+#1 [typeck_root] type-checking `awg_profiles::deploy::active`
+#2 [type_of] computing type of `awg_profiles::deploy::active::{opaque#0}`
+#3 [effective_visibilities] checking effective visibilities
+#4 [check_type_wf] checking that types are well-formed
+#5 [analysis] running analysis passes on crate `nfqws2_strategy`
+end of query stack

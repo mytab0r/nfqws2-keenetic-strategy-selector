@@ -1,0 +1,80 @@
+[
+  {
+    "id": "google-doh",
+    "name": "Google · DoH",
+    "type": "doh",
+    "addr": "https://dns.google/dns-query"
+  },
+  {
+    "id": "google-dot",
+    "name": "Google · DoT",
+    "type": "dot",
+    "addr": "dns.google"
+  },
+  {
+    "id": "cloudflare-doh",
+    "name": "Cloudflare · DoH",
+    "type": "doh",
+    "addr": "https://cloudflare-dns.com/dns-query"
+  },
+  {
+    "id": "cloudflare-dot",
+    "name": "Cloudflare · DoT",
+    "type": "dot",
+    "addr": "one.one.one.one"
+  },
+  {
+    "id": "comss-doh",
+    "name": "Comss · DoH",
+    "type": "doh",
+    "addr": "https://dns.comss.one/dns-query"
+  },
+  {
+    "id": "yandex-doh",
+    "name": "Yandex · DoH",
+    "type": "doh",
+    "addr": "https://common.dot.dns.yandex.net/dns-query"
+  },
+  {
+    "id": "yandex-dot",
+    "name": "Yandex · DoT",
+    "type": "dot",
+    "addr": "common.dot.dns.yandex.net"
+  },
+  {
+    "id": "xboxdns-doh",
+    "name": "xbox-dns · DoH",
+    "type": "doh",
+    "addr": "https://xbox-dns.ru/dns-query"
+  },
+  {
+    "id": "xboxdns-dot",
+    "name": "xbox-dns · DoT",
+    "type": "dot",
+    "addr": "xbox-dns.ru"
+  },
+  {
+    "id": "geohide-doh",
+    "name": "GeoHide · DoH",
+    "type": "doh",
+    "addr": "https://dns.geohide.ru:8443/dns-query"
+  },
+  {
+    "id": "geohide-dot",
+    "name": "GeoHide · DoT",
+    "type": "dot",
+    "addr": "dns.geohide.ru"
+  },
+  {
+    "id": "adguard-doh",
+    "name": "AdGuard · DoH",
+    "type": "doh",
+    "addr": "https://dns.adguard-dns.com/dns-query"
+  },
+  {
+    "id": "adguard-dot",
+    "name": "AdGuard · DoT",
+    "type": "dot",
+    "addr": "dns.adguard-dns.com"
+  }
+]

@@ -1,0 +1,23 @@
+{
+  "buffer_size": 262144,
+  "cfproxy": true,
+  "cfproxy_h2_media": true,
+  "cfproxy_user_domain": "",
+  "cfproxy_user_domains": [],
+  "cfproxy_worker_domain": "",
+  "cfproxy_worker_domains": [],
+  "dc_redirects": {
+    "2": "149.154.167.220",
+    "4": "149.154.167.220"
+  },
+  "disable_secure": false,
+  "enabled": false,
+  "fake_tls_domain": "",
+  "force_test_dc": false,
+  "link_host": "",
+  "pool_size": 4,
+  "port": 1433,
+  "proxy_protocol": false,
+  "secret": "2c60ca24ab1b4659651a8d9f521bc2e4",
+  "sni_fronting": false
+}

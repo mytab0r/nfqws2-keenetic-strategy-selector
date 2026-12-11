@@ -1,0 +1,30 @@
+{
+  active_id: awg-10ea4ad60a64,
+  connection_refs: {},
+  pending_rules: [],
+  recovery_settings: {
+    fast_retry_seconds: 60,
+    handshake_timeout_seconds: 20,
+    retry_delay_seconds: 5,
+    slow_retry_after_seconds: 3600,
+    slow_retry_delay_seconds: 90
+  },
+  routing: {
+    domain_source: resolve,
+    killswitch: false,
+    mode: zones,
+    mtu: 1420,
+    sni_routing: true,
+    trace_enabled: false
+  },
+  routing_revision: 29,
+  servers: [],
+  version: test,
+  repo: Omn1z/nfqws2-keenetic-strategy-selector,
+  wan_ifaces: [],
+  main_queue: 1,
+  auth_enabled: false,
+  logging_enabled: true,
+  http_logs_enabled: false,
+  trace_mode: off
+}

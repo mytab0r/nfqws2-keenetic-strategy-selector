@@ -1,0 +1,725 @@
+{
+  "active_id": "awg-10ea4ad60a64",
+  "connection_refs": {},
+  "pending_rules": [],
+  "recovery_settings": {
+    "fast_retry_seconds": 60,
+    "handshake_timeout_seconds": 20,
+    "retry_delay_seconds": 5,
+    "slow_retry_after_seconds": 3600,
+    "slow_retry_delay_seconds": 90
+  },
+  "routing": {
+    "domain_source": "resolve",
+    "killswitch": false,
+    "mode": "zones",
+    "mtu": 1420,
+    "sni_routing": true,
+    "trace_enabled": false
+  },
+  "routing_revision": 29,
+  "servers": [
+    {
+      "config": {
+        "address": "172.16.0.1/24",
+        "client": {
+          "double_tunnel_mode": "last_resort",
+          "enabled": true,
+          "peer_id": "router",
+          "rust_managed": true,
+          "standby": false
+        },
+        "client_iface": "awg1",
+        "conn": {
+          "auth_kind": "",
+          "host": "",
+          "known_key": "",
+          "port": 0,
+          "user": ""
+        },
+        "deployed_at": 1785147519,
+        "dns": "1.1.1.1, 1.0.0.1",
+        "enabled": true,
+        "endpoint": "162.159.195.5:2408",
+        "install": "imported",
+        "interface": "awg0",
+        "listen_port": 2408,
+        "mtu": 1280,
+        "obf": {
+          "h1": "1",
+          "h2": "2",
+          "h3": "3",
+          "h4": "4",
+          "i1": "<b 0x494e56495445207369703a626f624062696c6f78692e636f6d205349502f322e300d0a5669613a205349502f322e302f55445020706333332e61746c616e74612e636f6d3b6272616e63683d7a39684734624b3737366173646864730d0a4d61782d466f7277617264733a2037300d0a546f3a20426f62203c7369703a626f624062696c6f78692e636f6d3e0d0a46726f6d3a20416c696365203c7369703a616c6963654061746c616e74612e636f6d3e3b7461673d313932383330313737340d0a43616c6c2d49443a20613834623463373665363637313040706333332e61746c616e74612e636f6d0d0a435365713a2033313431353920494e564954450d0a436f6e746163743a203c7369703a616c69636540706333332e61746c616e74612e636f6d3e0d0a436f6e74656e742d547970653a206170706c69636174696f6e2f7364700d0a436f6e74656e742d4c656e6774683a20300d0a0d0a>",
+          "i2": "<b 0x5349502f322e302031303020547279696e670d0a5669613a205349502f322e302f55445020706333332e61746c616e74612e636f6d3b6272616e63683d7a39684734624b3737366173646864730d0a546f3a20426f62203c7369703a626f624062696c6f78692e636f6d3e0d0a46726f6d3a20416c696365203c7369703a616c6963654061746c616e74612e636f6d3e3b7461673d313932383330313737340d0a43616c6c2d49443a20613834623463373665363637313040706333332e61746c616e74612e636f6d0d0a435365713a2033313431353920494e564954450d0a436f6e74656e742d4c656e6774683a20300d0a0d0a>",
+          "i3": "",
+          "i4": "",
+          "i5": "",
+          "jc": 4,
+          "jmax": 70,
+          "jmin": 40,
+          "s1": 0,
+          "s2": 0,
+          "s3": 0,
+          "s4": 0
+        },
+        "peers": [
+          {
+            "address": "172.16.0.2/32",
+            "allowed_ips": "0.0.0.0/0",
+            "created_at": 1785147519,
+            "has_private": true,
+            "id": "router",
+            "is_router": true,
+            "keepalive": 25,
+            "name": "Router (imported)",
+            "private_key": "cIDAB/qKnifyatfSqGX7ioVv3VI8WCLn+9Vbtwh/cVg=",
+            "psk": "",
+            "public_key": "d+BUCKnJSGpWzV09ho3MNk5M6k+jSm9rrwEIETCKA2E="
+          }
+        ],
+        "private_key": "",
+        "protocol": "awg",
+        "public_key": "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=",
+        "routing": {
+          "active": false,
+          "domain_source": "resolve",
+          "killswitch": false,
+          "mode": "zones",
+          "mtu": 1420,
+          "sni_routing": true,
+          "trace_enabled": false,
+          "zones": [
+            {
+              "domains": [
+                "geosite:cloudflare",
+                "geoip:cloudflare"
+              ],
+              "enabled": true,
+              "fallback_tunnel_ids": [
+                "awg-5628e8b10c80",
+                "awg-4741e27b8561",
+                "awg-0a18a36e2a78",
+                "awg-7abcdefbc9b3",
+                "awg-2f651f281704"
+              ],
+              "include_subdomains": true,
+              "ips": [],
+              "mode": "include",
+              "name": "cloudflare",
+              "order": 1,
+              "route": "tunnel",
+              "source_ips": [],
+              "tunnel_id": "awg-10ea4ad60a64"
+            },
+            {
+              "domains": [
+                "geosite:github"
+              ],
+              "enabled": true,
+              "fallback_tunnel_ids": [
+                "awg-0a18a36e2a78",
+                "awg-5628e8b10c80",
+                "awg-4741e27b8561",
+                "awg-7abcdefbc9b3",
+                "awg-2f651f281704"
+              ],
+              "include_subdomains": true,
+              "ips": [],
+              "mode": "include",
+              "name": "list_github",
+              "order": 2,
+              "route": "tunnel",
+              "source_ips": [],
+              "tunnel_id": "awg-10ea4ad60a64"
+            },
+            {
+              "domains": [
+                "geosite:youtube"
+              ],
+              "enabled": true,
+              "fallback_tunnel_ids": [
+                "awg-5628e8b10c80",
+                "awg-7abcdefbc9b3",
+                "awg-2f651f281704"
+              ],
+              "include_subdomains": true,
+              "ips": [],
+              "mode": "include",
+              "name": "youtube",
+              "order": 3,
+              "route": "tunnel",
+              "source_ips": [],
+              "tunnel_id": "awg-10ea4ad60a64"
+            },
+            {
+              "domains": [
+                "geosite:google"
+              ],
+              "enabled": false,
+              "fallback_tunnel_ids": [
+                "awg-5628e8b10c80",
+                "awg-7abcdefbc9b3",
+                "awg-2f651f281704"
+              ],
+              "include_subdomains": true,
+              "ips": [],
+              "mode": "include",
+              "name": "google",
+              "order": 4,
+              "route": "tunnel",
+              "source_ips": [],
+              "tunnel_id": "awg-10ea4ad60a64"
+            },
+            {
+              "domains": [
+                "geosite:telegram",
+                "geoip:telegram"
+              ],
+              "enabled": true,
+              "fallback_tunnel_ids": [
+                "awg-0a18a36e2a78",
+                "awg-5628e8b10c80",
+                "awg-7abcdefbc9b3",
+                "awg-2f651f281704",
+                "awg-4741e27b8561"
+              ],
+              "include_subdomains": true,
+              "ips": [],
+              "mode": "include",
+              "name": "telegram",
+              "order": 5,
+              "route": "tunnel",
+              "source_ips": [],
+              "tunnel_id": "awg-10ea4ad60a64"
+            },
+            {
+              "domains": [
+                "geosite:apple"
+              ],
+              "enabled": true,
+              "fallback_tunnel_ids": [
+                "awg-5628e8b10c80",
+                "awg-7abcdefbc9b3",
+                "awg-2f651f281704"
+              ],
+              "include_subdomains": true,
+              "ips": [
+                "151.101.131.0/24",
+                "151.101.195.0/24",
+                "151.101.3.0/24",
+                "151.101.67.0/24",
+                "17.0.0.0/8",
+                "95.161.252.16/32"
+              ],
+              "mode": "include",
+              "name": "apple",
+              "order": 6,
+              "route": "tunnel",
+              "source_ips": [],
+              "tunnel_id": "awg-10ea4ad60a64"
+            },
+            {
+              "domains": [
+                "*"
+              ],
+              "enabled": true,
+              "ips": [],
+              "mode": "include",
+              "name": "device:192.168.1.140",
+              "order": 7,
+              "route": "tunnel",
+              "source_ips": [
+                "192.168.1.140"
+              ],
+              "tunnel_id": "awg-10ea4ad60a64"
+            },
+            {
+              "domains": [
+                "*"
+              ],
+              "enabled": true,
+              "ips": [],
+              "mode": "include",
+              "name": "device:192.168.1.37",
+              "order": 8,
+              "route": "tunnel",
+              "source_ips": [
+                "192.168.1.37"
+              ],
+              "tunnel_id": "awg-10ea4ad60a64"
+            }
+          ]
+        },
+        "subnet": "172.16.0.0/24",
+        "wan_iface": ""
+      },
+      "id": "awg-10ea4ad60a64",
+      "name": "Cloudflare WARP"
+    },
+    {
+      "config": {
+        "address": "10.77.20.1/24",
+        "client": {
+          "double_tunnel_mode": "last_resort",
+          "enabled": true,
+          "fallback_tunnel_ids": [
+            "awg-7abcdefbc9b3",
+            "awg-2f651f281704"
+          ],
+          "peer_id": "router",
+          "rust_managed": true,
+          "standby": true
+        },
+        "client_iface": "awg0",
+        "conn": {
+          "auth_kind": "",
+          "host": "",
+          "known_key": "",
+          "port": 0,
+          "user": ""
+        },
+        "deployed_at": 1796105454,
+        "dns": "77.88.8.8, 77.88.8.1",
+        "enabled": true,
+        "endpoint": "oiuytghsjk.rcode.cloud:443",
+        "install": "imported",
+        "interface": "awg0",
+        "listen_port": 443,
+        "mtu": 1280,
+        "obf": {
+          "content_padding_addition": "16-64",
+          "h1": "100494227-100520353",
+          "h2": "1200072140-1200087558",
+          "h3": "1500239013-1500273121",
+          "h4": "1900446480-1900487932",
+          "has_header_protection_key": true,
+          "header_protection_key": "GhhB4V5oQpi2nLKnEk6h5p51jh1oj9eydfBIdZRLiRE=",
+          "i1": "<b 0xc00000000108bddb653db3057bb5131f461b8802728673c48645a061b511dfc1f33800bcbb6209><rc 11><t><r 1000><r 52>",
+          "i2": "<t><b 0xa5c81f744166e583d2e3e807df72d5><r 14><rc 7><rd 8>",
+          "i3": "<b 0xb5f2f160e4b4><r 500><t><rc 11><rd 6>",
+          "i4": "<rc 9><b 0x4823fd0d8e9da8b4fd90410343><r 446><t><rd 4>",
+          "i5": "<rd 7><b 0x2f33ddf90273e201d5eed5c474><rc 9><r 40><t>",
+          "jc": 5,
+          "jmax": 556,
+          "jmin": 64,
+          "random_trailers": true,
+          "s1": 16,
+          "s2": 25,
+          "s3": 20,
+          "s4": 12
+        },
+        "peers": [
+          {
+            "address": "10.77.20.155/32",
+            "allowed_ips": "0.0.0.0/0, ::/0",
+            "created_at": 1796105454,
+            "has_private": true,
+            "id": "router",
+            "is_router": true,
+            "keepalive": 25,
+            "name": "Router (imported)",
+            "private_key": "8DlM2Bz6murcjiCYxIhXu0WKsjXTvbk985p4p5a4d30=",
+            "psk": "C68vnm4FEikjGqjd8HbQWh/9sz6FTF5Ab6opiI9N+qQ=",
+            "public_key": "I/VfX7mIIRaC6jh00hezxUTxEuQmCeQm63HElXLErQM="
+          }
+        ],
+        "private_key": "",
+        "protocol": "awg",
+        "protocol_version": "3.1",
+        "public_key": "rknJWCAf9VzCbhiP3bS1IRoOOIHvP7cBH/mUU4oyAxE=",
+        "routing": {
+          "active": false,
+          "domain_source": "resolve",
+          "killswitch": false,
+          "mode": "zones",
+          "mtu": 1420,
+          "sni_routing": true,
+          "trace_enabled": false,
+          "zones": []
+        },
+        "subnet": "10.77.20.0/24",
+        "wan_iface": ""
+      },
+      "id": "awg-5628e8b10c80",
+      "name": "amneziawg_nl"
+    },
+    {
+      "config": {
+        "address": "10.77.16.1/24",
+        "client": {
+          "double_tunnel_mode": "last_resort",
+          "enabled": false,
+          "peer_id": "router",
+          "standby": true
+        },
+        "client_iface": "awg4",
+        "conn": {
+          "auth_kind": "",
+          "host": "",
+          "known_key": "",
+          "port": 0,
+          "user": ""
+        },
+        "deployed_at": 1796105508,
+        "dns": "77.88.8.8, 77.88.8.1",
+        "enabled": true,
+        "endpoint": "z1n44dy0.cdnstream.video:443",
+        "install": "imported",
+        "interface": "awg0",
+        "listen_port": 443,
+        "mtu": 1280,
+        "obf": {
+          "content_padding_addition": "16-64",
+          "h1": "100150951-100177424",
+          "h2": "1200133084-1200177053",
+          "h3": "1500076150-1500121142",
+          "h4": "1900293346-1900298279",
+          "has_header_protection_key": true,
+          "header_protection_key": "WhuppmFQBf2CLcD/9nlTzVuqlQPeMMoJp2V56/wWyWc=",
+          "i1": "<b 0xc30000000113936172012a5c7222f1c9d880ea163484795f82067719cbe6bbc6187378f1d5ae39b7b844113476849002aa9e459e9e4f7c40b0e224a29c><rc 10><t><r 1000><r 31>",
+          "i2": "<t><r 8><rc 11><b 0xb84244b5216f5a105c3914fe5cef><rd 5>",
+          "i3": "<t><r 32><b 0x11d53c1ca238c7b0><rc 4><rd 4>",
+          "i4": "<r 12><rc 7><b 0xc2d6a4c693><t><rd 6>",
+          "i5": "<b 0xf75581af6c55a3c230237f554d9e5cec><t><rc 5><r 16><rd 4>",
+          "jc": 5,
+          "jmax": 556,
+          "jmin": 64,
+          "random_trailers": true,
+          "s1": 21,
+          "s2": 17,
+          "s3": 22,
+          "s4": 12
+        },
+        "peers": [
+          {
+            "address": "10.77.16.137/32",
+            "allowed_ips": "0.0.0.0/0, ::/0",
+            "created_at": 1796105508,
+            "has_private": true,
+            "id": "router",
+            "is_router": true,
+            "keepalive": 25,
+            "name": "Router (imported)",
+            "private_key": "MDGozE4ycJM38LZFV8xa9kO2H0cIt0oJScnUNSJ0Mno=",
+            "psk": "Q/4QmsgOwHIxVTIfpjXzIKUvV/m08Wmsivs5zr8UEUw=",
+            "public_key": "UYao2xuhega/xgpX6NaSG3IYzYsD+NphQNnTu8IfH3E="
+          }
+        ],
+        "private_key": "",
+        "protocol": "awg",
+        "protocol_version": "3.1",
+        "public_key": "Gnu97q20GaCpH//Gb1G+/JkHUhipgAcGi6bWVWmL8F0=",
+        "routing": {
+          "active": false,
+          "domain_source": "resolve",
+          "killswitch": false,
+          "mode": "zones",
+          "mtu": 1420,
+          "sni_routing": true,
+          "trace_enabled": false,
+          "zones": []
+        },
+        "subnet": "10.77.16.0/24",
+        "wan_iface": ""
+      },
+      "id": "awg-7abcdefbc9b3",
+      "name": "amneziawg_de"
+    },
+    {
+      "config": {
+        "address": "10.77.4.1/24",
+        "client": {
+          "double_tunnel_mode": "last_resort",
+          "enabled": false,
+          "peer_id": "router",
+          "standby": true
+        },
+        "client_iface": "awg5",
+        "conn": {
+          "auth_kind": "",
+          "host": "",
+          "known_key": "",
+          "port": 0,
+          "user": ""
+        },
+        "deployed_at": 1796105530,
+        "dns": "77.88.8.8, 77.88.8.1",
+        "enabled": true,
+        "endpoint": "qwtdjus0.brooo.ooo:443",
+        "install": "imported",
+        "interface": "awg0",
+        "listen_port": 443,
+        "mtu": 1280,
+        "obf": {
+          "content_padding_addition": "16-64",
+          "h1": "100169824-100201280",
+          "h2": "1200413653-1200417798",
+          "h3": "1500367243-1500384378",
+          "h4": "1900063177-1900077676",
+          "has_header_protection_key": true,
+          "header_protection_key": "hKbt59YO++BQcl8GkzItds66QXa11DKWkj5oh79htP0=",
+          "i1": "<b 0xc3000000010c2e46461c3c3f96c9c708177c0edd4dd502c60c6b57725421ada98a00921ad940><rc 11><t><r 1000><r 53>",
+          "i2": "<t><b 0xeaec1c5270fcfcc3e65de3c96e><r 10><rc 5><rd 6>",
+          "i3": "<t><r 22><rc 6><b 0xdcdb194185c64bf3822966eea9b0><rd 6>",
+          "i4": "<rd 8><b 0x767a20c24dfb32f37cb03a05f7><rc 12><r 34><t>",
+          "i5": "<rc 8><b 0xadae078da2fe><r 30><t><rd 5>",
+          "jc": 5,
+          "jmax": 556,
+          "jmin": 64,
+          "random_trailers": true,
+          "s1": 28,
+          "s2": 17,
+          "s3": 22,
+          "s4": 17
+        },
+        "peers": [
+          {
+            "address": "10.77.4.123/32",
+            "allowed_ips": "0.0.0.0/0, ::/0",
+            "created_at": 1796105530,
+            "has_private": true,
+            "id": "router",
+            "is_router": true,
+            "keepalive": 25,
+            "name": "Router (imported)",
+            "private_key": "CJVnQRbHyTzECJqP24E1nDrBOZIUGnYQrJyp8Qwaom0=",
+            "psk": "jgAjc67DbydLrBcvkyJ0+5FeBu7WVJO/Y0HxClS9qo0=",
+            "public_key": "PQPhxZ4ToiESw8eMr+0oN0FudlnGRhsSchq9Bevk1F0="
+          }
+        ],
+        "private_key": "",
+        "protocol": "awg",
+        "protocol_version": "3.1",
+        "public_key": "yX7gFxyVyc0Kyoh5NlTL8hPEZVxk2xkBsxI6iAydYH8=",
+        "routing": {
+          "active": false,
+          "domain_source": "resolve",
+          "killswitch": false,
+          "mode": "zones",
+          "mtu": 1420,
+          "sni_routing": true,
+          "trace_enabled": false,
+          "zones": []
+        },
+        "subnet": "10.77.4.0/24",
+        "wan_iface": ""
+      },
+      "id": "awg-2f651f281704",
+      "name": "amneziawg_us"
+    },
+    {
+      "config": {
+        "address": "10.77.5.1/24",
+        "client": {
+          "double_tunnel_mode": "last_resort",
+          "enabled": true,
+          "peer_id": "router",
+          "rust_managed": true,
+          "standby": true
+        },
+        "client_iface": "awg2",
+        "conn": {
+          "auth_kind": "",
+          "host": "",
+          "known_key": "",
+          "port": 0,
+          "user": ""
+        },
+        "deployed_at": 1796371666,
+        "dns": "77.88.8.8",
+        "enabled": true,
+        "endpoint": "boytre.edns.my:443",
+        "install": "imported",
+        "interface": "awg0",
+        "listen_port": 443,
+        "mtu": 1280,
+        "obf": {
+          "content_padding_addition": "16-64",
+          "h1": "100304262-100333415",
+          "h2": "1200346173-1200376811",
+          "h3": "1500297635-1500333768",
+          "h4": "1900110822-1900155181",
+          "has_header_protection_key": true,
+          "header_protection_key": "5FoDNCCUBcHXwLJQOXPtds/mEXfhtSPUtYu/ynIHdpA=",
+          "i1": "<b 0xc200000001094c4945c74aed8c516504a0a2a61b1d6690a9e526367ea41cd37be9af04237090342ddf363724410cdd390fae0bb38dcf><rc 13><t><r 1000><r 35>",
+          "i2": "<t><r 26><b 0x0b275d32><rc 6><rd 4>",
+          "i3": "<rd 5><b 0xffa172f6fd88fb8ec60cfb><rc 12><r 38><t>",
+          "i4": "<t><r 450><b 0x905f724462><rc 12><rd 5>",
+          "i5": "<t><b 0x505d9c1b9627><r 34><rc 12><rd 4>",
+          "jc": 5,
+          "jmax": 556,
+          "jmin": 64,
+          "random_trailers": true,
+          "s1": 30,
+          "s2": 31,
+          "s3": 16,
+          "s4": 16
+        },
+        "peers": [
+          {
+            "address": "10.77.5.92/32",
+            "allowed_ips": "0.0.0.0/0, ::/0",
+            "created_at": 1796371666,
+            "has_private": true,
+            "id": "router",
+            "is_router": true,
+            "keepalive": 25,
+            "name": "Router (imported)",
+            "private_key": "sI7W7bGPFuwlmKNeNmNJHFKcrH6e8GHG6cp5dKieJng=",
+            "psk": "XBR5MkhhJgPtbxCz7AsWGIIjOQUFHBJooIvLx3hs4zA=",
+            "public_key": "mjWn3l7gp9GGxEgE7JhS5MU96MYTlzEMwyT5Li6khWw="
+          }
+        ],
+        "private_key": "",
+        "protocol": "awg",
+        "protocol_version": "3.1",
+        "public_key": "h8RRTEN3hcpaga5c97P2pA9bJ2pGixl4P/DFuekLr3w=",
+        "routing": {
+          "active": false,
+          "domain_source": "resolve",
+          "killswitch": false,
+          "mode": "zones",
+          "mtu": 1420,
+          "sni_routing": true,
+          "trace_enabled": false,
+          "zones": []
+        },
+        "subnet": "10.77.5.0/24",
+        "wan_iface": ""
+      },
+      "id": "awg-4741e27b8561",
+      "name": "amneziawg_nl (3)"
+    },
+    {
+      "config": {
+        "address": "10.77.3.1/24",
+        "client": {
+          "double_tunnel_mode": "last_resort",
+          "enabled": true,
+          "fallback_tunnel_ids": [
+            "awg-5628e8b10c80",
+            "awg-7abcdefbc9b3",
+            "awg-2f651f281704",
+            "awg-4741e27b8561"
+          ],
+          "peer_id": "router",
+          "rust_managed": true,
+          "standby": false
+        },
+        "client_iface": "awg3",
+        "conn": {
+          "auth_kind": "",
+          "host": "",
+          "known_key": "",
+          "port": 0,
+          "user": ""
+        },
+        "deployed_at": 1796371688,
+        "dns": "77.88.8.8",
+        "enabled": true,
+        "endpoint": "olskap.edns.my:443",
+        "install": "imported",
+        "interface": "awg0",
+        "listen_port": 443,
+        "mtu": 1280,
+        "obf": {
+          "content_padding_addition": "16-64",
+          "h1": "100359809-100363765",
+          "h2": "1200231183-1200258888",
+          "h3": "1500265336-1500278118",
+          "h4": "1900234621-1900242257",
+          "has_header_protection_key": true,
+          "header_protection_key": "BFOUthyM6Duj1ktOMvUUb5zNncYBI8c1PkTpthRiH1g=",
+          "i1": "<b 0xc0000000010ffc07fd2e1aab3b9f3daa6de976aadf0f036e253b6464661639ba2f447670ca00e231bc2d><rc 9><t><r 1000><r 51>",
+          "i2": "<rc 7><b 0x79a32fcedabf9320b67cfb64a8><r 38><t><rd 5>",
+          "i3": "<r 30><rc 8><b 0x46db23e9e474995ba9291f12d7018508><t><rd 6>",
+          "i4": "<t><r 22><b 0xbfd985b83ec25ae4903a73c4291ad837><rc 5><rd 7>",
+          "i5": "<t><b 0x9b1ca68dea1238><r 500><rc 6><rd 8>",
+          "jc": 5,
+          "jmax": 556,
+          "jmin": 64,
+          "random_trailers": true,
+          "s1": 31,
+          "s2": 31,
+          "s3": 24,
+          "s4": 14
+        },
+        "peers": [
+          {
+            "address": "10.77.3.214/32",
+            "allowed_ips": "0.0.0.0/0, ::/0",
+            "created_at": 1796371688,
+            "has_private": true,
+            "id": "router",
+            "is_router": true,
+            "keepalive": 25,
+            "name": "Router (imported)",
+            "private_key": "wGfa7lfh2DKEvQn/ssMEevXxVZgT+fmHsRMbSOCwrl0=",
+            "psk": "r+gyfqQV03ZXj0j/0Q59vxgKm99CWcatN3VnUEfbBTg=",
+            "public_key": "SoaPKLJoIgNPqeMey/J9n7z6GHa9Q381K10i7ZTLng8="
+          }
+        ],
+        "private_key": "",
+        "protocol": "awg",
+        "protocol_version": "3.1",
+        "public_key": "768w5nUAaE026M/dEz6YyausqTjaGOPEic7z6jCkmxI=",
+        "routing": {
+          "active": false,
+          "domain_source": "resolve",
+          "killswitch": false,
+          "mode": "zones",
+          "mtu": 1420,
+          "sni_routing": true,
+          "trace_enabled": false,
+          "zones": [
+            {
+              "domains": [
+                "geosite:telegram"
+              ],
+              "enabled": false,
+              "fallback_tunnel_ids": [
+                "awg-4741e27b8561",
+                "awg-5628e8b10c80",
+                "awg-7abcdefbc9b3",
+                "awg-2f651f281704"
+              ],
+              "include_subdomains": true,
+              "ips": [],
+              "mode": "include",
+              "name": "AI",
+              "order": 9,
+              "route": "tunnel",
+              "source_ips": [],
+              "tunnel_id": "awg-0a18a36e2a78"
+            },
+            {
+              "domains": [
+                "list:GeoBlock"
+              ],
+              "enabled": false,
+              "fallback_tunnel_ids": [
+                "awg-7abcdefbc9b3",
+                "awg-2f651f281704",
+                "awg-5628e8b10c80",
+                "awg-4741e27b8561"
+              ],
+              "include_subdomains": true,
+              "ips": [],
+              "mode": "include",
+              "name": "GeoBlock",
+              "order": 10,
+              "route": "tunnel",
+              "source_ips": [],
+              "tunnel_id": "awg-0a18a36e2a78"
+            }
+          ]
+        },
+        "subnet": "10.77.3.0/24",
+        "wan_iface": ""
+      },
+      "id": "awg-0a18a36e2a78",
+      "name": "amneziawg_de (3)"
+    }
+  ]
+}

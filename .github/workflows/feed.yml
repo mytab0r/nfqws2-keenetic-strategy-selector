@@ -2,7 +2,7 @@ name: feed
 
 on:
   push:
-    branches: [rust]
+    branches: [n2s]
   workflow_dispatch:
 
 permissions:
@@ -18,56 +18,47 @@ jobs:
   build-feed:
     runs-on: [self-hosted, n2s-lab]
     steps:
-      - name: Checkout rust source from main branch
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: main
-          sparse-checkout: |
-            .development/next/rust
-          path: rust-source
-
-      - name: Checkout feed workflow
-        uses: actions/checkout@v4
-        with:
-          ref: rust
-          path: feed-repo
+          ref: n2s
+          fetch-depth: 0
 
       - name: Extract version from CHANGELOG
         id: version
         run: |
-          # Look specifically for the rust ea version pattern (2.0.0-ea-1+rustN)
-          VERSION=$(grep -E '^## \[2\.0\.0-ea-1\+rust[0-9]+\]' rust-source/.development/next/rust/CHANGELOG.md | head -1 | sed -E 's/## \[([^\]]+)\].*/\1/')
+          VERSION=$(awk '/^## \[2\.0\.0-ea-1\+rust[0-9]+\]/{gsub(/^## \[|\].*/,""); print; exit}' .development/next/rust/CHANGELOG.md)
+          [ -n "$VERSION" ] || { echo "no rust section"; exit 1; }
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Version: $VERSION"
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          key: rust-${{ runner.os }}-${{ hashFiles('rust-source/.development/next/rust/Cargo.lock') }}
+          key: rust-${{ runner.os }}-${{ hashFiles('.development/next/rust/Cargo.lock') }}
 
       - name: Set up musl toolchain environment
         run: |
           set -eu
           TOOLCHAIN_DIR="/mnt/data/n2s-lab/mipsel-linux-muslsf-cross"
           echo "TOOLCHAIN_DIR=$TOOLCHAIN_DIR" >> $GITHUB_ENV
-          echo "CC_mipsel_unknown_linux_musl=$TOOLCHAIN_DIR/bin/mipsel-linux-musl-gcc" >> $GITHUB_ENV
-          echo "AR_mipsel_unknown_linux_musl=$TOOLCHAIN_DIR/bin/mipsel-linux-musl-ar" >> $GITHUB_ENV
-          echo "CARGO_TARGET_MIPSEL_UNKNOWN_LINUX_MUSL_LINKER=$TOOLCHAIN_DIR/bin/mipsel-linux-musl-gcc" >> $GITHUB_ENV
+          echo "CC_mipsel_unknown_linux_musl=$TOOLCHAIN_DIR/bin/mipsel-linux-muslsf-gcc" >> $GITHUB_ENV
+          echo "AR_mipsel_unknown_linux_musl=$TOOLCHAIN_DIR/bin/mipsel-linux-muslsf-ar" >> $GITHUB_ENV
+          echo "CARGO_TARGET_MIPSEL_UNKNOWN_LINUX_MUSL_LINKER=$TOOLCHAIN_DIR/bin/mipsel-linux-muslsf-gcc" >> $GITHUB_ENV
 
       - name: Install Node.js and build frontend
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: rust-source/.development/next/rust/frontend/package-lock.json
+          cache-dependency-path: .development/next/rust/frontend/package-lock.json
 
       - name: Build frontend (compact)
         run: |
-          npm --prefix rust-source/.development/next/rust/frontend ci
-          npm --prefix rust-source/.development/next/rust/frontend run build:compact
+          npm --prefix .development/next/rust/frontend ci
+          npm --prefix .development/next/rust/frontend run build:compact
 
       - name: Build Rust compact panel for mipsel
-        working-directory: rust-source/.development/next/rust
+        working-directory: .development/next/rust
         run: |
           sh scripts/build-rust-compact.sh mipsel mipsel-3.4_kn "${{ steps.version.outputs.version }}"
 
@@ -75,14 +66,13 @@ jobs:
         run: |
           mkdir -p feed-stage/mipsel-3.4_kn
           # Copy new version feed
-          cp -r rust-source/.development/next/rust/dist/rust-feeds/mipsel-3.4_kn/${{ steps.version.outputs.version }}/* feed-stage/mipsel-3.4_kn/
+          cp -r .development/next/rust/dist/rust-feeds/mipsel-3.4_kn/${{ steps.version.outputs.version }}/* feed-stage/mipsel-3.4_kn/
 
       - name: Merge with existing gh-pages feed
         id: merge
         run: |
           set -eu
           # Fetch gh-pages if exists
-          cd feed-repo
           if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
             git fetch origin gh-pages:gh-pages 2>/dev/null || true
             if [ -d "gh-pages/mipsel-3.4_kn" ]; then
@@ -91,12 +81,11 @@ jobs:
                 [ -d "$d" ] || continue
                 version_name=$(basename "$d")
                 if [ "$version_name" != "${{ steps.version.outputs.version }}" ]; then
-                  cp -r "$d" ../../feed-stage/mipsel-3.4_kn/
+                  cp -r "$d" feed-stage/mipsel-3.4_kn/
                 fi
               done
             fi
           fi
-          cd ..
 
       - name: Regenerate merged Packages and Packages.gz
         run: |
@@ -113,7 +102,7 @@ jobs:
           test -f feed-stage/mipsel-3.4_kn/Packages.gz
           gzip -t feed-stage/mipsel-3.4_kn/Packages.gz
           # Check package entry
-          zcat feed-stage/mipsel-3.4_kn/Packages.gz | grep -E '^Package: nfqws2-strategy-compact$' -A 1 | grep -E '^Version: 2\.0\.0-ea-1\+rust9'
+          zcat feed-stage/mipsel-3.4_kn/Packages.gz | grep -E '^Package: nfqws2-strategy-compact$' -A 1 | grep -E '^Version: 2\.0\.0-ea-1\+rust11'
           echo "Feed verification passed"
 
       - name: Deploy to gh-pages
@@ -134,7 +123,7 @@ jobs:
           set -eu
           VERSION="${{ steps.version.outputs.version }}"
           TAG="v$VERSION"
-          NOTES=$(sh rust-source/.development/next/rust/scripts/release-notes.sh "$VERSION" rust-source/.development/next/rust/CHANGELOG.md)
+          NOTES=$(sh .development/next/rust/scripts/release-notes.sh "$VERSION" .development/next/rust/CHANGELOG.md)
           echo "notes<<EOF" >> $GITHUB_OUTPUT
           echo "$NOTES" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
@@ -157,7 +146,7 @@ jobs:
           VERSION="${{ steps.version.outputs.version }}"
           TAG="v$VERSION"
           # Upload all 7 ipks + Packages.gz from the new version directory
-          for f in rust-source/.development/next/rust/dist/rust-feeds/mipsel-3.4_kn/$VERSION/*.ipk rust-source/.development/next/rust/dist/rust-feeds/mipsel-3.4_kn/$VERSION/Packages.gz; do
+          for f in .development/next/rust/dist/rust-feeds/mipsel-3.4_kn/$VERSION/*.ipk .development/next/rust/dist/rust-feeds/mipsel-3.4_kn/$VERSION/Packages.gz; do
             if [ -f "$f" ]; then
               echo "Uploading $f"
               gh release upload "$TAG" --repo mytab0r/nfqws2-keenetic-strategy-selector "$f" --clobber
@@ -169,7 +158,7 @@ jobs:
           sleep 10
           curl -f "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/mipsel-3.4_kn/Packages.gz" -o /tmp/deployed.gz
           gzip -t /tmp/deployed.gz
-          zcat /tmp/deployed.gz | grep -E '^Package: nfqws2-strategy-compact$' -A 1 | grep -E '^Version: 2\.0\.0-ea-1\+rust9'
+          zcat /tmp/deployed.gz | grep -E '^Package: nfqws2-strategy-compact$' -A 1 | grep -E '^Version: 2\.0\.0-ea-1\+rust11'
           echo "Deployed feed verified successfully"
 
       - name: Report release info

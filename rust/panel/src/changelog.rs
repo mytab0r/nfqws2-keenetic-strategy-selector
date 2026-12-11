@@ -1,10 +1,10 @@
-use crate::constants::{REPO, VERSION};
+use crate::constants::REPO;
 use crate::http::Shared;
 use crate::release_assets::{bad, download, owner_repo};
 use axum::extract::State;
 use axum::{routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn routes() -> Router<Shared> {
     Router::new().route("/api/changelog", get(get_changelog))
@@ -51,7 +51,6 @@ struct GitHubRelease {
     published_at: String,
     body: Option<String>,
     draft: bool,
-    prerelease: bool,
 }
 
 async fn get_changelog(State(state): State<Shared>) -> Json<ChangelogResponse> {
@@ -178,7 +177,7 @@ fn parse_release_body(body: String) -> (Vec<ChangelogSection>, Vec<String>) {
 
     for line in body.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("### ") {
+        if let Some(stripped) = trimmed.strip_prefix("### ") {
             if let Some(sec) = current_section.take() {
                 if !sec.items.is_empty() || !sec.title.is_empty() {
                     sections.push(sec);
@@ -190,11 +189,11 @@ fn parse_release_body(body: String) -> (Vec<ChangelogSection>, Vec<String>) {
                 items.append(&mut text);
             }
             current_section = Some(ChangelogSection {
-                title: trimmed[4..].trim().to_string(),
+                title: stripped.trim().to_string(),
                 items,
             });
-        } else if trimmed.starts_with("- ") {
-            let item = trimmed[2..].trim().to_string();
+        } else if let Some(stripped) = trimmed.strip_prefix("- ") {
+            let item = stripped.trim().to_string();
             if let Some(ref mut sec) = current_section {
                 sec.items.push(strip_bold_markers(item));
             } else {
@@ -219,7 +218,7 @@ fn parse_release_body(body: String) -> (Vec<ChangelogSection>, Vec<String>) {
     if sections.is_empty() && !text.is_empty() {
         sections.push(ChangelogSection {
             title: "Изменения".to_string(),
-            items: text.drain(..).collect(),
+            items: std::mem::take(&mut text),
         });
     }
 
@@ -253,18 +252,18 @@ fn parse_changelog(build_version: &str) -> ChangelogResponse {
                 if l.starts_with("## [") {
                     break; // next version heading
                 }
-                if l.starts_with("### ") {
+                if let Some(stripped) = l.strip_prefix("### ") {
                     if let Some(sec) = current_section.take() {
                         if !sec.items.is_empty() || !sec.title.is_empty() {
                             sections.push(sec);
                         }
                     }
                     current_section = Some(ChangelogSection {
-                        title: l[4..].trim().to_string(),
+                        title: stripped.trim().to_string(),
                         items: Vec::new(),
                     });
-                } else if l.starts_with("- ") {
-                    let item = l[2..].trim().to_string();
+                } else if let Some(stripped) = l.strip_prefix("- ") {
+                    let item = stripped.trim().to_string();
                     if let Some(ref mut sec) = current_section {
                         sec.items.push(strip_bold_markers(item));
                     } else {
@@ -290,7 +289,7 @@ fn parse_changelog(build_version: &str) -> ChangelogResponse {
             if sections.is_empty() && !text.is_empty() {
                 sections.push(ChangelogSection {
                     title: "Изменения".to_string(),
-                    items: text.drain(..).collect(),
+                    items: std::mem::take(&mut text),
                 });
             }
 

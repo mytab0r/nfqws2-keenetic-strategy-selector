@@ -1,5 +1,5 @@
 //! LAN discovery for NFQUEUE rules — detects router IPs and LAN subnets dynamically.
-use crate::dnsserver::lan::{addresses, InterfaceAddress};
+use crate::dnsserver::lan::InterfaceAddress;
 use nfqws2_awg_rules::kernel::valid_dns_bridge;
 use std::{io, net::IpAddr};
 
@@ -148,15 +148,6 @@ pub fn input_dest_match(discovery: &LanDiscovery) -> Option<String> {
         let prefix = if ip.is_ipv4() { 32 } else { 128 };
         format!("-d {}/{}", ip, prefix)
     })
-}
-
-/// Generate INPUT rule source matches from discovery (one per LAN subnet)
-pub fn input_src_matches(discovery: &LanDiscovery) -> Vec<String> {
-    discovery
-        .lan_subnets
-        .iter()
-        .map(|s| format!("-s {} -i {}", s.cidr, s.bridge))
-        .collect()
 }
 
 #[cfg(test)]

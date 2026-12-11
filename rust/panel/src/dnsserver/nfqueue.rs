@@ -46,8 +46,7 @@ pub struct NfqConfig {
     pub main_queue: i32,
     /// DNS server listen port
     pub dns_port: u16,
-    /// DNS server listen host (IP or "auto")
-    pub listen_host: String,
+
     /// Discovered LAN information
     pub lan: Option<LanDiscovery>,
     /// Enable mangle chains for outgoing DNS-over-TCP desync
@@ -60,7 +59,7 @@ impl NfqConfig {
         Self {
             main_queue: panel_cfg.main_queue,
             dns_port: dns_cfg.dns_port,
-            listen_host: dns_cfg.listen_host.clone(),
+
             lan: None,            // Will be set from runtime if needed
             enable_mangle: false, // Rust uses DoH, not plain DNS-over-TCP
         }
@@ -70,11 +69,6 @@ impl NfqConfig {
         if discovery.ok {
             self.lan = Some(discovery.clone());
         }
-        self
-    }
-
-    pub fn with_mangle(mut self, enable: bool) -> Self {
-        self.enable_mangle = enable;
         self
     }
 }
@@ -191,30 +185,6 @@ pub fn to_restore_format(sets: &[RuleSet]) -> String {
         // Add chain creation for custom chains
         if matches!(set.chain, CHAIN_DNS_PRE | CHAIN_DNS_POST | CHAIN_DNS_IN) {
             out.push_str(&format!(":{} - [0:0]\n", set.chain));
-        }
-
-        for rule in &set.rules {
-            out.push_str(&format!("-A {} {}\n", set.chain, rule));
-        }
-    }
-
-    if !out.is_empty() {
-        out.push_str("COMMIT\n");
-    }
-    out
-}
-
-/// Convert jump rules to iptables-restore format
-pub fn jumps_to_restore_format(sets: &[RuleSet]) -> String {
-    let mut out = String::new();
-    let mut seen_tables = std::collections::BTreeSet::new();
-
-    for set in sets {
-        if seen_tables.insert(set.table) {
-            if !out.is_empty() {
-                out.push_str("COMMIT\n");
-            }
-            out.push_str(&format!("*{}\n", set.table));
         }
 
         for rule in &set.rules {
@@ -379,35 +349,6 @@ pub fn remove_rules(
         deadline,
     )?;
     Ok(())
-}
-
-/// Check if our chains exist and have the expected structure
-pub fn check_chains(
-    runner: &impl nfqws2_router_command::Runner,
-    cfg: &NfqConfig,
-    deadline: std::time::Instant,
-) -> io::Result<bool> {
-    // Simple check: verify our custom chains exist
-    for table in ["filter", "mangle"] {
-        let cmd = if table == "filter" || cfg.enable_mangle {
-            "iptables"
-        } else {
-            "ip6tables"
-        };
-        let list = runner.run(cmd, &["-w", "2", "-t", table, "-S"], deadline)?;
-        // Check for chain existence
-        for chain in [CHAIN_DNS_IN, CHAIN_DNS_PRE, CHAIN_DNS_POST] {
-            if cfg.enable_mangle || chain == CHAIN_DNS_IN {
-                if !list
-                    .lines()
-                    .any(|l| l.starts_with(&format!("-N {}", chain)))
-                {
-                    return Ok(false);
-                }
-            }
-        }
-    }
-    Ok(true)
 }
 
 #[cfg(test)]
@@ -617,7 +558,6 @@ mod tests {
 
     #[test]
     fn test_reapply_rules_idempotent() {
-        use std::collections::BTreeSet;
         use std::sync::Mutex;
 
         // Mock runner that captures iptables-restore input

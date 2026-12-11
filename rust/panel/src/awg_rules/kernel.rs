@@ -1550,10 +1550,7 @@ pub(crate) async fn apply_saved(s: &Shared) -> Option<String> {
         }
         return None;
     }
-    match install(s).await {
-        Ok(()) => None,
-        Err(e) => Some(e),
-    }
+    install(s).await.err()
 }
 /// Go's manager re-applies committed routing on start. The receipt it leaves is
 /// what lets a routed client pass `standalone()`; without it the launcher

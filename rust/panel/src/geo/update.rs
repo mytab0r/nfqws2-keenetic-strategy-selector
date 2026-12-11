@@ -1,5 +1,5 @@
 use super::{backend, commit, dir, invalid, ApiError, ApiJson, Shared, MAX_FILE};
-use crate::{data, geo::META, http::blocking};
+use crate::{data, http::blocking};
 use axum::{
     extract::State,
     routing::{get, post},
@@ -7,7 +7,6 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
     fs,
     io::{self, BufRead, BufReader, Read},
     path::Path,
@@ -333,6 +332,8 @@ pub(super) fn routes() -> Router<Shared> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geo::META;
+    use std::collections::BTreeMap;
     use std::io::Write;
 
     #[test]
@@ -348,7 +349,7 @@ mod tests {
         fs::write(directory.join("geoip.dat"), b"original").unwrap();
         fs::write(directory.join("geosite.dat"), b"original_site").unwrap();
         let mut n = 0;
-        let result = fetch_with(&state, |path, url| {
+        let result = fetch_with(&state, |path, _url| {
             n += 1;
             // First two downloads (geosite, geoip) succeed, third (geosite2) fails
             if n <= 2 {
@@ -456,7 +457,7 @@ mod tests {
             })
             .unwrap();
 
-        let result = fetch_with(&state, |path, url| {
+        let result = fetch_with(&state, |path, _url| {
             if url.contains("itdoginfo") || url.contains("allow-domains") {
                 panic!("geosite2 should not be downloaded when disabled");
             }
@@ -516,7 +517,7 @@ mod tests {
 
         let mut geosite_fetched = false;
         let mut geosite2_fetched = false;
-        let result = fetch_with(&state, |path, url| {
+        let result = fetch_with(&state, |path, _url| {
             if url.contains("itdoginfo") || url.contains("allow-domains") {
                 geosite2_fetched = true;
                 return Err(invalid("network error on second source"));
@@ -585,7 +586,7 @@ mod tests {
             .unwrap();
 
         let mut geosite2_fetched = false;
-        let result = fetch_with(&state, |path, url| {
+        let result = fetch_with(&state, |path, _url| {
             if url.contains("itdoginfo") || url.contains("allow-domains") {
                 geosite2_fetched = true;
                 let mut file = NamedTempFile::new_in(path)?;

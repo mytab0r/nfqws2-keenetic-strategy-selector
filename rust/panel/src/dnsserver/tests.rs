@@ -6,7 +6,6 @@ use axum::{
 use http_body_util::{BodyExt, Full};
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
-use nfqws2_config::Resolver;
 use std::{
     convert::Infallible,
     sync::atomic::{AtomicUsize, Ordering},

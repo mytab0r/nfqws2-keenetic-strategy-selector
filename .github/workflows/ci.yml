@@ -45,6 +45,10 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Lint with clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+      # The router ships the compact feature set; a change that compiles with
+      # default features can still fail here, and that is what broke a release.
+      - name: Check the compact feature the router build uses
+        run: cargo check --locked --no-default-features --features nfqws2-strategy/compact -p nfqws2-strategy
       - name: Run core tests
         run: cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules
       # Follow-up: panel tests (nfqws2-panel dnsserver) need real NFQUEUE/iptables and netns;

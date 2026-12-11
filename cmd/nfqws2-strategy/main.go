@@ -50,7 +50,7 @@ func init() {
 var version = "dev"
 
 // repo is the GitHub owner/name used for self-update checks and downloads.
-var repo = "Omn1z/nfqws2-keenetic-strategy-selector"
+var repo = "mytab0r/nfqws2-keenetic-strategy-selector"
 
 func main() {
 	if len(os.Args) < 2 {

@@ -1,0 +1,148 @@
+name: Rust release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g., 2.0.0-ea-1+rust20)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rust-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REPO: mytab0r/nfqws2-keenetic-strategy-selector
+  FEED_BASE_URL: https://mytab0r.github.io/nfqws2-keenetic-strategy-selector
+  KEENETIC_ARCH: mipsel-3.4_kn
+  # MIPS soft-float toolchain
+  CC_mipsel_unknown_linux_musl: /mnt/data/n2s-lab/mipsel-linux-muslsf-cross/bin/mipsel-linux-muslsf-gcc
+  AR_mipsel_unknown_linux_musl: /mnt/data/n2s-lab/mipsel-linux-muslsf-cross/bin/mipsel-linux-muslsf-ar
+  CARGO_TARGET_MIPSEL_UNKNOWN_LINUX_MUSL_LINKER: /mnt/data/n2s-lab/mipsel-linux-muslsf-cross/bin/mipsel-linux-muslsf-gcc
+
+jobs:
+  release:
+    runs-on: [self-hosted, n2s-lab]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+            echo "tag=v${{ github.event.inputs.version }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            echo "tag=${TAG}"
+            echo "version=${TAG#v}"
+          fi
+        shell: bash
+
+      - name: Extract release notes
+        id: notes
+        run: |
+          sh scripts/release-notes.sh "${{ steps.version.outputs.version }}" CHANGELOG.md > release-notes.md
+          echo "notes<<EOF" >> $GITHUB_OUTPUT
+          cat release-notes.md >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+        shell: bash
+
+      - name: Build MIPS feed
+        env:
+          N2S_BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sh scripts/build-rust-compact.sh mipsel ${{ env.KEENETIC_ARCH }} "${{ steps.version.outputs.version }}"
+        shell: bash
+
+      - name: Verify built artifacts
+        run: |
+          FEED_DIR="dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}"
+          test -d "$FEED_DIR"
+          test -f "$FEED_DIR/Packages"
+          test -f "$FEED_DIR/Packages.gz"
+          # Verify compact package exists
+          ls "$FEED_DIR"/nfqws2-strategy-compact-*_${{ env.KEENETIC_ARCH }}.ipk
+          # Verify module packages exist
+          for mod in runs blockcheck strategies geo trace tgws; do
+            ls "$FEED_DIR"/nfqws2-strategy-${mod}-*_${{ env.KEENETIC_ARCH }}.ipk
+          done
+        shell: bash
+
+      - name: Prepare gh-pages stable feed
+        if: ${{ !contains(steps.version.outputs.version, '-dev') }}
+        run: |
+          # Create stable feed directory structure
+          mkdir -p gh-pages/stable/${{ env.KEENETIC_ARCH }}
+          # Copy built feed to stable
+          cp -r dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/* gh-pages/stable/${{ env.KEENETIC_ARCH }}/
+        shell: bash
+
+      - name: Prepare gh-pages dev feed
+        run: |
+          # Create dev feed directory structure
+          mkdir -p gh-pages/dev/${{ env.KEENETIC_ARCH }}
+          # Copy built feed to dev
+          cp -r dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/* gh-pages/dev/${{ env.KEENETIC_ARCH }}/
+        shell: bash
+
+      - name: Configure git identity
+        run: |
+          git config user.name "mytab0r"
+          git config user.email "mytab0r@users.noreply.github.com"
+        shell: bash
+
+      - name: Commit and push gh-pages
+        run: |
+          # Check if gh-pages branch exists remotely
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch origin gh-pages:gh-pages
+            git checkout gh-pages
+          else
+            git checkout --orphan gh-pages
+            git rm -rf .
+          fi
+
+          # Copy feed directories to gh-pages root
+          cp -r gh-pages/* .
+
+          git add .
+          git commit -m "Publish Rust feed ${{ steps.version.outputs.version }}"
+          git push origin gh-pages --force
+        shell: bash
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.tag }}
+          body: ${{ steps.notes.outputs.notes }}
+          draft: false
+          prerelease: ${{ contains(steps.version.outputs.version, '-dev') }}
+          files: |
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/Packages
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/Packages.gz
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-compact-*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-runs-*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-blockcheck-*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-strategies-*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-geo-*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-trace-*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-tgws-*_${{ env.KEENETIC_ARCH }}.ipk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

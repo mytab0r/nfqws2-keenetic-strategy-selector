@@ -9,7 +9,7 @@
 #   N2S_SKIP_DEPS=1 N2S_BIN_SRC=./dist/nfqws2-strategy-linux-arm64 sh packaging/update.sh
 set -e
 
-REPO="Omn1z/nfqws2-keenetic-strategy-selector"
+REPO="mytab0r/nfqws2-keenetic-strategy-selector"
 
 say() { echo "[nfqws2-strategy] $*"; }
 die() { echo "[nfqws2-strategy] ERROR: $*" >&2; exit 1; }

@@ -33,7 +33,7 @@ type UpdateInfo struct {
 }
 
 const (
-	officialUpdateRepo = "Omn1z/nfqws2-keenetic-strategy-selector"
+	officialUpdateRepo = "mytab0r/nfqws2-keenetic-strategy-selector"
 	officialUpdateSite = "https://omn1z.github.io/nfqws2-keenetic-strategy-selector"
 )
 

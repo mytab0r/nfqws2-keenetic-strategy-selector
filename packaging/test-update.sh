@@ -36,7 +36,7 @@ while [ "$#" -gt 0 ]; do
     --connect-timeout) shift; [ "$1" = 15 ] ;;
     --max-time) shift; [ "$1" = 300 ]; deadline=1 ;;
     -o) shift; dest=$1 ;;
-    https://github.com/Omn1z/nfqws2-keenetic-strategy-selector/releases/latest/download/install.sh) url=$1 ;;
+    https://github.com/mytab0r/nfqws2-keenetic-strategy-selector/releases/latest/download/install.sh) url=$1 ;;
     *) exit 90 ;;
   esac
   shift

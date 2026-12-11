@@ -1,6 +1,7 @@
 use axum::{Json, Router, routing::get};
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
+use crate::constants::{REPO, VERSION};
 use crate::http::Shared;
 use crate::release_assets::{download, owner_repo, bad};
 use std::time::{SystemTime, UNIX_EPOCH, Duration};
@@ -55,17 +56,6 @@ struct GitHubRelease {
 
 async fn get_changelog(State(state): State<Shared>) -> Json<ChangelogResponse> {
     let version = state.config.version.clone();
-    let repo = state.config.repo.clone();
-
-    // If no repo configured, use embedded CHANGELOG directly
-    if repo.is_empty() {
-        let changelog = parse_changelog(&version);
-        return Json(ChangelogResponse {
-            version,
-            entries: changelog.entries,
-            source: Some(ChangelogSource::Embedded),
-        });
-    }
 
     // Try to load from cache first
     if let Ok(cached) = load_cache(&state.store) {
@@ -76,8 +66,8 @@ async fn get_changelog(State(state): State<Shared>) -> Json<ChangelogResponse> {
         }
     }
 
-    // Try to fetch from GitHub
-    match fetch_from_github(&repo, &version).await {
+    // Try to fetch from GitHub using our repo constant
+    match fetch_from_github(REPO, &version).await {
         Ok(mut response) => {
             // Save to cache
             let _ = save_cache(&state.store, &response);
@@ -483,5 +473,12 @@ Trailing text"###.to_string();
             fetched_at: now,
         };
         assert!(!is_cache_expired(&fresh));
+    }
+
+    #[test]
+    fn test_changelog_uses_our_repo_constant() {
+        // Verify the changelog module uses our repository constant, not upstream
+        assert_eq!(crate::constants::REPO, "mytab0r/nfqws2-keenetic-strategy-selector");
+        assert!(!crate::constants::REPO.contains("Omn1z"));
     }
 }

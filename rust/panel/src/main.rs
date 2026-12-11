@@ -40,11 +40,8 @@ use std::{
 };
 use tokio::net::TcpListener;
 
-const VERSION: &str = match option_env!("N2S_BUILD_VERSION") {
-    Some(v) => v,
-    None => "dev",
-};
-const REPO: &str = "Omn1z/nfqws2-keenetic-strategy-selector";
+mod constants;
+pub use constants::VERSION;
 
 #[derive(Default)]
 struct Serve {
@@ -275,7 +272,7 @@ fn run() -> io::Result<()> {
             println!("panel-port-v1");
         } else {
             let fallback = value.parse().map_err(|_| invalid("неверный порт панели"))?;
-            let (config, _) = Config::load(VERSION, REPO);
+            let (config, _) = Config::load(constants::VERSION, constants::REPO);
             println!(
                 "{}",
                 saved_panel_port(Path::new(&config.data_dir))?.unwrap_or(fallback)
@@ -316,7 +313,7 @@ fn run() -> io::Result<()> {
         };
     }
     if matches!(cmd.as_str(), "version" | "-v" | "--version") {
-        println!("{VERSION}");
+        println!("{}", constants::VERSION);
         return Ok(());
     }
     if !matches!(
@@ -335,7 +332,7 @@ fn run() -> io::Result<()> {
     ) {
         return Err(invalid("usage: nfqws2-strategy version | config | checkupdate | update | selftest [-s INDEX | --current] HOST [HOST ...] | openwrt-dns-restore | serve [-l addr] [--ignore-saved-port] [-d] [-pid file] [-log file]"));
     }
-    let (mut config, warning) = Config::load(VERSION, REPO);
+    let (mut config, warning) = Config::load(constants::VERSION, constants::REPO);
     if let Some(warning) = warning {
         eprintln!("warn: {warning}");
     }
@@ -381,7 +378,7 @@ fn run() -> io::Result<()> {
     {
         let addr = socket.local_addr()?;
         previous = Some(socket);
-        let (reloaded, warning) = Config::load(VERSION, REPO);
+        let (reloaded, warning) = Config::load(constants::VERSION, constants::REPO);
         if let Some(warning) = warning {
             eprintln!("warn: {warning}");
         }

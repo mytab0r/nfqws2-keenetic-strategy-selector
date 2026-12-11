@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=nfqws2-strategy
 PKG_MAINTAINER:=NFQWS2 Strategy
 PKG_LICENSE:=NOASSERTION
-PKG_URL:=https://github.com/Omn1z/nfqws2-keenetic-strategy-selector
+PKG_URL:=https://github.com/mytab0r/nfqws2-keenetic-strategy-selector
 include $(CURDIR)/version.mk
 PKG_FILE_DEPENDS:=$(CURDIR)/payload $(CURDIR)/packages.mk $(CURDIR)/postinst $(CURDIR)/prerm
 include $(INCLUDE_DIR)/package.mk

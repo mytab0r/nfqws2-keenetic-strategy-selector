@@ -1,4 +1,5 @@
 use crate::{
+    constants::{DEFAULT_UPDATE_CHANNEL, SETTINGS_CHANNEL_KEY, UPDATE_CHANNELS},
     data::or_default,
     http::{blocking, ApiError, ApiJson, Shared},
 };
@@ -82,9 +83,26 @@ pub async fn access_log(State(s): State<Shared>, req: Request, next: Next) -> Re
     res
 }
 fn view(s: &Shared) -> Json<Value> {
+    // Read update channel from settings
+    let update_channel = s.store
+        .read::<serde_json::Value>("settings.json")
+        .ok()
+        .and_then(|v| {
+            v.get(SETTINGS_CHANNEL_KEY)
+                .and_then(|c| c.as_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| DEFAULT_UPDATE_CHANNEL.to_string());
+
     Json(
-        json!({"auth_enabled":s.auth.enabled(),"auth_forced_off":s.auth.forced_off(),"logging_enabled":s.logs.enabled(),
-        "http_logs_enabled":s.settings.http_logs.load(Ordering::Acquire),"trace_mode":*s.settings.trace.lock().unwrap_or_else(|e|e.into_inner())}),
+        json!({
+            "auth_enabled": s.auth.enabled(),
+            "auth_forced_off": s.auth.forced_off(),
+            "logging_enabled": s.logs.enabled(),
+            "http_logs_enabled": s.settings.http_logs.load(Ordering::Acquire),
+            "trace_mode": *s.settings.trace.lock().unwrap_or_else(|e| e.into_inner()),
+            "update_channel": update_channel,
+        }),
     )
 }
 async fn get_settings(State(s): State<Shared>) -> Json<Value> {
@@ -96,6 +114,7 @@ struct Input {
     logging_enabled: Option<bool>,
     http_logs_enabled: Option<bool>,
     trace_mode: Option<String>,
+    update_channel: Option<String>,
 }
 async fn set_settings(
     State(s): State<Shared>,
@@ -107,7 +126,7 @@ async fn set_settings(
         if let Some(enabled) = v.auth_enabled {
             s.auth.set_enabled(enabled)?;
         }
-        if v.logging_enabled.is_some() || v.http_logs_enabled.is_some() || v.trace_mode.is_some() {
+        if v.logging_enabled.is_some() || v.http_logs_enabled.is_some() || v.trace_mode.is_some() || v.update_channel.is_some() {
             s.store.transaction(|tx| {
                 let mut map: Map<String, Value> = or_default(&s.store, FILE)?;
                 if let Some(on) = v.logging_enabled {
@@ -122,6 +141,17 @@ async fn set_settings(
                 });
                 if let Some(m) = mode {
                     map.insert("trace_mode".into(), json!(m));
+                }
+                if let Some(channel) = v.update_channel {
+                    let ch = channel.trim();
+                    if UPDATE_CHANNELS.contains(&ch) {
+                        map.insert(SETTINGS_CHANNEL_KEY.into(), json!(ch));
+                    } else {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("Invalid update channel: {}. Must be one of: {}", ch, UPDATE_CHANNELS.join(", ")),
+                        ));
+                    }
                 }
                 tx.save(FILE, &map)?;
                 if let Some(on) = v.logging_enabled {

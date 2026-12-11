@@ -20,8 +20,8 @@ import sys
 import tempfile
 from typing import Any
 
-DEFAULT_REPO = "Omn1z/nfqws2-keenetic-strategy-selector"
-DEFAULT_BASE_URL = "https://omn1z.github.io/nfqws2-keenetic-strategy-selector"
+DEFAULT_REPO = "mytab0r/nfqws2-keenetic-strategy-selector"
+DEFAULT_BASE_URL = "https://mytab0r.github.io/nfqws2-keenetic-strategy-selector"
 PANEL_ASSETS = tuple("nfqws2-strategy-linux-" + arch for arch in (
     "arm64", "arm", "mipsle", "mips", "amd64",
 ))

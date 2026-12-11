@@ -197,14 +197,26 @@ export function TopBar({ authEnabled, onMenu }: { authEnabled: boolean; onMenu: 
         </div>
 
         {pending.length > 0 && (
-          <button
-            onClick={() => { setUpdSel(pending.map((p) => p.id)); setUpdOpen(true); }}
-            title="Доступны обновления"
-            className="shrink-0 rounded-md border border-warn/25 bg-warn-bg px-2.5 py-1.5 text-xs font-medium text-warn outline-none transition-colors hover:border-warn/50 focus-visible:ring-[3px] focus-visible:ring-ring/25 sm:px-3"
-          >
-            <span className="sm:hidden">↑{pending.length}</span>
-            <span className="hidden sm:inline">Обновления · {pending.length}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <select
+              value={config?.update_channel ?? "stable"}
+              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => api("POST", "/api/system/settings", { update_channel: e.target.value })}
+              className="w-auto min-w-[110px] rounded-md border border-line bg-panel py-1 px-2 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
+              title="Канал обновлений"
+              aria-label="Выбрать канал обновлений"
+            >
+              <option value="stable">Stable</option>
+              <option value="dev">Dev</option>
+            </select>
+            <button
+              onClick={() => { setUpdSel(pending.map((p) => p.id)); setUpdOpen(true); }}
+              title="Доступны обновления"
+              className="shrink-0 rounded-md border border-warn/25 bg-warn-bg px-2.5 py-1.5 text-xs font-medium text-warn outline-none transition-colors hover:border-warn/50 focus-visible:ring-[3px] focus-visible:ring-ring/25 sm:px-3"
+            >
+              <span className="sm:hidden">↑{pending.length}</span>
+              <span className="hidden sm:inline">Обновления · {pending.length}</span>
+            </button>
+          </div>
         )}
 
         {authEnabled && (
@@ -226,6 +238,9 @@ export function TopBar({ authEnabled, onMenu }: { authEnabled: boolean; onMenu: 
           }
         >
           <p className="mb-3 text-muted">Отметьте, что обновить. Роутер не перезагружается.</p>
+          <p className="mb-3 text-[11px] text-muted">
+            Откат: переключите канал на stable и нажмите Обновить.
+          </p>
           <div className="flex flex-col gap-2.5">
             {pending.map((p) => (
               <label key={p.id} className="flex cursor-pointer items-center gap-2.5 text-[13.5px]">

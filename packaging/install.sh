@@ -1,9 +1,9 @@
 #!/bin/sh
 # Unified nfqws2-strategy installer/updater for Keenetic/Entware and OpenWrt.
-# Usage: wget -qO- https://github.com/Omn1z/nfqws2-keenetic-strategy-selector/releases/latest/download/install.sh | sh
+# Usage: wget -qO- https://github.com/mytab0r/nfqws2-keenetic-strategy-selector/releases/latest/download/install.sh | sh
 set -e
 
-REPO="Omn1z/nfqws2-keenetic-strategy-selector"
+REPO="mytab0r/nfqws2-keenetic-strategy-selector"
 ENGINE_REPO="https://nfqws.github.io/nfqws2-keenetic"
 PATH="/usr/sbin:/usr/bin:/sbin:/bin:/opt/bin:/opt/sbin:/opt/usr/bin:$PATH"
 export PATH

@@ -718,6 +718,31 @@ impl Plan {
                 return Err(err("повреждена политика полного туннеля"));
             }
         }
+        if !self.prefixes.is_empty() && !self.scoped.is_empty() {
+            return Err(err(format!(
+                "план смешивает {} общих и {} привязанных к источнику маршрутов",
+                self.prefixes.len(),
+                self.scoped.len()
+            )));
+        }
+        let cap = if self.packed {
+            if self.marks.is_empty() {
+                super::packed::OLD_LIMIT
+            } else {
+                super::packed::LIMIT
+            }
+        } else if self.ordered_default {
+            512
+        } else {
+            128
+        };
+        if self.prefixes.len() + self.scoped.len() > cap {
+            return Err(err(format!(
+                "маршрутов {} при пределе {}",
+                self.prefixes.len() + self.scoped.len(),
+                cap
+            )));
+        }
         if self.packed
             && (self.marks.is_empty() && (self.killswitch || !self.scoped.is_empty())
                 || self.firewall != Backend::Legacy)
@@ -778,11 +803,7 @@ impl Plan {
                         && self.reserves.is_empty()
                         && !full
             })
-            || self.flows().any(|(s, i)| {
-                s.source.family() != s.dest.family()
-                    || !s.dest.safe() && !(full && s.dest.any())
-                    || !self.targets.contains_key(i)
-            })
+
             || self.targets.iter().any(|(i, t)| {
                 !iface_ok(i)
                     || t.public_key.len() != 44
@@ -795,6 +816,26 @@ impl Plan {
             return Err(err(
                 "неверный или слишком большой набор статических маршрутов AWG",
             ));
+        }
+        for (s, i) in self.flows() {
+            if s.source.family() != s.dest.family() {
+                return Err(err(format!(
+                    "маршрут {} -> {} смешивает семейства адресов",
+                    s.source, s.dest
+                )));
+            }
+            // A reserved or catch-all destination is only dangerous when the flow is
+            // unscoped: then it would capture the router's own traffic to neighbours
+            // and transports. A per-source rule cannot.
+            if !s.dest.safe() && !(full && s.dest.any()) && s.source.any() {
+                return Err(err(format!(
+                    "маршрут {} для всех источников захватывает служебный диапазон",
+                    s.dest
+                )));
+            }
+            if !self.targets.contains_key(i) {
+                return Err(err(format!("маршрут {} указывает на неизвестный туннель {i}", s.dest)));
+            }
         }
         if !self.marks.is_empty() {
             super::marked::check_size(self)?;
@@ -2039,9 +2080,11 @@ pub(super) fn endpoints_for(
 }
 
 
-/// Remove tunnel transport addresses from a destination set. A host equal to one is
-/// dropped; a wider prefix is split around it, because traffic to a tunnel's own
-/// endpoint must not be routed into that tunnel.
+/// Remove tunnel transport addresses from a zone's destinations: traffic to a
+/// tunnel's own endpoint must not be routed back into it. A host equal to one is
+/// dropped; a narrower range is split around it. A catch-all is left untouched —
+/// splitting it would emit reserved ranges the plan rejects — and its endpoint is
+/// handled by the source check in `check_endpoints`.
 fn exclude_transport(dests: &mut BTreeSet<Prefix>, transport: &BTreeSet<IpAddr>) {
     if transport.is_empty() {
         return;
@@ -2049,21 +2092,23 @@ fn exclude_transport(dests: &mut BTreeSet<Prefix>, transport: &BTreeSet<IpAddr>)
     let mut out = BTreeSet::new();
     for dest in std::mem::take(dests) {
         let mut pieces = vec![dest];
-        for ip in transport {
-            let host = Prefix::host(*ip);
-            let mut next = Vec::new();
-            for piece in pieces {
-                if piece.is_host() {
-                    if piece != host {
+        if !dest.any() {
+            for ip in transport {
+                let host = Prefix::host(*ip);
+                let mut next = Vec::new();
+                for piece in pieces {
+                    if piece.is_host() {
+                        if piece != host {
+                            next.push(piece);
+                        }
+                    } else if piece.covers(host) {
+                        piece.outside(host, |keep| next.push(keep));
+                    } else {
                         next.push(piece);
                     }
-                } else if piece.covers(host) {
-                    piece.outside(host, |keep| next.push(keep));
-                } else {
-                    next.push(piece);
                 }
+                pieces = next;
             }
-            pieces = next;
         }
         out.extend(pieces);
     }
@@ -2247,13 +2292,14 @@ impl Plan {
             })
     }
     pub(super) fn check_endpoints(&self, endpoints: &BTreeSet<IpAddr>) -> io::Result<()> {
-        // Check flows (explicit IPs from z.ips) - these should produce clear errors
-        for (s, iface) in self.flows() {
+        // Only unscoped flows can capture the router's own traffic to a transport
+        // address; a source-scoped zone (one device) never sees the tunnel's packets.
+        for (s, iface) in self.flows().filter(|(s, _)| s.source.any()) {
             for ip in endpoints {
                 if s.dest.contains(*ip) {
                     return Err(err(format!(
-                        "зона маршрутизирует транспортный адрес {} туннеля {}",
-                        ip, iface
+                        "политика включает транспортный адрес VPN: {} в {} по {}",
+                        ip, iface, s.dest
                     )));
                 }
             }
@@ -3032,20 +3078,7 @@ mod strip_transport_tests {
 #[cfg(test)]
 mod exclude_transport_tests {
     use super::*;
-    use std::net::{Ipv4Addr, Ipv6Addr};
-
-    #[test]
-    fn range_is_split_around_transport_and_no_piece_contains_it() {
-        let ip: IpAddr = Ipv4Addr::new(162, 159, 195, 5).into();
-        let mut dests = BTreeSet::from([Family::V4.any()]);
-        exclude_transport(&mut dests, &BTreeSet::from([ip]));
-        assert_eq!(dests.len(), 32, "a /32 leaves 32 siblings of a /0");
-        assert!(dests.iter().all(|p| !p.contains(ip)));
-        for probe in ["0.0.0.0", "162.159.195.4", "162.159.195.6", "255.255.255.255"] {
-            let p: IpAddr = probe.parse().unwrap();
-            assert!(dests.iter().any(|d| d.contains(p)), "{probe} must stay routed");
-        }
-    }
+    use std::net::Ipv4Addr;
 
     #[test]
     fn host_equal_to_transport_is_dropped_other_hosts_stay() {
@@ -3057,11 +3090,73 @@ mod exclude_transport_tests {
     }
 
     #[test]
-    fn ipv6_default_is_split_around_transport() {
-        let ip: IpAddr = Ipv6Addr::LOCALHOST.into();
-        let mut dests = BTreeSet::from([Family::V6.any()]);
-        exclude_transport(&mut dests, &BTreeSet::from([ip]));
-        assert_eq!(dests.len(), 128);
-        assert!(dests.iter().all(|p| !p.contains(ip)));
+    fn range_is_split_around_transport_and_no_piece_contains_it() {
+        let endpoint: IpAddr = Ipv4Addr::new(162, 159, 195, 5).into();
+        let range: Prefix = "162.159.0.0/16".parse().unwrap();
+        let mut dests = BTreeSet::from([range]);
+        exclude_transport(&mut dests, &BTreeSet::from([endpoint]));
+        assert_eq!(dests.len(), 16, "a /32 splits the enclosing /16 into siblings");
+        assert!(dests.iter().all(|p| !p.contains(endpoint)));
+        assert!(dests.iter().all(|p| p.safe()), "no reserved ranges appear");
+        for probe in ["162.159.0.0", "162.159.195.4", "162.159.195.6", "162.159.255.255"] {
+            let p: IpAddr = probe.parse().unwrap();
+            assert!(dests.iter().any(|d| d.contains(p)), "{probe} must stay routed");
+        }
+    }
+
+    #[test]
+    fn catch_all_is_left_for_the_source_check() {
+        let endpoint: IpAddr = Ipv4Addr::new(162, 159, 195, 5).into();
+        let mut dests = BTreeSet::from([Family::V4.any()]);
+        exclude_transport(&mut dests, &BTreeSet::from([endpoint]));
+        assert_eq!(dests, BTreeSet::from([Family::V4.any()]));
+    }
+}
+
+#[cfg(test)]
+mod production_fixture {
+    use super::*;
+
+    /// Compiles a real panel document so a routing refusal can be reproduced off the
+    /// router. Skipped unless N2S_PROD_DOC points at the document.
+    #[test]
+    fn production_document_compiles() {
+        let Ok(path) = std::env::var("N2S_PROD_DOC") else {
+            return;
+        };
+        let doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read doc")).expect("parse doc");
+        // Resolve every zone domain to the WARP transport plus one ordinary address:
+        // that is the shape the router hit in production.
+        let transport: IpAddr = "162.159.195.5".parse().unwrap();
+        let ordinary: IpAddr = "104.16.0.1".parse().unwrap();
+        let mut answers = BTreeMap::new();
+        let mut names = Vec::new();
+        for row in doc["servers"].as_array().into_iter().flatten() {
+            for zone in row["config"]["routing"]["zones"].as_array().into_iter().flatten() {
+                for raw in zone["domains"].as_array().into_iter().flatten() {
+                    let Some(raw) = raw.as_str() else { continue };
+                    if crate::model::ipish(raw) || crate::model::catch_all(raw) || raw.contains('*') {
+                        continue;
+                    }
+                    let Ok(name) = super::dns::name(raw) else { continue };
+                    names.push(name.clone());
+                    answers.insert(name, vec![transport, ordinary]);
+                }
+            }
+        }
+        names.sort_unstable();
+        names.dedup();
+        let snapshot = super::dns::DnsSnapshot {
+            request: super::dns::DnsRequest {
+                revision: 0,
+                names,
+                dual_stack: Vec::new(),
+                ipv6_only: Vec::new(),
+            },
+            answers,
+        };
+        compile_with_layout(&doc, Some(&snapshot), false, &[], Layout::default())
+            .expect("production document must compile");
     }
 }

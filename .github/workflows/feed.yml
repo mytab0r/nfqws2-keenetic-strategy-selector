@@ -48,7 +48,8 @@ jobs:
           set -eu
           mkdir -p /tmp/musl-toolchain
           cd /tmp/musl-toolchain
-          curl -fsSL https://musl.cc/mipsel-linux-muslsf-cross.tgz | tar -xz
+          # Use more.musl.cc mirror which is more reliable
+          curl -fsSL https://more.musl.cc/10/x86_64-linux-musl/mipsel-linux-muslsf-cross.tgz | tar -xz
           # Find libgcc_eh.a and copy as libunwind.a (required for std linking)
           find . -name 'libgcc_eh.a' -exec cp {} {}.libunwind.a \;
           find . -name 'libgcc_eh.a' -execdir cp {} libunwind.a \;

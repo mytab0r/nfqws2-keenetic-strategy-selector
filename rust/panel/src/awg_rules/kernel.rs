@@ -1,4 +1,4 @@
-use super::{status, task, ApiError, Json, Router, Shared, State, Value};
+use super::{resolve, status, task, ApiError, Json, Router, Shared, State, Value};
 use crate::dnsserver::{
     ActiveDnsRevalidation, ArchiveResolver, FailedRoute, ManagedOriginReceipt, RoutePublication,
 };
@@ -701,6 +701,12 @@ fn apply_profile<T>(s: &Shared, apply: impl FnOnce() -> io::Result<T>) -> io::Re
 }
 const DNS_PERIOD: Duration = Duration::from_secs(60);
 const DNS_BUDGET: Duration = Duration::from_secs(8);
+/// `domain_source: "resolve"` zones learn their domains without any client
+/// answer, so the panel resolves them itself.
+const RESOLVE_PERIOD: Duration = Duration::from_secs(5 * 60);
+const RESOLVE_INITIAL_DELAY: Duration = Duration::from_secs(60);
+const RESOLVE_BATCH: usize = 32;
+const RESOLVE_LOOKUP: Duration = Duration::from_secs(3);
 const LEGACY_WATCHDOG_PERIOD: Duration = Duration::from_secs(60);
 
 fn legacy_watchdog_interval() -> Interval {
@@ -1031,6 +1037,81 @@ fn inspect(db: &nfqws2_store::Store) -> io::Result<Value> {
         serde_json::json!({"ready":s.ready,"active":s.active,"pending_commit":s.pending_commit,"revision":s.revision,"applied_revision":s.revision,"saved_revision":saved}),
     )
 }
+/// The router's own DNS path may never hand a zone answer to the panel, and
+/// an unlearned domain leaves its zone without destinations. Resolve the zone
+/// domains ourselves and feed them through the same learning pipeline a client
+/// answer uses.
+async fn resolve_zones(weak: std::sync::Weak<crate::http::AppState>) {
+    time::sleep(RESOLVE_INITIAL_DELAY).await;
+    let mut cursor = 0;
+    let mut last = String::new();
+    loop {
+        let Some(state) = weak.upgrade() else {
+            return;
+        };
+        match resolve_pass(&state, &mut cursor).await {
+            Ok(()) => last.clear(),
+            Err(e) if last != e.to_string() => {
+                last = e.to_string();
+                state.logs.append("awg2", "warn", &last);
+            }
+            Err(_) => (),
+        }
+        drop(state);
+        time::sleep(RESOLVE_PERIOD).await;
+    }
+}
+
+async fn resolve_pass(s: &Shared, cursor: &mut usize) -> io::Result<()> {
+    let names = kernel::zone_names(&s.store)?;
+    if names.is_empty() {
+        return Ok(());
+    }
+    let Some(resolver) = s.dnsserver.archive_resolver() else {
+        return Ok(());
+    };
+    let total = names.len();
+    *cursor %= total;
+    let start = *cursor;
+    let batch = total.min(RESOLVE_BATCH);
+    *cursor = (start + batch) % total;
+    for name in names.into_iter().cycle().skip(start).take(batch) {
+        for (enabled, qtype) in [(name.ipv4, 1u16), (name.ipv6, 28u16)] {
+            if !enabled {
+                continue;
+            }
+            let deadline = Instant::now() + RESOLVE_LOOKUP;
+            let Ok((addresses, until)) =
+                resolve::managed_family(&resolver, &name.name, deadline, qtype, &|| true).await
+            else {
+                // One dead name must not stop the rest of the batch.
+                continue;
+            };
+            let ttl = until
+                .saturating_duration_since(Instant::now())
+                .as_secs()
+                .clamp(1, u64::from(u32::MAX)) as u32;
+            kernel::learn_zone_answer(
+                &s.store,
+                &System,
+                kernel::ZoneAnswer {
+                    name: &name.name,
+                    addresses: &addresses,
+                    ttl,
+                    qtype,
+                },
+                |cfg, iface| routing_live_peer(s, cfg, iface),
+                || {
+                    s.route_kernel.observer.invalidate()?;
+                    s.dnsserver.invalidate_routing_confirmations();
+                    Ok(())
+                },
+            )?;
+        }
+    }
+    Ok(())
+}
+
 async fn worker(s: &Shared) -> watch::Sender<usize> {
     let mut slot = s.route_kernel.worker.lock().await;
     if let Some((tx, _)) = &*slot {
@@ -1039,6 +1120,8 @@ async fn worker(s: &Shared) -> watch::Sender<usize> {
     let (tx, mut signal) = watch::channel(s.route_kernel.generation.load(Ordering::Acquire));
     let weak = Arc::downgrade(s);
     let job = tokio::spawn(async move {
+        let resolver_weak = weak.clone();
+        tokio::spawn(async move { resolve_zones(resolver_weak).await });
         let mut last = String::new();
         let mut next_dns = Instant::now() + DNS_PERIOD;
         let mut next_sources = Instant::now();

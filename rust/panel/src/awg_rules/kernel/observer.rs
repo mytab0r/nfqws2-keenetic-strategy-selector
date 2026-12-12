@@ -335,6 +335,12 @@ impl Gate {
         self.0.read().ok()?.replay_publication()
     }
 
+    /// A learned destination invalidates any pending confirmation.
+    pub(super) fn invalidate(&self) -> io::Result<()> {
+        self.0.write().map_err(|_| unavailable())?.invalidate();
+        Ok(())
+    }
+
     pub(super) fn blocked_static_names(
         &self,
         names: &[String],
@@ -799,12 +805,7 @@ impl RouteObserver for Hook {
 
 impl Hook {
     fn invalidate_confirmation(s: &AppState) -> io::Result<()> {
-        s.route_kernel
-            .observer
-            .0
-            .write()
-            .map_err(|_| unavailable())?
-            .invalidate();
+        s.route_kernel.observer.invalidate()?;
         s.dnsserver.invalidate_routing_confirmations();
         Ok(())
     }

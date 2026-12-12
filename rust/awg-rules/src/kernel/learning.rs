@@ -310,6 +310,90 @@ pub fn learn_archived_answer(
     learn(db, run, Learn::Archive(answer), peer, before_change).map(|_| ())
 }
 
+/// A zone domain the panel resolves on its own: `domain_source: "resolve"`
+/// must not depend on a client DNS answer this router never delivers.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ZoneName {
+    pub name: String,
+    pub ipv4: bool,
+    pub ipv6: bool,
+}
+
+/// Plain host names of enabled tunnel zones while the routing policy asks the
+/// panel to resolve domains itself. Geo/list/DNS-proxy matchers and wildcards
+/// are left to their own backends.
+pub fn zone_names(db: &Store) -> io::Result<Vec<ZoneName>> {
+    let doc = nfqws2_awg_profile::read(db)?;
+    let routing = crate::sources::current(db, &doc)?;
+    if routing.domain_source != "resolve" {
+        return Ok(Vec::new());
+    }
+    let mut out: Vec<ZoneName> = Vec::new();
+    for zone in routing
+        .zones
+        .iter()
+        .filter(|z| z.enabled && !z.waiting_for_connection && z.direction() == "tunnel")
+    {
+        let (ipv4, ipv6) = super::dns::families(&doc, zone);
+        if !ipv4 && !ipv6 {
+            continue;
+        }
+        for raw in &zone.domains {
+            let Some(name) =
+                nfqws2_awg_profile::exact_route_hostname(raw).map(str::to_ascii_lowercase)
+            else {
+                continue;
+            };
+            match out.iter_mut().find(|known| known.name == name) {
+                Some(known) => {
+                    known.ipv4 |= ipv4;
+                    known.ipv6 |= ipv6;
+                }
+                None => out.push(ZoneName { name, ipv4, ipv6 }),
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A name and answer the panel resolved itself, as opposed to one a client
+/// asked for. The revision comes from the journal, so a caller only names it.
+pub struct ZoneAnswer<'a> {
+    pub name: &'a str,
+    pub addresses: &'a [IpAddr],
+    pub ttl: u32,
+    pub qtype: u16,
+}
+
+/// Learn an answer for a name the panel resolved itself. Every learn path
+/// re-reads the journal under the transaction anyway; this only supplies the
+/// revision guard. A profile without an applied DNS policy learns nothing.
+pub fn learn_zone_answer(
+    db: &Store,
+    run: &dyn Runner,
+    answer: ZoneAnswer<'_>,
+    peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
+    before_change: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    let journal = Journal::read(db)?;
+    if journal.installed.learned.is_none() {
+        return Ok(());
+    }
+    learn_archived_answer(
+        db,
+        run,
+        ArchiveAnswer {
+            revision: journal.installed.revision,
+            name: answer.name,
+            addresses: answer.addresses,
+            ttl: answer.ttl,
+            qtype: answer.qtype,
+        },
+        peer,
+        before_change,
+    )
+}
+
 fn remember(
     members: &mut Vec<Member>,
     zone: usize,

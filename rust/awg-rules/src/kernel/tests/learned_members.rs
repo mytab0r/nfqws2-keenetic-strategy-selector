@@ -147,3 +147,64 @@ fn saved_members_ignores_active_flag_in_identity_check() {
     assert_eq!(members[0].ip, learned_ip);
     assert_eq!(members[0].zone, 0);
 }
+
+/// `zone_names` reports only the plain domains of enabled tunnel zones while
+/// the policy asks the panel to resolve them itself.
+#[test]
+fn zone_names_lists_plain_tunnel_domains_only_in_resolve_mode() {
+    let (_tmp, db, _f) = fixture();
+    assert!(
+        zone_names(&db).unwrap().is_empty(),
+        "dnsproxy mode leaves resolution to the proxy"
+    );
+    nfqws2_awg_profile::edit_document(&db, |d| {
+        d["routing"]["domain_source"] = json!("resolve");
+        d["servers"][0]["config"]["routing"]["zones"] = json!([
+            {"name":"names","enabled":true,"route":"tunnel",
+             "domains":["chatgpt.com","FULL:openai.com","*.wild.example","203.0.113.0/24"]},
+            {"name":"off","enabled":false,"route":"tunnel","domains":["off.example"]},
+            {"name":"direct","enabled":true,"route":"direct","domains":["direct.example"]}
+        ]);
+        Ok(())
+    })
+    .unwrap();
+    let names: Vec<String> = zone_names(&db)
+        .unwrap()
+        .into_iter()
+        .map(|z| z.name)
+        .collect();
+    assert_eq!(names, ["chatgpt.com", "openai.com"]);
+}
+
+/// An answer the panel resolved itself ends up in the zone's destinations.
+#[test]
+fn self_resolved_zone_name_becomes_a_route() {
+    let (_tmp, db, f) = fixture();
+    let now = nfqws2_awg_profile::now();
+    action(&db, &f, Operation::Apply, now).unwrap();
+    action(&db, &f, Operation::Commit, now).unwrap();
+
+    let resolved: IpAddr = "198.51.100.7".parse().unwrap();
+    learn_zone_answer(
+        &db,
+        &f,
+        ZoneAnswer {
+            name: "host.test.example",
+            addresses: &[resolved],
+            ttl: 300,
+            qtype: 1,
+        },
+        peer,
+        || Ok(()),
+    )
+    .unwrap();
+
+    let journal = Journal::read(&db).unwrap();
+    let members = &journal.installed.learned.as_ref().unwrap().members;
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].ip, resolved);
+
+    action(&db, &f, Operation::Recover, now).unwrap();
+    let forward = |src, dst| f.0.lock().unwrap().forward(src, dst).to_owned();
+    assert_eq!(forward("192.168.1.50", "198.51.100.7"), "awg0");
+}

@@ -1075,6 +1075,7 @@ async fn resolve_pass(s: &Shared, cursor: &mut usize) -> io::Result<()> {
     let start = *cursor;
     let batch = total.min(RESOLVE_BATCH);
     *cursor = (start + batch) % total;
+    let mut answers: Vec<(String, Vec<IpAddr>, u32, u16)> = Vec::new();
     for name in names.into_iter().cycle().skip(start).take(batch) {
         for (enabled, qtype) in [(name.ipv4, 1u16), (name.ipv6, 28u16)] {
             if !enabled {
@@ -1091,25 +1092,29 @@ async fn resolve_pass(s: &Shared, cursor: &mut usize) -> io::Result<()> {
                 .saturating_duration_since(Instant::now())
                 .as_secs()
                 .clamp(1, u64::from(u32::MAX)) as u32;
-            kernel::learn_zone_answer(
-                &s.store,
-                &System,
-                kernel::ZoneAnswer {
-                    name: &name.name,
-                    addresses: &addresses,
-                    ttl,
-                    qtype,
-                },
-                |cfg, iface| routing_live_peer(s, cfg, iface),
-                || {
-                    s.route_kernel.observer.invalidate()?;
-                    s.dnsserver.invalidate_routing_confirmations();
-                    Ok(())
-                },
-            )?;
+            answers.push((name.name.clone(), addresses, ttl, qtype));
         }
     }
-    Ok(())
+    let batch: Vec<kernel::ZoneAnswer> = answers
+        .iter()
+        .map(|(name, addresses, ttl, qtype)| kernel::ZoneAnswer {
+            name: name.as_str(),
+            addresses,
+            ttl: *ttl,
+            qtype: *qtype,
+        })
+        .collect();
+    kernel::learn_zone_answers(
+        &s.store,
+        &System,
+        &batch,
+        |cfg, iface| routing_live_peer(s, cfg, iface),
+        || {
+            s.route_kernel.observer.invalidate()?;
+            s.dnsserver.invalidate_routing_confirmations();
+            Ok(())
+        },
+    )
 }
 
 async fn worker(s: &Shared) -> watch::Sender<usize> {

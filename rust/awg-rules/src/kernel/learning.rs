@@ -230,9 +230,21 @@ pub struct ArchiveAnswer<'a> {
     pub qtype: u16,
 }
 
+/// A name and answer the panel resolved itself, as opposed to one a client
+/// asked for. The revision comes from the journal, so a caller only names it.
+#[derive(Clone, Copy)]
+pub struct ZoneAnswer<'a> {
+    pub name: &'a str,
+    pub addresses: &'a [IpAddr],
+    pub ttl: u32,
+    pub qtype: u16,
+}
+
 enum Learn<'a> {
     Client(Answer<'a>, DnsOrigin<'a>, Option<&'a str>),
     Archive(ArchiveAnswer<'a>),
+    /// One transaction and one route rebuild for a whole resolution pass.
+    Zones(Vec<ZoneAnswer<'a>>),
 }
 
 pub struct Applied {
@@ -356,42 +368,25 @@ pub fn zone_names(db: &Store) -> io::Result<Vec<ZoneName>> {
     Ok(out)
 }
 
-/// A name and answer the panel resolved itself, as opposed to one a client
-/// asked for. The revision comes from the journal, so a caller only names it.
-pub struct ZoneAnswer<'a> {
-    pub name: &'a str,
-    pub addresses: &'a [IpAddr],
-    pub ttl: u32,
-    pub qtype: u16,
-}
-
-/// Learn an answer for a name the panel resolved itself. Every learn path
-/// re-reads the journal under the transaction anyway; this only supplies the
-/// revision guard. A profile without an applied DNS policy learns nothing.
-pub fn learn_zone_answer(
+/// Learn a whole resolution pass at once: one journal transaction and one
+/// route rebuild instead of one per name. A profile without an applied DNS
+/// policy has nothing to learn into.
+pub fn learn_zone_answers(
     db: &Store,
     run: &dyn Runner,
-    answer: ZoneAnswer<'_>,
+    answers: &[ZoneAnswer<'_>],
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
     before_change: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
-    let journal = Journal::read(db)?;
-    if journal.installed.learned.is_none() {
+    let answers: Vec<ZoneAnswer<'_>> = answers
+        .iter()
+        .copied()
+        .filter(|a| !a.addresses.is_empty() && a.ttl != 0 && matches!(a.qtype, 1 | 28))
+        .collect();
+    if answers.is_empty() || Journal::read(db)?.installed.learned.is_none() {
         return Ok(());
     }
-    learn_archived_answer(
-        db,
-        run,
-        ArchiveAnswer {
-            revision: journal.installed.revision,
-            name: answer.name,
-            addresses: answer.addresses,
-            ttl: answer.ttl,
-            qtype: answer.qtype,
-        },
-        peer,
-        before_change,
-    )
+    learn(db, run, Learn::Zones(answers), peer, before_change).map(|_| ())
 }
 
 fn remember(
@@ -579,8 +574,13 @@ fn learn(
     before_change: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<Applied> {
     let (revision, addresses, client) = match &request {
-        Learn::Client(answer, origin, _) => (answer.revision, answer.addresses, origin.client),
-        Learn::Archive(answer) => (answer.revision, answer.addresses, None),
+        Learn::Client(answer, origin, _) => {
+            (Some(answer.revision), answer.addresses, origin.client)
+        }
+        Learn::Archive(answer) => (Some(answer.revision), answer.addresses, None),
+        // The legacy branch only accepts a client answer, so an empty slice is
+        // never read for a resolution pass.
+        Learn::Zones(_) => (None, &[] as &[IpAddr], None),
     };
     let now = nfqws2_awg_profile::now();
     db.transaction(|tx| {
@@ -595,7 +595,7 @@ fn learn(
             .learned
             .as_ref()
             .ok_or_else(|| err("DNS-политика снята"))?;
-        if old.installed.revision != revision
+        if revision.is_some_and(|value| old.installed.revision != value)
             || !old.preparing.is_empty()
             || old.expires != 0 && now >= old.expires
         {
@@ -636,6 +636,32 @@ fn learn(
                         &mut members,
                         now,
                     )?;
+                    if accepted.is_empty() {
+                        return Ok(Applied {
+                            suppress: false,
+                            accepted,
+                        });
+                    }
+                    (accepted, false)
+                }
+                Learn::Zones(answers) => {
+                    let mut accepted = Vec::new();
+                    for answer in &answers {
+                        accepted.extend(learn_archive_members(
+                            &old.installed,
+                            &policy,
+                            &doc,
+                            ArchiveAnswer {
+                                revision: old.installed.revision,
+                                name: answer.name,
+                                addresses: answer.addresses,
+                                ttl: answer.ttl,
+                                qtype: answer.qtype,
+                            },
+                            &mut members,
+                            now,
+                        )?);
+                    }
                     if accepted.is_empty() {
                         return Ok(Applied {
                             suppress: false,

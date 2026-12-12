@@ -97,7 +97,7 @@ mod transport_claims;
 pub(crate) use learning::shared_cdn_address;
 pub use learning::{
     learn_answer, learn_archived_answer, learn_client_answer, learn_named_client_answer,
-    learn_zone_answer, observation, zone_names, Answer, ArchiveAnswer, DnsOrigin, Observation,
+    learn_zone_answers, observation, zone_names, Answer, ArchiveAnswer, DnsOrigin, Observation,
     ZoneAnswer, ZoneName,
 };
 pub use legacy_sni::LegacySni;

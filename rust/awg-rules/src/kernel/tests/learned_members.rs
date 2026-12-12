@@ -185,15 +185,15 @@ fn self_resolved_zone_name_becomes_a_route() {
     action(&db, &f, Operation::Commit, now).unwrap();
 
     let resolved: IpAddr = "198.51.100.7".parse().unwrap();
-    learn_zone_answer(
+    learn_zone_answers(
         &db,
         &f,
-        ZoneAnswer {
+        &[ZoneAnswer {
             name: "host.test.example",
             addresses: &[resolved],
             ttl: 300,
             qtype: 1,
-        },
+        }],
         peer,
         || Ok(()),
     )

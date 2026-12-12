@@ -710,7 +710,7 @@ impl Engine {
         transport: &str,
         client: Option<IpAddr>,
     ) -> io::Result<Outcome> {
-        self.exchange_on_socket(wire, origin, transport, client, false)
+        self.exchange_on_socket(wire, origin, transport, client, false, true)
             .await
     }
 
@@ -721,6 +721,7 @@ impl Engine {
         transport: &str,
         client: Option<IpAddr>,
         remember_lan: bool,
+        managed_delivery: bool,
     ) -> io::Result<Outcome> {
         let _slot = self
             .requests
@@ -839,20 +840,25 @@ impl Engine {
                             });
                     }
                 }
-                let managed = if remember_lan {
-                    super::routing::ManagedRecent::capture(self, source.as_ref())
+                if !managed_delivery {
+                    // A LAN answer never waits for a route installation.
+                    Ok(answer)
                 } else {
-                    None
-                };
-                let delivery = ManagedDelivery {
-                    deadline,
-                    ttl_anchor: TokioInstant::from_std(answer.ttl_anchor),
-                    recent: managed,
-                };
-                tokio::select! {
-                    biased;
-                    _ = stop.changed() => return Err(io::ErrorKind::Interrupted.into()),
-                    result = self.observer.prepare(&domain, client, wire, &mut answer.wire, delivery) => result.map(|_|answer)
+                    let managed = if remember_lan {
+                        super::routing::ManagedRecent::capture(self, source.as_ref())
+                    } else {
+                        None
+                    };
+                    let delivery = ManagedDelivery {
+                        deadline,
+                        ttl_anchor: TokioInstant::from_std(answer.ttl_anchor),
+                        recent: managed,
+                    };
+                    tokio::select! {
+                        biased;
+                        _ = stop.changed() => return Err(io::ErrorKind::Interrupted.into()),
+                        result = self.observer.prepare(&domain, client, wire, &mut answer.wire, delivery) => result.map(|_|answer)
+                    }
                 }
             }
             result => result,
@@ -1078,14 +1084,18 @@ impl Handler {
                 let remote = !peers.local_origin(client);
                 let origin = if remote { "client" } else { "local" };
                 engine
-                    .exchange_on_socket(q, origin, transport, Some(client), remote)
+                    .exchange_on_socket(q, origin, transport, Some(client), remote, true)
                     .await
                     .map(|v| Some(v.answer.wire))
             }
             Self::Bridge { live, .. } => {
                 let engine = live.read().unwrap().clone();
                 engine
-                    .exchange_on_socket(q, "client", transport, Some(client), true)
+                    // LAN queries are answered at once: waiting for a route
+                    // installation here times out on the router and leaves the
+                    // client without an address. Zone addresses arrive through
+                    // the resolver pass instead.
+                    .exchange_on_socket(q, "client", transport, Some(client), true, false)
                     .await
                     .map(|v| Some(v.answer.wire))
             }
@@ -1568,6 +1578,87 @@ mod managed_replay_tests {
             .addresses
             .is_empty());
         assert_eq!(upstream_calls.load(Ordering::SeqCst), 0);
+        job.abort();
+        doh.abort();
+    }
+
+    /// A LAN answer must not wait for a route installation: on the router that
+    /// wait outlives the client deadline and leaves the name unresolved.
+    #[tokio::test]
+    async fn redirected_lan_query_does_not_wait_for_a_route_installation() {
+        struct PendingRoutes;
+        impl crate::dnsserver::RouteObserver for PendingRoutes {
+            fn select_managed_for_delivery(
+                &self,
+                _: &str,
+                _: crate::dnsserver::DnsOrigin<'_>,
+            ) -> io::Result<crate::dnsserver::DeliverySelection> {
+                let (_tx, rx) = tokio::sync::watch::channel(());
+                Ok(crate::dnsserver::DeliverySelection::Pending(rx))
+            }
+            fn select(
+                &self,
+                _: &str,
+                _: Option<IpAddr>,
+            ) -> io::Result<Option<crate::dnsserver::RouteMatch>> {
+                Ok(None)
+            }
+            fn install(
+                &self,
+                _: crate::dnsserver::RouteMatch,
+                _: &str,
+                _: crate::dnsserver::DnsOrigin<'_>,
+                _: &crate::dnsserver::RouteAnswer,
+            ) -> io::Result<(bool, u64)> {
+                panic!("a LAN answer must not install routes")
+            }
+        }
+        let (port, cert, _, doh) = scripted_doh(true, None, |wire, _, _| {
+            wire[2] = 0x81;
+            wire[3] = 0x80;
+            wire[7] = 1;
+            wire.extend([192, 12, 0, 1, 0, 1, 0, 0, 0, 45, 0, 4, 192, 0, 2, 10]);
+        })
+        .await;
+        let routes = Arc::new(Observer::default());
+        routes.register(Arc::new(PendingRoutes));
+        let mut raw = super::super::config::defaults();
+        raw["route_mode"] = json!("auto");
+        raw["awg_fallback"] = json!("off");
+        raw["scheduler_enabled"] = json!(false);
+        raw["fast_dns"] = json!(false);
+        raw["cache_size"] = json!(8);
+        raw["default_pool"] = json!([]);
+        raw["rules"] = json!([]);
+        raw["default_upstream"] = json!({"address":format!("https://dns.test:{port}/dns-query"),"bootstrap_ips":["127.0.0.1"]});
+        let engine = Engine::new(
+            Config::from_value(&raw).unwrap(),
+            Arc::new(Mutex::new(Diagnostics::new(false))),
+            Default::default(),
+            shadow::Environment::unavailable(),
+            Arc::new(super::super::vpn::Source::with(|| Ok(Vec::new()))),
+            routes,
+        );
+        engine.trust(cert);
+        let live = Arc::new(RwLock::new(engine));
+        let listener = Bound::bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let addr = listener.udp.local_addr().unwrap();
+        let job = tokio::spawn(listener.serve(Handler::Bridge { live }));
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let query = nfqws2_dns::build_query("zone.example", 1, 92).unwrap();
+        socket.send_to(&query, addr).await.unwrap();
+        let mut buf = [0; 512];
+        let (size, _) = tokio::time::timeout(Duration::from_secs(2), socket.recv_from(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            nfqws2_dns::route_answer(&buf[..size])
+                .unwrap()
+                .unwrap()
+                .addresses,
+            ["192.0.2.10".parse::<IpAddr>().unwrap()]
+        );
         job.abort();
         doh.abort();
     }

@@ -171,11 +171,13 @@ impl Service {
 
     pub(crate) async fn set_routing_redirect(&self, bridges: &[String]) -> io::Result<()> {
         *self.bridges.lock().unwrap() = bridges.to_vec();
-        // Serving LAN redirects from the engine is not enabled yet: on the
-        // router a query for a zone domain waits for a route confirmation and
-        // times out, so clients lose resolution. Keep the firmware resolver
-        // until that path is verified.
-        let live = None;
+        // LAN queries are served by the engine with blocklists and DoH; the
+        // route-install wait is skipped for them, so no client blocks on the
+        // writer (zone addresses come from the resolver pass).
+        let live = {
+            let state = self.state.lock().await;
+            state.active.as_ref().map(Active::handle)
+        };
         self.redirects
             .lock()
             .await

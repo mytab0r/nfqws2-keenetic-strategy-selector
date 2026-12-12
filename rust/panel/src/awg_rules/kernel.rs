@@ -705,7 +705,7 @@ const DNS_BUDGET: Duration = Duration::from_secs(8);
 /// answer, so the panel resolves them itself.
 const RESOLVE_PERIOD: Duration = Duration::from_secs(5 * 60);
 const RESOLVE_INITIAL_DELAY: Duration = Duration::from_secs(60);
-const RESOLVE_BATCH: usize = 32;
+const RESOLVE_BATCH: usize = 64;
 const RESOLVE_LOOKUP: Duration = Duration::from_secs(3);
 const LEGACY_WATCHDOG_PERIOD: Duration = Duration::from_secs(60);
 

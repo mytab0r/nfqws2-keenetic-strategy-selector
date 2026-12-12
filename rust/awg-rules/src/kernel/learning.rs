@@ -730,6 +730,57 @@ fn learn(
     })
 }
 
+/// Read learned members from the journal if the saved policy still matches
+/// the current routing. Returns empty vec on any read error except policy
+/// corruption which propagates.
+pub(super) fn saved_members(db: &Store, routing: &Routing) -> io::Result<Vec<Member>> {
+    let j = match Journal::read(db) {
+        Ok(j) => j,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let Some(saved) = j.installed.learned.as_ref().or(j.committed.learned.as_ref()) else {
+        return Ok(Vec::new());
+    };
+    let saved_routing = match saved.routing() {
+        Ok(r) => r,
+        Err(e) => {
+            // Propagate corruption errors (damaged ownership record)
+            if e.to_string().contains("поврежд") {
+                return Err(e);
+            }
+            return Ok(Vec::new());
+        }
+    };
+    // Compare serialized policies to detect any mismatch.
+    // The `active` flag is a runtime marker set by compile_effective before
+    // persisting (policy.active = false). The current routing from
+    // sources::current has active = true (policy.rs sets it based on enabled
+    // zones). Normalize both to active = false so identity depends only on
+    // the user-facing zone configuration, not the transient runtime flag.
+    let mut current_normalized = routing.clone();
+    current_normalized.active = false;
+    let mut saved_normalized = saved_routing;
+    saved_normalized.active = false;
+    let current_raw = match serde_json::to_string(&current_normalized) {
+        Ok(s) => s,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let saved_raw = match serde_json::to_string(&saved_normalized) {
+        Ok(s) => s,
+        Err(_) => return Ok(Vec::new()),
+    };
+    if current_raw != saved_raw {
+        return Ok(Vec::new());
+    }
+    let now = nfqws2_awg_profile::now();
+    Ok(saved
+        .members
+        .iter()
+        .filter(|m| m.until > now)
+        .cloned()
+        .collect())
+}
+
 pub(super) fn expire(doc: &Value, plan: &plan::Plan, now: u64) -> io::Result<Option<plan::Plan>> {
     let Some(saved) = &plan.learned else {
         return Ok(None);

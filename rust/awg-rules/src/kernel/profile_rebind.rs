@@ -163,8 +163,9 @@ fn policy_digest(doc: &Value, journal: &Journal) -> io::Result<String> {
     }
     zone.order = 0;
     let live = &journal.committed;
+    let members = live.learned.as_ref().map(|s| s.members.as_slice()).unwrap_or(&[]);
     let mut projection =
-        plan::compile_effective(doc, policy.clone(), None, true, &[], live.layout())?;
+        plan::compile_effective(doc, policy.clone(), None, true, members, live.layout())?;
     projection.revision = live.revision;
     projection.mss.clone_from(&live.mss);
     if projection != **live {

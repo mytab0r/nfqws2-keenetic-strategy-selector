@@ -6,6 +6,7 @@ mod endpoint_retry;
 mod handoff;
 mod inherited_edit;
 mod ipv6;
+mod learned_members;
 mod mss;
 mod named_endpoint;
 mod named_reconnect;

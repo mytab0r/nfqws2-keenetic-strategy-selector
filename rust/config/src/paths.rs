@@ -52,7 +52,7 @@ paths! {
     ArpSpoofHook, "arp_spoof_hook", "/opt/etc/ndm/netfilter.d/92-n2s-arp-spoof.sh", "/etc/nfqws2-strategy/92-n2s-arp-spoof.sh";
     TcpdumpOptDir, "tcpdump_opt_dir", "/opt", "/opt";
     TcpdumpSystemDir, "tcpdump_system_dir", "/usr/sbin", "/usr/sbin";
-    EtcDir, "etc_dir", "/etc", "/etc";
+    EtcDir, "etc_dir", "/opt/etc", "/etc";
     AuthEtcDir, "auth_etc_dir", "/opt/etc", "/etc";
     TlsCertDir, "tls_cert_dir", "/opt/etc/ssl/certs", "/etc/ssl/certs";
     EntwareOpkg, "entware_opkg", "/opt/bin/opkg", "/opt/bin/opkg";

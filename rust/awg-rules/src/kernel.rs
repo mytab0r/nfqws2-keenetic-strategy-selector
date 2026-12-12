@@ -1438,7 +1438,8 @@ fn operate_with_inputs(
                 (resolved.plan, resolved.endpoints)
             } else if reload {
                 let config = crate::sources::current(db, &doc)?;
-                let intent = plan::compile_effective(&doc, config, snapshot, false, &[], j.committed.layout())?;
+                let members = learning::saved_members(db, &config)?;
+                let intent = plan::compile_effective(&doc, config, snapshot, false, &members, j.committed.layout())?;
                 if !j.committed.local_sources.as_ref().zip(intent.local_sources.as_ref())
                     .is_some_and(|(old, current)| old.can_replace(current)) {
                     return Err(err("снимок источников больше не относится к подтверждённой политике"));
@@ -1734,7 +1735,9 @@ fn operate_with_inputs(
                     }
                     (resolved.plan, resolved.endpoints)
                 } else if j.installed.go_ipv4 || j.installed.legacy_full.is_some() {
-                    let intent = plan::compile_effective(&doc, crate::sources::current(db, &doc)?, saved, true, &[], j.installed.layout())?;
+                    let config = crate::sources::current(db, &doc)?;
+                    let members = learning::saved_members(db, &config)?;
+                    let intent = plan::compile_effective(&doc, config, saved, true, &members, j.installed.layout())?;
                     let live = plan::resolve_on(&doc, intent, false, None, Some(plan::Verification::Read(&k)), peer)?;
                     (live.plan, live.endpoints)
                 } else {
@@ -1807,7 +1810,9 @@ fn operate_with_inputs(
                         return Err(err("черновик политики изменился во время DNS-запроса"));
                     }
                     if &saved.snapshot != snapshot {
-                        let fresh = plan::compile_effective(&doc, crate::sources::current(db, &doc)?, Some(snapshot), true, &[], j.committed.layout())?;
+                        let config = crate::sources::current(db, &doc)?;
+                        let members = learning::saved_members(db, &config)?;
+                        let fresh = plan::compile_effective(&doc, config, Some(snapshot), true, &members, j.committed.layout())?;
                         if fresh
                             .dns
                             .as_ref()

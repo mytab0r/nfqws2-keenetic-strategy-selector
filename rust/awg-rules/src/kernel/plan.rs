@@ -1433,7 +1433,8 @@ fn build_live(
             }
         }
     }
-    let plan = compile_effective(doc, routing, snapshot, approved, &[], layout)?;
+    let members = super::learning::saved_members(db, &routing)?;
+    let plan = compile_effective(doc, routing, snapshot, approved, &members, layout)?;
     if plan.empty() {
         return Ok((plan, BTreeSet::new()));
     }

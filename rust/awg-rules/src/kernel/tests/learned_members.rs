@@ -41,7 +41,8 @@ fn dns_zone_with_saved_member_produces_flow() {
         },
         peer,
         || Ok(()),
-    ).unwrap();
+    )
+    .unwrap();
 
     // Verify the member was saved
     let journal = Journal::read(&db).unwrap();
@@ -84,7 +85,8 @@ fn apply_then_commit_with_learned_members_succeeds() {
         },
         peer,
         || Ok(()),
-    ).unwrap();
+    )
+    .unwrap();
 
     // Now Commit with unchanged policy and non-empty learned.members - should NOT fail with "saved policy changed"
     action(&db, &f, Operation::Commit, now).unwrap();
@@ -123,7 +125,8 @@ fn saved_members_ignores_active_flag_in_identity_check() {
         },
         peer,
         || Ok(()),
-    ).unwrap();
+    )
+    .unwrap();
 
     // Verify the member was saved
     let journal = Journal::read(&db).unwrap();
@@ -136,7 +139,11 @@ fn saved_members_ignores_active_flag_in_identity_check() {
     assert!(routing.active, "sources::current should have active=true");
 
     let members = super::learning::saved_members(&db, &routing).unwrap();
-    assert_eq!(members.len(), 1, "saved_members should return member despite active flag mismatch");
+    assert_eq!(
+        members.len(),
+        1,
+        "saved_members should return member despite active flag mismatch"
+    );
     assert_eq!(members[0].ip, learned_ip);
     assert_eq!(members[0].zone, 0);
 }

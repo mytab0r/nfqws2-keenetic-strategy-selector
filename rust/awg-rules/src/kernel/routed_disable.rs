@@ -308,8 +308,13 @@ pub(super) fn validate_draft(doc: &Value, committed: &Plan) -> io::Result<()> {
             literal.insert(prefix);
         }
     }
-    let members = committed.learned.as_ref().map(|s| s.members.as_slice()).unwrap_or(&[]);
-    let mut compiled = plan::compile_effective(doc, policy, None, true, members, committed.layout())?;
+    let members = committed
+        .learned
+        .as_ref()
+        .map(|s| s.members.as_slice())
+        .unwrap_or(&[]);
+    let mut compiled =
+        plan::compile_effective(doc, policy, None, true, members, committed.layout())?;
     compiled.mss.clone_from(&committed.mss);
     if compiled != *committed {
         return Err(unsupported());
@@ -460,7 +465,11 @@ fn validate_full_draft(doc: &Value, policy: crate::Routing, committed: &Plan) ->
             return Err(unsupported());
         }
     }
-    let members = committed.learned.as_ref().map(|s| s.members.as_slice()).unwrap_or(&[]);
+    let members = committed
+        .learned
+        .as_ref()
+        .map(|s| s.members.as_slice())
+        .unwrap_or(&[]);
     let mut projection =
         plan::compile_effective(&original, policy, None, true, members, committed.layout())?;
     projection.mss.clone_from(&committed.mss);

@@ -738,7 +738,12 @@ pub(super) fn saved_members(db: &Store, routing: &Routing) -> io::Result<Vec<Mem
         Ok(j) => j,
         Err(_) => return Ok(Vec::new()),
     };
-    let Some(saved) = j.installed.learned.as_ref().or(j.committed.learned.as_ref()) else {
+    let Some(saved) = j
+        .installed
+        .learned
+        .as_ref()
+        .or(j.committed.learned.as_ref())
+    else {
         return Ok(Vec::new());
     };
     let saved_routing = match saved.routing() {

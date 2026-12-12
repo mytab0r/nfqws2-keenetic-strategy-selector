@@ -58,6 +58,7 @@ pub fn fresh_full_reserve_native_witness_needed(db: &Store, iface: &str) -> io::
     Ok(false)
 }
 mod dns;
+pub use inventory::DNS_REDIRECT_TAG;
 pub use dns::{
     cold_static_dns_draft, cold_static_dns_draft_until, confirmed_static_dns_retry, dns_request,
     failed_static_dns_apply, installed_static_dns_snapshot, managed_static_dns_proposal_off_scope,

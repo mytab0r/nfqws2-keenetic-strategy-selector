@@ -87,7 +87,7 @@ pub(super) async fn forward(
     Ok(Some(answer))
 }
 
-const DNS_REDIRECT_TAG: &str = "n2s-dns-5354";
+const DNS_REDIRECT_TAG: &str = nfqws2_awg_rules::kernel::DNS_REDIRECT_TAG;
 
 /// Labels owned by Keenetic's local zone (ndnproxy). The panel engine only
 /// knows public addresses, so these names are answered by the firmware

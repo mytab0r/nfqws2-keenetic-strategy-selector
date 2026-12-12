@@ -19,6 +19,9 @@ pub(super) const PREF: &str = "68";
 const STOP_PREF: &str = "69";
 pub(super) const PROTO: &str = "242";
 pub(super) const TAG: &str = "n2s-awg-cidr";
+/// Rules the DNS server installs itself in nat PREROUTING; not route-plan
+/// objects, so the inventory must not treat them as competing redirects.
+pub const DNS_REDIRECT_TAG: &str = "n2s-dns-5354";
 
 pub(super) fn valid_zone(firewall: Backend, name: &str) -> bool {
     match firewall {
@@ -1640,6 +1643,7 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                     if check_legacy
                         && table == "nat"
                         && !redirects.is_empty()
+                        && !line.contains(DNS_REDIRECT_TAG)
                         && competing_dns_redirect(line, &redirects)
                         && !(go_running
                             && super::handoff::go_dns_redirect(line)

@@ -4,6 +4,7 @@ use super::{
     routing::{DnsOrigin, Observer},
     runtime::{Bound, Engine, Handler},
 };
+use nfqws2_router_command::Runner;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
@@ -84,6 +85,82 @@ pub(super) async fn forward(
         )
         .await?;
     Ok(Some(answer))
+}
+
+const DNS_REDIRECT_TAG: &str = "n2s-dns-5354";
+
+/// Labels owned by Keenetic's local zone (ndnproxy). The panel engine only
+/// knows public addresses, so these names are answered by the firmware
+/// resolver instead.
+const LOCAL_SUFFIXES: &[&str] = &[
+    "lan",
+    "local",
+    "home.arpa",
+    "arpa",
+    "keenetic.net",
+    "keenetic.link",
+    "localdomain",
+];
+
+pub(super) fn is_local_suffix(domain: &str) -> bool {
+    LOCAL_SUFFIXES.iter().any(|suffix| {
+        domain == *suffix
+            || domain
+                .strip_suffix(suffix)
+                .is_some_and(|rest| rest.ends_with('.'))
+    })
+}
+
+/// Local names are not routed through zones, so there is no Observer capture.
+pub(super) async fn forward_local(upstream: SocketAddr, query: &[u8]) -> Option<Vec<u8>> {
+    match timeout(
+        Duration::from_secs(4),
+        network::exchange_redirected(upstream, query),
+    )
+    .await
+    {
+        Ok(Ok(answer)) => Some(answer),
+        _ => None,
+    }
+}
+
+fn redirect_args<'a>(proto: &'a str, bridge: &'a str, insert: bool) -> Vec<&'a str> {
+    let mut args: Vec<&str> = vec!["-t", "nat", if insert { "-I" } else { "-D" }, "PREROUTING"];
+    if insert {
+        args.push("1");
+    }
+    args.extend([
+        "-i", bridge, "-p", proto, "-m", proto, "--dport", "53", "-m", "comment", "--comment",
+        DNS_REDIRECT_TAG, "-j", "REDIRECT", "--to-ports", "5354",
+    ]);
+    args
+}
+
+fn reconcile_dns_redirect(run: &dyn Runner, bridges: &[String]) -> io::Result<()> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    // iptables -D matches the exact spec, so discover live rules from -S; this
+    // also removes leftovers of bridges that no longer exist. ndm may insert
+    // its own chains when interfaces change, so every reconcile re-drops and
+    // reinserts our rules at the top of PREROUTING.
+    for line in run.run("iptables", &["-t", "nat", "-S", "PREROUTING"], deadline)?
+        .lines()
+        .filter(|line| line.contains(&format!("--comment {DNS_REDIRECT_TAG}")))
+    {
+        // `-A PREROUTING <spec>` → `-D PREROUTING <spec>` (quote-free spec is
+        // safe: valid_dns_bridge rejects names with shell metacharacters).
+        let spec: Vec<&str> = line.split_ascii_whitespace().skip(2).collect();
+        let delete = ["-t", "nat", "-D", "PREROUTING"]
+            .into_iter()
+            .chain(spec)
+            .collect::<Vec<_>>();
+        run.run("iptables", &delete, deadline)?;
+    }
+    for bridge in bridges {
+        for proto in ["udp", "tcp"] {
+            run.run("iptables", &redirect_args(proto, bridge, true), deadline)?;
+        }
+    }
+    Ok(())
 }
 
 struct Listener {
@@ -198,7 +275,10 @@ impl Listeners {
         for (name, ifindex, sockets) in additions {
             let bridge = (name != "lo").then(|| Arc::from(name.as_str()));
             let job = tokio::spawn(sockets.serve(match &live {
-                Some(live) => Handler::Bridge { live: live.clone() },
+                Some(live) => Handler::Bridge {
+                    live: live.clone(),
+                    firmware: FIRMWARE_RESOLVER,
+                },
                 None => Handler::Intercept {
                     upstream: FIRMWARE_RESOLVER,
                     observer: observer.clone(),
@@ -228,6 +308,12 @@ impl Listeners {
             previous.job.abort();
             let _ = (&mut previous.job).await;
         }
+        let bridges = bridges.to_vec();
+        tokio::task::spawn_blocking(move || {
+            reconcile_dns_redirect(&nfqws2_router_command::System, &bridges)
+        })
+        .await
+        .map_err(io::Error::other)??;
         Ok(())
     }
 }
@@ -241,6 +327,82 @@ mod tests {
         io::{AsyncReadExt, AsyncWriteExt},
         net::{TcpStream, UdpSocket},
     };
+
+    #[test]
+    fn local_suffix_matches_by_full_labels() {
+        for (domain, expected) in [
+            ("my.keenetic.net", true),
+            ("keenetic.net", true),
+            ("x.home.arpa", true),
+            ("arpa", true),
+            ("lan", true),
+            ("local", true),
+            ("foolan.net", false),
+            ("lan.example", false),
+            ("", false),
+        ] {
+            assert_eq!(is_local_suffix(domain), expected, "{domain}");
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeIptables {
+        /// Installed rule specs, as `iptables -S` would print them
+        /// (`-A PREROUTING <spec>`), matched exactly like real `-D`.
+        rules: std::sync::Mutex<Vec<String>>,
+    }
+    impl nfqws2_router_command::Runner for FakeIptables {
+        fn run(&self, _: &str, args: &[&str], _: std::time::Instant) -> io::Result<String> {
+            let joined = args.join(" ");
+            let mut rules = self.rules.lock().unwrap();
+            if joined == "-t nat -S PREROUTING" {
+                return Ok(rules.join("\n"));
+            }
+            // `-D` matches the exact spec, like real iptables.
+            if let Some(spec) = joined
+                .strip_prefix("-t nat -D PREROUTING ")
+                .map(str::to_owned)
+            {
+                let line = format!("-A PREROUTING {spec}");
+                match rules.iter().position(|rule| rule == &line) {
+                    Some(pos) => {
+                        rules.remove(pos);
+                        Ok(String::new())
+                    }
+                    None => Err(io::Error::new(io::ErrorKind::NotFound, "no such rule")),
+                }
+            } else if joined.starts_with("-t nat -I PREROUTING 1 ") {
+                let spec = joined
+                    .strip_prefix("-t nat -I PREROUTING 1 ")
+                    .map(str::to_owned)
+                    .unwrap();
+                rules.push(format!("-A PREROUTING {spec}"));
+                Ok(String::new())
+            } else {
+                panic!("unexpected iptables arguments: {joined}")
+            }
+        }
+    }
+
+    #[test]
+    fn dns_redirect_rules_are_rebuilt_idempotently() {
+        let fake = FakeIptables::default();
+        // A leftover from a bridge that no longer exists must be swept too.
+        fake.rules
+            .lock()
+            .unwrap()
+            .push("-A PREROUTING -i brGone -p udp -m udp --dport 53 -m comment --comment n2s-dns-5354 -j REDIRECT --to-ports 5354".into());
+        reconcile_dns_redirect(&fake, &["br0".into()]).unwrap();
+        assert_eq!(fake.rules.lock().unwrap().len(), 2);
+        let installed = fake.rules.lock().unwrap().clone();
+        assert!(installed.iter().all(|line| line.contains("-i br0 ")));
+        // A repeated reconcile must remove and reinstall, never duplicate.
+        reconcile_dns_redirect(&fake, &["br0".into()]).unwrap();
+        assert_eq!(fake.rules.lock().unwrap().len(), 2);
+        // An empty bridge list removes every owned rule.
+        reconcile_dns_redirect(&fake, &[]).unwrap();
+        assert!(fake.rules.lock().unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn archived_dns_requires_live_transparent_lan_and_managed_dns_disabled() {

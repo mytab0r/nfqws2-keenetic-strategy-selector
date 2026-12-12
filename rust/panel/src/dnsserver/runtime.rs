@@ -956,6 +956,7 @@ pub(super) enum Handler {
     /// direct clients, so blocklists and upstream policy apply.
     Bridge {
         live: Arc<RwLock<Arc<Engine>>>,
+        firmware: SocketAddr,
     },
 }
 pub struct Active {
@@ -1088,7 +1089,13 @@ impl Handler {
                     .await
                     .map(|v| Some(v.answer.wire))
             }
-            Self::Bridge { live, .. } => {
+            Self::Bridge { live, firmware } => {
+                let local = query_domain(q)
+                    .map(|(domain, _)| super::redirect::is_local_suffix(&domain))
+                    .unwrap_or(false);
+                if local {
+                    return super::redirect::forward_local(*firmware, q).await;
+                }
                 let engine = live.read().unwrap().clone();
                 engine
                     // LAN queries are answered at once: waiting for a route
@@ -1563,7 +1570,10 @@ mod managed_replay_tests {
         let live = Arc::new(RwLock::new(engine_fixture(port, &cert, &routes)));
         let listener = Bound::bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
         let addr = listener.udp.local_addr().unwrap();
-        let job = tokio::spawn(listener.serve(Handler::Bridge { live }));
+        let job = tokio::spawn(listener.serve(Handler::Bridge {
+            live,
+            firmware: crate::dnsserver::redirect::FIRMWARE_RESOLVER,
+        }));
         let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let query = nfqws2_dns::build_query("blocked.office.test", 1, 91).unwrap();
         socket.send_to(&query, addr).await.unwrap();
@@ -1643,7 +1653,10 @@ mod managed_replay_tests {
         let live = Arc::new(RwLock::new(engine));
         let listener = Bound::bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
         let addr = listener.udp.local_addr().unwrap();
-        let job = tokio::spawn(listener.serve(Handler::Bridge { live }));
+        let job = tokio::spawn(listener.serve(Handler::Bridge {
+            live,
+            firmware: crate::dnsserver::redirect::FIRMWARE_RESOLVER,
+        }));
         let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let query = nfqws2_dns::build_query("zone.example", 1, 92).unwrap();
         socket.send_to(&query, addr).await.unwrap();
@@ -1660,6 +1673,62 @@ mod managed_replay_tests {
             ["192.0.2.10".parse::<IpAddr>().unwrap()]
         );
         job.abort();
+        doh.abort();
+    }
+
+    /// Local Keenetic names are answered by the firmware resolver instead of
+    /// the engine; everything else still goes through the engine.
+    #[tokio::test]
+    async fn bridge_forwards_local_names_to_firmware_and_others_to_engine() {
+        let (port, cert, doh_calls, doh) = scripted_doh(true, None, |wire, _, kind| {
+            wire[2] = 0x81;
+            wire[3] = 0x80;
+            wire[7] = 1;
+            if kind == 1 {
+                wire.extend([192, 12, 0, 1, 0, 1, 0, 0, 0, 45, 0, 4, 192, 0, 2, 10]);
+            } else {
+                wire.extend([192, 12, 0, 28, 0, 1, 0, 0, 0, 29, 0, 16]);
+                wire.extend("2001:db8::10".parse::<std::net::Ipv6Addr>().unwrap().octets());
+            }
+        })
+        .await;
+        let routes = Arc::new(Observer::default());
+        let live = Arc::new(RwLock::new(engine_fixture(port, &cert, &routes)));
+
+        let firmware_udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let firmware = firmware_udp.local_addr().unwrap();
+        let firmware_task = tokio::spawn(async move {
+            let mut buf = [0; 512];
+            let (n, peer) = firmware_udp.recv_from(&mut buf).await.unwrap();
+            assert_eq!(query_domain(&buf[..n]).unwrap().0, "my.keenetic.net");
+            let mut reply = response_error(&buf[..n], 0);
+            reply[7] = 1;
+            reply.extend_from_slice(&[192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]);
+            firmware_udp.send_to(&reply, peer).await.unwrap();
+        });
+
+        let handler = Handler::Bridge { live, firmware };
+        let local_ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let local_query = nfqws2_dns::build_query("my.keenetic.net", 1, 1).unwrap();
+        let local_reply = handler.reply(&local_query, local_ip, "udp").await.unwrap();
+        assert_eq!(
+            nfqws2_dns::first_ipv4(&local_reply).unwrap(),
+            std::net::Ipv4Addr::new(192, 0, 2, 1)
+        );
+        assert_eq!(doh_calls.load(Ordering::SeqCst), 0);
+
+        let other_query = nfqws2_dns::build_query("zone.example", 1, 2).unwrap();
+        let other_reply = handler.reply(&other_query, local_ip, "udp").await.unwrap();
+        assert_eq!(
+            nfqws2_dns::first_ipv4(&other_reply).unwrap(),
+            std::net::Ipv4Addr::new(192, 0, 2, 10)
+        );
+        assert!(doh_calls.load(Ordering::SeqCst) >= 1);
+
+        tokio::time::timeout(Duration::from_secs(2), firmware_task)
+            .await
+            .unwrap()
+            .unwrap();
         doh.abort();
     }
 }

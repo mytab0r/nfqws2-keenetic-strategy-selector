@@ -946,6 +946,11 @@ pub(super) enum Handler {
         observer: Arc<super::routing::Observer>,
         bridge: Option<Arc<str>>,
     },
+    /// LAN queries redirected to the panel: answered by the same engine as
+    /// direct clients, so blocklists and upstream policy apply.
+    Bridge {
+        live: Arc<RwLock<Arc<Engine>>>,
+    },
 }
 pub struct Active {
     pub addr: SocketAddr,
@@ -956,6 +961,13 @@ pub struct Active {
 impl Active {
     pub fn engine(&self) -> Arc<Engine> {
         self.engine.read().unwrap().clone()
+    }
+    /// Live handle shared with the redirect listeners: the engine may be
+    /// replaced without rebinding their sockets. Reserved for enabling the
+    /// engine path in `set_routing_redirect`.
+    #[allow(dead_code)]
+    pub(super) fn handle(&self) -> Arc<RwLock<Arc<Engine>>> {
+        self.engine.clone()
     }
     pub fn replace(&self, engine: Arc<Engine>) {
         Engine::start_warming(&engine);
@@ -1054,7 +1066,7 @@ impl Handler {
             Self::Panel { peers, .. } => peers.allows(client),
             // An intercept socket is bound to the LAN device itself, where a
             // client may legitimately use a globally routable IPv6 address.
-            Self::Intercept { .. } => true,
+            Self::Intercept { .. } | Self::Bridge { .. } => true,
         }
     }
 
@@ -1070,6 +1082,13 @@ impl Handler {
                     .await
                     .map(|v| Some(v.answer.wire))
             }
+            Self::Bridge { live, .. } => {
+                let engine = live.read().unwrap().clone();
+                engine
+                    .exchange_on_socket(q, "client", transport, Some(client), true)
+                    .await
+                    .map(|v| Some(v.answer.wire))
+            }
             Self::Intercept {
                 upstream,
                 observer,
@@ -1081,7 +1100,10 @@ impl Handler {
 }
 async fn tcp_connection(mut stream: TcpStream, handler: Handler, client: IpAddr) -> io::Result<()> {
     // The transparent listener serves one query under a single wire deadline.
-    let intercept_deadline = matches!(&handler, Handler::Intercept { .. })
+    let intercept_deadline = matches!(
+        &handler,
+        Handler::Intercept { .. } | Handler::Bridge { .. }
+    )
         .then(|| TokioInstant::now() + Duration::from_secs(6));
     loop {
         let read_deadline =
@@ -1517,5 +1539,36 @@ mod managed_replay_tests {
         assert_eq!(calls.load(Ordering::SeqCst), lookups);
         gate.resolver.lock().unwrap().take();
         upstream.abort();
+    }
+
+    #[tokio::test]
+    async fn redirected_lan_query_is_answered_by_the_engine_blocklist() {
+        let upstream_calls = Arc::new(AtomicUsize::new(0));
+        let counted = upstream_calls.clone();
+        let (port, cert, _, doh) = scripted_doh(true, None, move |_, _, _| {
+            counted.fetch_add(1, Ordering::SeqCst);
+        })
+        .await;
+        let routes = Arc::new(Observer::default());
+        let live = Arc::new(RwLock::new(engine_fixture(port, &cert, &routes)));
+        let listener = Bound::bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let addr = listener.udp.local_addr().unwrap();
+        let job = tokio::spawn(listener.serve(Handler::Bridge { live }));
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let query = nfqws2_dns::build_query("blocked.office.test", 1, 91).unwrap();
+        socket.send_to(&query, addr).await.unwrap();
+        let mut buf = [0; 512];
+        let (size, _) = tokio::time::timeout(Duration::from_secs(3), socket.recv_from(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(nfqws2_dns::route_answer(&buf[..size])
+            .unwrap()
+            .unwrap()
+            .addresses
+            .is_empty());
+        assert_eq!(upstream_calls.load(Ordering::SeqCst), 0);
+        job.abort();
+        doh.abort();
     }
 }

@@ -2,13 +2,13 @@
 use super::{
     network,
     routing::{DnsOrigin, Observer},
-    runtime::{Bound, Handler},
+    runtime::{Bound, Engine, Handler},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
     net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4},
-    sync::Arc,
+    sync::{Arc, RwLock},
     time::Duration,
 };
 use tokio::{
@@ -88,6 +88,9 @@ pub(super) async fn forward(
 
 struct Listener {
     ifindex: u32,
+    /// Whether the socket serves the panel engine rather than the firmware
+    /// resolver; a change forces a rebind so a started engine takes over.
+    routed: bool,
     job: JoinHandle<io::Result<()>>,
 }
 impl Drop for Listener {
@@ -166,6 +169,7 @@ impl Listeners {
         &mut self,
         bridges: &[String],
         observer: &Arc<Observer>,
+        live: Option<Arc<RwLock<Arc<Engine>>>>,
     ) -> io::Result<()> {
         let mut wanted = BTreeSet::new();
         for name in bridges {
@@ -183,23 +187,29 @@ impl Listeners {
         let mut additions = Vec::new();
         for name in &wanted {
             let index = interface(name)?;
-            if !self
-                .0
-                .get(*name)
-                .is_some_and(|l| l.ifindex == index && !l.job.is_finished())
-            {
+            if !self.0.get(*name).is_some_and(|l| {
+                l.ifindex == index && l.routed == live.is_some() && !l.job.is_finished()
+            }) {
                 additions.push((name.to_string(), index, bind(name, index, 5354)?));
             }
         }
         // Keep serving the old set of bridges until every new socket is bound.
         let mut retired = Vec::new();
         for (name, ifindex, sockets) in additions {
-            let job = tokio::spawn(sockets.serve(Handler::Intercept {
-                upstream: FIRMWARE_RESOLVER,
-                observer: observer.clone(),
-                bridge: (name != "lo").then(|| Arc::from(name.as_str())),
+            let bridge = (name != "lo").then(|| Arc::from(name.as_str()));
+            let job = tokio::spawn(sockets.serve(match &live {
+                Some(live) => Handler::Bridge { live: live.clone() },
+                None => Handler::Intercept {
+                    upstream: FIRMWARE_RESOLVER,
+                    observer: observer.clone(),
+                    bridge,
+                },
             }));
-            if let Some(previous) = self.0.insert(name, Listener { ifindex, job }) {
+            let routed = live.is_some();
+            if let Some(previous) = self
+                .0
+                .insert(name, Listener { ifindex, routed, job })
+            {
                 retired.push(previous);
             }
         }
@@ -248,6 +258,7 @@ mod tests {
         assert!(dns.archive_resolver().is_none());
         let listener = || Listener {
             ifindex: 1,
+            routed: false,
             job: tokio::spawn(std::future::pending::<io::Result<()>>()),
         };
         dns.redirects.lock().await.0.insert("lo".into(), listener());

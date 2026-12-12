@@ -60,6 +60,7 @@ async fn get_changelog(State(state): State<Shared>) -> Json<ChangelogResponse> {
     if let Ok(cached) = load_cache(&state.store) {
         if !is_cache_expired(&cached) {
             let mut response = cached.response;
+            merge_embedded(&mut response, &version);
             response.source = Some(ChangelogSource::Cache);
             return Json(response);
         }
@@ -68,6 +69,7 @@ async fn get_changelog(State(state): State<Shared>) -> Json<ChangelogResponse> {
     // Try to fetch from GitHub using our repo constant
     match fetch_from_github(REPO, &version).await {
         Ok(mut response) => {
+            merge_embedded(&mut response, &version);
             // Save to cache
             let _ = save_cache(&state.store, &response);
             response.source = Some(ChangelogSource::Github);
@@ -77,6 +79,7 @@ async fn get_changelog(State(state): State<Shared>) -> Json<ChangelogResponse> {
             // Fallback to cache if available
             if let Ok(cached) = load_cache(&state.store) {
                 let mut response = cached.response;
+                merge_embedded(&mut response, &version);
                 response.source = Some(ChangelogSource::Cache);
                 return Json(response);
             }
@@ -156,6 +159,44 @@ async fn fetch_from_github(repo: &str, build_version: &str) -> std::io::Result<C
         entries,
         source: None, // Will be set by caller
     })
+}
+
+/// GitHub releases and the on-disk cache lag behind the build on the router.
+/// Entries the binary carries itself are added so the newest release shown is
+/// never older than the version running.
+fn merge_embedded(response: &mut ChangelogResponse, build_version: &str) {
+    // The cache and a GitHub reply carry the version of the build that wrote
+    // them; the running binary is the one the window should name.
+    response.version = build_version.to_string();
+    let mut added = false;
+    for entry in parse_changelog(build_version).entries {
+        let key = release_key(&entry.version);
+        if !response
+            .entries
+            .iter()
+            .any(|known| release_key(&known.version) == key)
+        {
+            response.entries.push(entry);
+            added = true;
+        }
+    }
+    if added {
+        // Undated headings (Unreleased) stay on top, dated ones newest first.
+        let (undated, mut dated): (Vec<_>, Vec<_>) = response
+            .entries
+            .drain(..)
+            .partition(|entry| entry.date.is_empty());
+        dated.sort_by(|a, b| b.date.cmp(&a.date));
+        response.entries = undated.into_iter().chain(dated).collect();
+        response.entries.truncate(30);
+    }
+}
+
+fn release_key(version: &str) -> String {
+    version
+        .trim()
+        .trim_start_matches('v')
+        .to_ascii_lowercase()
 }
 
 fn parse_github_release(release: &GitHubRelease) -> (String, String) {
@@ -371,6 +412,42 @@ mod tests {
         assert_eq!(
             parse_version_heading("## [v1.9.1] — 2026-11-21"),
             ("v1.9.1".to_string(), "2026-11-21".to_string())
+        );
+    }
+
+    #[test]
+    fn merged_entries_cover_the_build_the_network_lags_behind() {
+        let mut response = ChangelogResponse {
+            version: "2.0.0-ea-1+rust24".into(),
+            entries: vec![ChangelogEntry {
+                version: "2.0.0-ea-1+rust20".into(),
+                date: "2026-12-01".into(),
+                title: String::new(),
+                sections: Vec::new(),
+                text: vec!["старое".into()],
+            }],
+            source: None,
+        };
+        merge_embedded(&mut response, "2.0.0-ea-1+rust24");
+        assert_eq!(
+            response.entries.first().map(|e| e.version.as_str()),
+            Some("Unreleased")
+        );
+        let order: Vec<_> = response
+            .entries
+            .iter()
+            .map(|e| e.version.as_str())
+            .collect();
+        let rust24 = order.iter().position(|v| *v == "2.0.0-ea-1+rust24");
+        let rust20 = order.iter().position(|v| *v == "2.0.0-ea-1+rust20");
+        assert!(rust24.is_some_and(|newer| rust20.is_some_and(|older| newer < older)));
+        assert_eq!(
+            response
+                .entries
+                .iter()
+                .filter(|e| e.version == "2.0.0-ea-1+rust20")
+                .count(),
+            1
         );
     }
 

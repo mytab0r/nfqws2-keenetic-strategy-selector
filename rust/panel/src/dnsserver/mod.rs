@@ -54,6 +54,9 @@ use tokio::{
 pub struct Service {
     observer: Arc<routing::Observer>,
     redirects: AsyncMutex<redirect::Listeners>,
+    /// LAN bridges the routing plan redirects here; replayed when the engine
+    /// starts or stops so already bound sockets switch data source.
+    bridges: Mutex<Vec<String>>,
     pub(crate) routing_history: Arc<nfqws2_awg_rules::discoveries::Recent>,
     vpn: Arc<vpn::Source>,
     catalog_dir: std::path::PathBuf,
@@ -167,10 +170,16 @@ impl Service {
     }
 
     pub(crate) async fn set_routing_redirect(&self, bridges: &[String]) -> io::Result<()> {
+        *self.bridges.lock().unwrap() = bridges.to_vec();
+        // Serving LAN redirects from the engine is not enabled yet: on the
+        // router a query for a zone domain waits for a route confirmation and
+        // times out, so clients lose resolution. Keep the firmware resolver
+        // until that path is verified.
+        let live = None;
         self.redirects
             .lock()
             .await
-            .reconcile(bridges, &self.observer)
+            .reconcile(bridges, &self.observer, live)
             .await
     }
     pub(crate) fn confirm_routing(
@@ -289,6 +298,7 @@ impl Service {
                 routing_history.clone(),
             )),
             redirects: Default::default(),
+            bridges: Mutex::new(Vec::new()),
             routing_history,
             vpn: Arc::new(vpn::Source::new(store.clone(), awg)),
             catalog_dir: std::path::Path::new(data_dir).join("dns-blocklists"),
@@ -316,13 +326,15 @@ impl Service {
         }
     }
     pub async fn shutdown(&self) {
+        // Reconcile before taking the state lock: the listeners read the live
+        // engine from it, and taking it here would block this very call.
+        let _ = self.set_routing_redirect(&[]).await;
         let mut state = self.state.lock().await;
         let supervisor = self.supervisor.lock().unwrap().take();
         if let Some(job) = supervisor {
             job.abort();
             let _ = job.await;
         }
-        let _ = self.set_routing_redirect(&[]).await;
         if let Some(run) = state.active.take() {
             state.last_stats = run.engine().stats();
             // Remove NFQUEUE rules before stopping
@@ -454,6 +466,8 @@ impl Service {
         };
         if result.is_ok() && changed {
             self.observer.replay_after_resolver_start();
+            let bridges = self.bridges.lock().unwrap().clone();
+            let _ = self.set_routing_redirect(&bridges).await;
         }
         result
     }
@@ -877,6 +891,8 @@ async fn autostart_if_needed(s: &Shared, trigger: Retry) {
         Ok(()) if state.active.as_ref().is_some_and(Active::running) => {
             drop(state);
             s.dnsserver.observer.replay_after_resolver_start();
+            let bridges = s.dnsserver.bridges.lock().unwrap().clone();
+            let _ = s.dnsserver.set_routing_redirect(&bridges).await;
         }
         Ok(()) => {}
         Err(ApiError(_, e)) => record_service_error(s, &mut state, e),

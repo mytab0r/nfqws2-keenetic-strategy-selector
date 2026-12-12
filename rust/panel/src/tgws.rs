@@ -282,6 +282,11 @@ impl Service {
         change: Change,
         owner: std::sync::Weak<crate::http::AppState>,
     ) -> Result<(), ApiError> {
+        let log = |level: &str, message: &str| {
+            if let Some(app) = owner.upgrade() {
+                app.logs.append("tgws", level, message);
+            }
+        };
         let mut state = self.state.lock().await;
         let mut cfg = state.cfg.clone();
         let restart = matches!(change, Change::Restart)
@@ -319,10 +324,9 @@ impl Service {
                 )));
             }
             if !self.helper.is_file() {
-                return Err(ApiError(
-                    StatusCode::FAILED_DEPENDENCY,
-                    format!("Для TG WS установите {PACKAGE}"),
-                ));
+                let message = format!("Для TG WS установите {PACKAGE}");
+                log("error", &message);
+                return Err(ApiError(StatusCode::FAILED_DEPENDENCY, message));
             }
             self.handshakes().map_err(bad)?;
         }
@@ -368,13 +372,14 @@ impl Service {
         if let Err(e) = result {
             state.stop().await;
             state.error = e.1.clone();
+            log("error", &format!("запуск TG WS: {}", e.1));
             if was_running {
                 match Worker::launch(
                     &self.helper,
                     &self.handshake_runtime,
                     web,
                     &state.cfg,
-                    owner,
+                    owner.clone(),
                     &state.stats,
                 )
                 .await
@@ -383,9 +388,10 @@ impl Service {
                         state.child = Some(child);
                         state.stats = stats;
                     }
-                    Err(_) => state
-                        .error
-                        .push_str(". Перезапустить прежний TG WS не удалось"),
+                    Err(again) => {
+                        state.error.push_str(". Перезапустить прежний TG WS не удалось");
+                        log("error", &format!("перезапуск TG WS: {again}"));
+                    }
                 }
             }
             return Err(ApiError(e.0, state.error.clone()));

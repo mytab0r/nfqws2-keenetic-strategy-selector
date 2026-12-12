@@ -38,13 +38,20 @@ enum LiveEdit {
 }
 
 fn unavailable() -> io::Error {
-    err("для изменения резервов требуется подтверждённая политика AWG")
+    err("изменение резервов сейчас невозможно: примените и подтвердите маршруты, затем повторите")
 }
 
-fn committed_matches_installation(j: &Journal) -> bool {
-    let mut intent = j.installed.clone();
-    intent.selected.clear();
-    intent == j.committed
+pub(super) fn committed_matches_installation(j: &Journal) -> bool {
+    // Reachability decides the resolved destinations: a dropped address family
+    // (the router losing IPv6, for one) must not lock reserve editing.
+    let intent = |plan: &Plan| {
+        let mut copy = plan.clone();
+        copy.selected.clear();
+        copy.prefixes.clear();
+        copy.reserves.clear();
+        copy
+    };
+    intent(j.installed.as_ref()) == intent(j.committed.as_ref())
 }
 
 fn intent_digest(plan: &Plan) -> io::Result<String> {
@@ -61,14 +68,21 @@ fn plan_at_current_settings(
     k: &super::Kernel<'_>,
     peer: &mut impl FnMut(&Value, &str) -> io::Result<LivePeer>,
 ) -> io::Result<Plan> {
-    let intent = plan::compile_effective(
+    let config = crate::sources::current(db, doc)?;
+    // Reproduce the dynamic parts of the installed plan as well, otherwise a
+    // profile with zone DNS can never prove itself.
+    let members = super::learning::saved_members(db, &config)?;
+    let mut intent = plan::compile_effective(
         doc,
-        crate::sources::current(db, doc)?,
-        None,
+        config,
+        journal.committed.dns.as_ref().map(|dns| &dns.snapshot),
         true,
-        &[],
+        &members,
         journal.committed.layout(),
     )?;
+    if !journal.committed.dns_bridges.is_empty() {
+        intent.set_dns_bridges(&journal.committed.dns_bridges)?;
+    }
     prove_plan(doc, intent, journal, k, peer)
 }
 
@@ -189,9 +203,7 @@ pub fn stage_routed_failover_order(
         || !j.preparing.is_empty()
         || !committed_matches_installation(&j)
         || j.installed.dns.is_some()
-        || j.installed.learned.is_some()
         || j.installed.legacy_full.is_some()
-        || !j.installed.dns_bridges.is_empty()
         || before["routing_revision"] != prior
         || owner["boot"] != j.boot
         || owner["revision"] != prior

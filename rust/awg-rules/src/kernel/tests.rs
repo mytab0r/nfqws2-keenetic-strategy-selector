@@ -2081,3 +2081,43 @@ fn scoped_direct_exception_to_global_vpn_preserves_outside_sources_and_destinati
     assert_eq!(fw.forward("192.168.1.4", "203.0.113.12"), "awg0");
     assert_eq!(fw.forward("192.168.1.4", "198.51.100.10"), "wan0");
 }
+
+/// Reachability may drop a whole address family from the installed plan, and a
+/// zones profile always carries an (often empty) learner; neither may lock
+/// editing the fallback order of a live profile.
+#[test]
+fn reserve_guard_ignores_resolved_prefixes_and_empty_learner() {
+    let (_dir, db, f) = setup();
+    protect(&db);
+    nfqws2_awg_profile::edit_document(&db, |doc| {
+        doc["servers"][0]["config"]["routing"]["zones"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name":"names","enabled":true,"route":"tunnel","domains":["*.test.example"]}));
+        Ok(())
+    })
+    .unwrap();
+    for op in [Operation::Apply, Operation::Commit] {
+        action(&db, &f, op, 10).unwrap();
+    }
+    let mut journal = Journal::read(&db).unwrap();
+    assert!(
+        journal.installed.learned.is_some(),
+        "a zones profile carries a learner"
+    );
+    assert!(journal
+        .installed
+        .learned
+        .as_ref()
+        .unwrap()
+        .members
+        .is_empty());
+    journal.installed.dns_bridges = vec!["br0".into()];
+    journal.committed.dns_bridges = vec!["br0".into()];
+    // The confirmed intent keeps a prefix the last refresh dropped.
+    let dropped = *journal.committed.prefixes.keys().next().unwrap();
+    journal.installed.prefixes.remove(&dropped);
+    assert!(super::failover_order::committed_matches_installation(
+        &journal
+    ));
+}

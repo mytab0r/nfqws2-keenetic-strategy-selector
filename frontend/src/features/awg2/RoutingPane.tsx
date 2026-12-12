@@ -57,7 +57,10 @@ export default function RoutingPane({ st, reload, visible, onBusyChange, externa
       .then((data) => { if (!cancelled) { setPreflight(data); setPreflightLoading(false); } })
       .catch((e) => { if (!cancelled) { setPreflightError(e.message); setPreflightLoading(false); } });
     return () => { cancelled = true; };
-  }, [st.engine.installed, reload]);
+    // `reload` is a new function on every parent poll; re-running this effect
+    // on each poll flipped the card through its loading state and made the
+    // page jump. The check only depends on the installed engine.
+  }, [st.engine.installed]);
   // Polls often change handshake counters without changing configuration.
   // Only a genuinely new routing snapshot can replace a clean local form.
   useEffect(() => {

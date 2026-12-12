@@ -491,7 +491,10 @@ export default function AWG2() {
                 <p className="text-xs text-warn" role="status">Сохранённая ревизия маршрутов {(routingState as any).revision} не применена — на роутере действует {(routingState as any).applied_revision ?? "—"}.</p>
                 <Button mini className="mt-2" onClick={async () => {
                   try {
+                    // A bare apply is a 90-second trial that rolls itself back.
+                    // The operator asked for these routes, so confirm them too.
                     await api("POST", "/api/awg2/routing/apply", {});
+                    await api("POST", "/api/awg2/routing/commit", {});
                     toast("Маршруты применены", "ok");
                     void reload();
                   } catch (e) {

@@ -726,6 +726,7 @@ pub(super) fn exact_request(
             .domains
             .iter()
             .filter(|v| !crate::model::ipish(v) && !crate::model::catch_all(v))
+            .filter(|v| !v.starts_with("geosite:") && !v.starts_with("geoip:") && !v.starts_with("list:"))
         {
             let host = name(raw)?;
             if v4 {

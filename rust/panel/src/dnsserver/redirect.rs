@@ -192,23 +192,20 @@ fn redirect_args<'a>(proto: &'a str, bridge: &'a str, insert: bool) -> Vec<&'a s
 fn reconcile_dns_redirect(run: &dyn Runner, bridges: &[String]) -> io::Result<()> {
     let deadline = std::time::Instant::now() + Duration::from_secs(8);
     // First, delete ALL existing rules with our comment (n2s-dns-5354).
-    // Use a loop with -D until it fails (no more matching rules).
-    for bridge in bridges {
-        for proto in ["udp", "tcp"] {
-            let mut args = vec!["-t", "nat", "-D", "PREROUTING"];
-            args.extend([
-                "-i", bridge.as_str(), "-p", proto, "-m", proto, "--dport", "53",
-                "-m", "comment", "--comment", DNS_REDIRECT_TAG,
-                "-j", "REDIRECT", "--to-ports", "5354",
-            ]);
-            loop {
-                match run.run("iptables", &args, deadline) {
-                    Ok(_) => continue,
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
-                    Err(e) => return Err(e),
-                }
-            }
-        }
+    // Discover live rules from -S; this also removes leftovers of bridges
+    // that no longer exist. Then reinsert our rules at the top of PREROUTING.
+    for line in run.run("iptables", &["-t", "nat", "-S", "PREROUTING"], deadline)?
+        .lines()
+        .filter(|line| line.contains(&format!("--comment {DNS_REDIRECT_TAG}")))
+    {
+        // `-A PREROUTING <spec>` → `-D PREROUTING <spec>` (quote-free spec is
+        // safe: valid_dns_bridge rejects names with shell metacharacters).
+        let spec: Vec<&str> = line.split_ascii_whitespace().skip(2).collect();
+        let delete = ["-t", "nat", "-D", "PREROUTING"]
+            .into_iter()
+            .chain(spec)
+            .collect::<Vec<_>>();
+        run.run("iptables", &delete, deadline)?;
     }
     // Then insert new rules at position 1 (before _NDM_EZ_BYPASS)
     for bridge in bridges {

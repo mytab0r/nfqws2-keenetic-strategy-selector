@@ -3,7 +3,20 @@
 Все заметные изменения проекта. Формат — [Keep a Changelog](https://keepachangelog.com/ru/),
 версионирование приближено к SemVer.
 
+
+
 ## [Unreleased]
+## [2.0.0-ea-1+rust33] — 2026-12-13
+
+### DNS
+
+- nat PREROUTING REDIRECT для LAN-перехвата DNS ставится ПЕРЕД _NDM_EZ_BYPASS,
+  чтобы правила панели ловили запросы к 192.168.1.1:53 до ACCEPT-цепочки прошивки.
+  Rust-панель сама устанавливает эти правила (комментарий n2s-dns-5354).
+- Bridge handler перенаправляет локальные суффиксы (keenetic.net, lan, local,
+  home.arpa, arpa, localdomain) в 127.0.0.1:53.
+- Исправлен лимит 32 точных DNS-имён: префиксы geosite:/geoip:/list: больше не
+  считаются точными именами.
 
 ## [2.0.0-ea-1+rust32] — 2026-12-13
 

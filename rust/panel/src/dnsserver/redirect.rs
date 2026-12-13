@@ -112,6 +112,8 @@ pub(super) fn is_local_suffix(domain: &str) -> bool {
 }
 
 /// Local names are not routed through zones, so there is no Observer capture.
+#[allow(dead_code)]
+#[expect(dead_code)]
 pub(super) async fn forward_local(upstream: SocketAddr, query: &[u8]) -> Option<Vec<u8>> {
     match timeout(
         Duration::from_secs(4),
@@ -122,6 +124,57 @@ pub(super) async fn forward_local(upstream: SocketAddr, query: &[u8]) -> Option<
         Ok(Ok(answer)) => Some(answer),
         _ => None,
     }
+}
+
+/// Forward a query to the firmware resolver with observer capture (for route tracking).
+/// Used by Handler::Bridge for local suffixes that should be answered by firmware.
+pub(super) async fn forward_with_observer(
+    upstream: SocketAddr,
+    observer: &Observer,
+    client: IpAddr,
+    bridge: Option<&str>,
+    query: &[u8],
+) -> io::Result<Option<Vec<u8>>> {
+    let (domain, _kind) = nfqws2_dns::query_domain(query)?;
+    let captured = observer.capture_redirect(
+        &domain,
+        DnsOrigin {
+            client: Some(client),
+            ingress: bridge,
+        },
+    );
+    let Ok(Ok(mut answer)) = timeout(
+        Duration::from_secs(4),
+        network::exchange_redirected(upstream, query),
+    )
+    .await
+    else {
+        return Ok(None);
+    };
+    let received = Instant::now();
+    let deadline = received + ROUTE_PREPARE_TIMEOUT;
+    let (selection, waited) = match captured? {
+        Some(query) => {
+            let (selection, waited) = query.after_firmware(&domain, deadline).await?;
+            (Some(selection), waited)
+        }
+        None => (None, false),
+    };
+    observer
+        .prepare_selected(
+            selection,
+            &domain,
+            query,
+            &mut answer,
+            super::routing::RouteTiming {
+                deadline,
+                waited_from: waited.then_some(received),
+                firmware_received: Some(received),
+            },
+            None,
+        )
+        .await?;
+    Ok(Some(answer))
 }
 
 fn redirect_args<'a>(proto: &'a str, bridge: &'a str, insert: bool) -> Vec<&'a str> {
@@ -138,23 +191,26 @@ fn redirect_args<'a>(proto: &'a str, bridge: &'a str, insert: bool) -> Vec<&'a s
 
 fn reconcile_dns_redirect(run: &dyn Runner, bridges: &[String]) -> io::Result<()> {
     let deadline = std::time::Instant::now() + Duration::from_secs(8);
-    // iptables -D matches the exact spec, so discover live rules from -S; this
-    // also removes leftovers of bridges that no longer exist. ndm may insert
-    // its own chains when interfaces change, so every reconcile re-drops and
-    // reinserts our rules at the top of PREROUTING.
-    for line in run.run("iptables", &["-t", "nat", "-S", "PREROUTING"], deadline)?
-        .lines()
-        .filter(|line| line.contains(&format!("--comment {DNS_REDIRECT_TAG}")))
-    {
-        // `-A PREROUTING <spec>` → `-D PREROUTING <spec>` (quote-free spec is
-        // safe: valid_dns_bridge rejects names with shell metacharacters).
-        let spec: Vec<&str> = line.split_ascii_whitespace().skip(2).collect();
-        let delete = ["-t", "nat", "-D", "PREROUTING"]
-            .into_iter()
-            .chain(spec)
-            .collect::<Vec<_>>();
-        run.run("iptables", &delete, deadline)?;
+    // First, delete ALL existing rules with our comment (n2s-dns-5354).
+    // Use a loop with -D until it fails (no more matching rules).
+    for bridge in bridges {
+        for proto in ["udp", "tcp"] {
+            let mut args = vec!["-t", "nat", "-D", "PREROUTING"];
+            args.extend([
+                "-i", bridge.as_str(), "-p", proto, "-m", proto, "--dport", "53",
+                "-m", "comment", "--comment", DNS_REDIRECT_TAG,
+                "-j", "REDIRECT", "--to-ports", "5354",
+            ]);
+            loop {
+                match run.run("iptables", &args, deadline) {
+                    Ok(_) => continue,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
     }
+    // Then insert new rules at position 1 (before _NDM_EZ_BYPASS)
     for bridge in bridges {
         for proto in ["udp", "tcp"] {
             run.run("iptables", &redirect_args(proto, bridge, true), deadline)?;
@@ -278,6 +334,7 @@ impl Listeners {
                 Some(live) => Handler::Bridge {
                     live: live.clone(),
                     firmware: FIRMWARE_RESOLVER,
+                    observer: observer.clone(),
                 },
                 None => Handler::Intercept {
                     upstream: FIRMWARE_RESOLVER,

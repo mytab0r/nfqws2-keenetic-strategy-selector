@@ -1408,6 +1408,10 @@ fn proposal(row: &Value, input: &Value) -> io::Result<Value> {
             "endpoint",
         ],
     )?;
+    // Preserve routing configuration (including zones) from input
+    if let Some(routing) = input.get("routing") {
+        cfg["routing"] = routing.clone();
+    }
     if !matches!(s(&cfg, "install"), "imported" | "userspace" | "apt")
         || cfg_is_imported(old) != cfg_is_imported(&cfg)
     {

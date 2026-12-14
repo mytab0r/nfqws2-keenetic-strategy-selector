@@ -25,8 +25,8 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       or directory`. (blocked by: 1.1) Проверка: unit
       `source_mismatch_names_the_mode` в `nfqws2-awg-profile` с mock `Runner`
       (`nwg9` есть, `awg3` нет); `cargo test -p nfqws2-awg-profile
-      view::tests::source_mismatch_names_firmware_tunnels` (тест создаётся в
-      этой задаче).
+      view::tests::source_mismatch_names_firmware_tunnels` (тест существует,
+      view.rs).
 - [ ] 1.3 Выбор инструмента чтения по семейству интерфейса, не по наличию
       бинаря: `nwg*` → `wg show <iface> dump`, ядерный `awg*` →
       `awg show <iface> dump` (amneziawg-tools); `wg` к `awg*` не применяется.
@@ -38,9 +38,8 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       `awg*` без `awg` даёт ошибку и не переключается на `wg`) + preflight-тест
       per-family: нужен `awg` для ядерного `awg*`, нужен `wg` для `nwg*` —
       без «ИЛИ»; `cargo test -p nfqws2-awg-profile
-      firmware::tests::tool_uses_wg_for_nwg_iface firmware::tests::awg_without_awg_errors_and_does_not_try_wg`
-      + `cargo test -p nfqws2-strategy preflight::tests::per_family_tool_check`
-      (имена тестов создаются в этой задаче).
+      firmware::tests::tool_uses_wg_for_nwg_iface firmware::tests::awg_missing_errors_with_tool_name`
+      + `cargo test -p nfqws2-strategy preflight::tests::dump_tools_are_required_only_on_their_family`.
 
 ## 2. OpenWrt: свой режим `custom`
 
@@ -53,6 +52,10 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
 - [ ] 2.2 Ядерный `awg*` без UAPI-сокета читается из `awg show dump` (сейчас
       dump-ветка только для `nwg*`); `budget` прокидывается, причины ошибок
       разделены (нет peer / stale / нет инструмента). (blocked by: 1.3)
+      Побочный факт стенда 2026-12-14: тип линка только `amneziawg` (`type awg` →
+      `Unknown device type`), имя без префикса `awg` допустимо (проверено `tun99`)
+      — префикс нельзя использовать как признак семейства, семейство
+      определяется только модулем/genl.
       Проверка: unit `kernel_awg_peer_reads_dump_without_socket` с mock
       `Runner` (public_key mismatch, handshake 0 / ≥180 c, пустой allowed,
       peer OK) + «нет `awg`» даёт явную ошибку со ссылкой на источник пакетов;
@@ -78,6 +81,21 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       requires_awg31_incompatible_falls_back_to_userspace` (тесты создаются в
       этой задаче). Панель пакеты сама не устанавливает; набор версий AWG
       зависит от версии OpenWrt (AWG 3.1 — не везде, см. сборки awg-openwrt).
+      Факты стенда 2026-12-14 (OpenWrt 24.10.8, ядро 6.6.144, `kmod-amneziawg`
+      3.1.20260906, `amneziawg-tools` awg v3.1.20260812): `awg show <iface> dump`
+      работает в kernel-режиме БЕЗ UAPI (`/var/run/wireguard/` на стенде
+      отсутствует); строка интерфейса — 29 TAB-полей, `fwmark` — 29-е (не 4-е),
+      поле 1 — приватный ключ; строка пира — 8 полей WG-формата, `parse_dump` в
+      `rust/awg-profile/src/firmware.rs:45` совместим; `fwmark` панелью из dump
+      не читается — если понадобится, читать по 29-му полю.
+      Побочный факт (2.2): тип линка только `amneziawg` (`type awg` → `Unknown
+      device type`), имя без префикса `awg` допустимо (проверено `tun99`) —
+      значит префикс нельзя использовать как признак семейства, семейство
+      определяется только модулем/genl. Кросс-инструмент: `wg show awg99` и
+      `awg show wg98` → `Unable to access interface: Not supported` (rc=1).
+      Проба совместимости: `awg set <if> fwmark 0x1` rc=0 работает.
+      Требование безопасности: приватный ключ из dump не сохранять,
+      не логировать, не отдавать в API/UI (в отчётах и логах его быть не должно).
 - [ ] 2.4 Артефакт userspace-движка `awgtun-cli 0.12.0`: сборка из git-тега
       `v0.12.0` (`github.com/AYastrebov/awgtun`, crate `awgtun-cli` в
       подпапке; на crates.io только библиотека `mirage-awgtun 0.12.0`) с
@@ -126,6 +144,24 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       `7c7f02dfdd67a1946bfcc92a0f2ddda3a7c3af4df4083c6ff06dd780700e07aa`;
       `awgtun-cli-0.12.0-armv7-unknown-linux-gnueabihf.tar.gz` sha256
       `12d1f2e1f702f708235cabab9ef8359601e7b4ed34c17102c6a32f783111eaa6`.
+      Результаты кросс-сборки release 2026-12-14 (commit `738ce7e26b` — совпадает
+      с пином выше; версия бинаря `awgtun-cli 0.12.0`):
+
+      | triple | артефакт | `file` | размер, байт | sha256 |
+      |---|---|---|---|---|
+      | aarch64-unknown-linux-musl | awgtun-cli | ELF 64-bit LSB ARM aarch64, statically linked, stripped | 1 201 160 | `59555940c867b749ef95b1d3c7f5f3c753cabae654662ba38be335dbabb4d23d` |
+      | armv7-unknown-linux-musleabihf | awgtun-cli | ELF 32-bit LSB ARM EABI5, statically linked, stripped | 1 248 984 | `b15c16114136a27fa1df5c87e88e4a577d5c39080543a8ae59c0ee30a816f75b` |
+      | mipsel-unknown-linux-musl | awgtun-cli | ELF 32-bit LSB MIPS32 rel2 (o32), statically linked, no INTERP, stripped | 1 794 556 | `95e63862b948737f7a903ae450d918c237e7d6832150bf13dbbd9fc4c5002597` |
+
+      Условия воспроизведения: `CARGO_TARGET_DIR` вне репо;
+      `RUSTFLAGS="-C target-feature=+crt-static -C link-self-contained=no"`
+      (второй флаг обязателен для zig: иначе duplicate `_start`); кросс-ленкеры —
+      zig 0.14.1 через обёртки в `/mnt/data/awgtun-build/toolchains/` (prebuilt
+      musl-cross в apt bookworm нет, `musl-tools` только x86_64), обёртки
+      фильтруют `--target=` и `-Wl,--fix-cortex-a53-843419`; mipsel:
+      `rustc +nightly-2026-07-11` 1.99.0-nightly + `-Z build-std=std,core,alloc`
+      + `rust-src`, zig-триплет `mipsel-linux-musleabi`. Граница проверки: запуск
+      только под qemu-user, на реальном MIPS/ARM не проверялся.
       (blocked by: 2.1) Проверка: сверка SHA256 скачанного артефакта с
       `SHA256SUMS` релиза (до ELF-check); сборка бинарника под три target;
       unit
@@ -153,16 +189,16 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
 ## 3. Keenetic: режим `firmware`
 
 - [ ] 3.0 Общий предикат `is_vpn_iface` (`awg`/`nwg`) в `client/wan.rs`,
-      `kernel/inventory.rs`, `kernel/plan.rs:134` (`valid_wan`),
-      `kernel/handoff.rs:1563`, `kernel/legacy_watchdog.rs:109`;
+      `kernel/inventory.rs`, `kernel/plan.rs` (`valid_wan`/`iface_ok`),
+      `kernel/handoff.rs` (`dns_dev_matches`), `kernel/legacy_watchdog.rs`;
       `nwg*` не может стать физическим WAN. `deploy.rs` в предикат НЕ входит
       (валидатор host-имени `wgN`/`awgN`); engine-management (`launcher`,
       `receipt`, `removal`, `transport`, `speedtest`, `panel/src/trace/awg.rs`)
       остаётся awg-only. Проверка: `physical_wan_ignores_nwg` в
       `nfqws2-awg-profile`/rules (петли нет); `cargo test -p nfqws2-awg-profile
-      client::wan::tests::physical_wan_ignores_nwg` + `cargo test -p
-      nfqws2-awg-rules kernel::inventory::tests::physical_wan_ignores_nwg`
-      (второй тест создаётся в этой задаче).
+      client::wan::tests::physical_wan_ignores_nwg` (тест существует) +
+      `cargo test -p nfqws2-awg-rules kernel::inventory::tests::physical_wan_ignores_nwg`
+      (тест создаётся в этой задаче).
 - [ ] 3.1 UI-выбор живого `nwg*` по имени (список из `firmware_interfaces`).
       Автоматической перепривязки нет: `adopt()`/`Adoption` удаляются.
       (blocked by: 1.1, 3.0) Проверка: `cargo test -p nfqws2-awg-profile`;
@@ -182,9 +218,10 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
 
 ## 4. QA и выкатка
 
-- [ ] 4.1 Чистка по gate: убрать дубль `strip_prefix("nwg")` в
-      `trace/awg/capture.rs`; кэш `firmware_interfaces` ключевать по root;
-      переиспользовать один проход `wg show` для списка и detail.
+- [ ] 4.1 Чистка по gate: в `trace/awg/capture.rs` дубля `strip_prefix("nwg")`
+      нет (валидация awg-only через `valid()`) — подпункт снят по факту кода;
+      кэш `firmware_interfaces` ключевать по root; переиспользовать один
+      проход `wg show` для списка и detail.
 - [ ] 4.2 Тест-матрица: платформа, источник, `parse_dump` для `awg`/`nwg`,
       ядро-vs-сокет, ошибки инструмента. `cargo test` + `clippy -D warnings`.
 - [ ] 4.3 Сборка mipsel/arm фида и установка на OpenWrt-стенд. Единственная

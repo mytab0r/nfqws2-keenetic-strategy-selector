@@ -115,10 +115,9 @@ fn parse_dump(name: &str, text: &str) -> Option<LiveInterface> {
 
 /// Select the peer whose public key matches `want` (raw Curve25519 bytes).
 /// A missing peer and a stale handshake give distinct errors.
-pub(crate) fn matching_peer<'a>(
+pub(crate) fn configured_peer<'a>(
     dump: &'a str,
     want: &[u8; 32],
-    now: u64,
 ) -> io::Result<(SocketAddr, DumpPeer<'a>)> {
     let mut found = false;
     for peer in dump_peers(dump) {
@@ -138,13 +137,6 @@ pub(crate) fn matching_peer<'a>(
         if endpoint.port() == 0 {
             return Err(io::Error::other("у пира неверный endpoint (порт 0)"));
         }
-        if peer.handshake == 0
-            || now
-                .checked_sub(peer.handshake)
-                .is_none_or(|age| age >= HANDSHAKE_FRESH)
-        {
-            return Err(io::Error::other("у пира нет свежего рукопожатия"));
-        }
         if peer.allowed.split(',').all(str::is_empty) {
             return Err(io::Error::other(
                 "firmware-интерфейс не подтвердил параметры маршрутизации",
@@ -153,10 +145,27 @@ pub(crate) fn matching_peer<'a>(
         return Ok((endpoint, peer));
     }
     Err(io::Error::other(if found {
-        "у пира нет свежего рукопожатия"
+        "у пира нет подходящего endpoint"
     } else {
         "peer с таким публичным ключом не найден в dump"
     }))
+}
+
+/// Like `configured_peer`, but the handshake must also be fresh.
+pub(crate) fn matching_peer<'a>(
+    dump: &'a str,
+    want: &[u8; 32],
+    now: u64,
+) -> io::Result<(SocketAddr, DumpPeer<'a>)> {
+    let (endpoint, peer) = configured_peer(dump, want)?;
+    if peer.handshake == 0
+        || now
+            .checked_sub(peer.handshake)
+            .is_none_or(|age| age >= HANDSHAKE_FRESH)
+    {
+        return Err(io::Error::other("у пира нет свежего рукопожатия"));
+    }
+    Ok((endpoint, peer))
 }
 
 /// Read `<tool> show <iface> dump`. The tool is chosen by the interface family

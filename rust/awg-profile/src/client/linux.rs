@@ -1085,17 +1085,20 @@ impl Kernel {
         .ok_or_else(|| invalid("не подтверждено владение работающим AWG после правки профиля"))
     }
 
-    fn peer(&self, spec: &Spec, config: &serde_json::Value) -> io::Result<ActiveReplacementPeer> {
+    fn require_owned_iface(&self, spec: &Spec) -> io::Result<()> {
         if spec.iface != self.iface || !self.root.join("sys/class/net").join(&self.iface).exists()
         {
             return Err(invalid("не подтверждён владелец работающего AWG"));
         }
-        let (endpoint, allowed) = crate::runtime::dump_peer(
-            self.runner.as_ref(),
-            config,
-            &self.iface,
-            Duration::from_secs(1),
-        )?;
+        Ok(())
+    }
+
+    fn assemble_peer(
+        &self,
+        spec: &Spec,
+        endpoint: SocketAddr,
+        allowed: Vec<String>,
+    ) -> io::Result<ActiveReplacementPeer> {
         let mtu = self.mtu(&self.iface)?;
         Ok(ActiveReplacementPeer {
             owner: self.seal.clone(),
@@ -1107,6 +1110,17 @@ impl Kernel {
             underlay: None,
             nested_only: false,
         })
+    }
+
+    fn peer(&self, spec: &Spec, config: &serde_json::Value) -> io::Result<ActiveReplacementPeer> {
+        self.require_owned_iface(spec)?;
+        let (endpoint, allowed) = crate::runtime::dump_peer(
+            self.runner.as_ref(),
+            config,
+            &self.iface,
+            Duration::from_secs(1),
+        )?;
+        self.assemble_peer(spec, endpoint, allowed)
     }
 }
 
@@ -1183,6 +1197,36 @@ impl Tunnel for Kernel {
             ));
         }
         self.peer(spec, config)
+    }
+
+    fn configured_cold_replacement_peer(
+        &self,
+        spec: &Spec,
+        config: &serde_json::Value,
+        provisional: bool,
+        before_first_handshake: bool,
+    ) -> io::Result<ActiveReplacementPeer> {
+        if provisional {
+            return Err(invalid("временный резерв AWG недоступен в ядерном режиме"));
+        }
+        self.require_owned_iface(spec)?;
+        let device = self.root.join("sys/class/net").join(&spec.iface);
+        let flags = read_hex_flags(&device.join("flags"))?;
+        if flags & libc::IFF_UP as u32 == 0 {
+            return Err(invalid(
+                "не подтверждён активный интерфейс полного туннеля AWG",
+            ));
+        }
+        let (endpoint, allowed, handshake) = crate::runtime::cold_dump_peer(
+            self.runner.as_ref(),
+            config,
+            &self.iface,
+            Duration::from_secs(1),
+        )?;
+        if before_first_handshake && handshake != 0 {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        self.assemble_peer(spec, endpoint, allowed)
     }
 
     fn native_removal_seal(&self) -> io::Result<NativeRemovalSeal> {
@@ -1275,6 +1319,15 @@ fn remove_kernel_link(run: &dyn Runner, name: &str, marker: &Path) -> io::Result
     }
 }
 
+fn rollback_kernel_link(run: &dyn Runner, name: &str, marker: &Path, error: io::Error) -> io::Error {
+    match remove_kernel_link(run, name, marker) {
+        Ok(()) => error,
+        Err(cleanup) => io::Error::other(format!(
+            "{error}; не удалось удалить линк AWG: {cleanup}"
+        )),
+    }
+}
+
 /// Kernel mode: configure the loaded module and start no daemon. `Ok(None)`
 /// means the kernel rejected the profile and userspace must be used instead.
 fn start_kernel(
@@ -1313,12 +1366,7 @@ fn start_kernel(
         let owned = fs::create_dir_all(marker.parent().expect("marker has parent"))
             .and_then(|_| fs::write(&marker, &spec.id));
         if let Err(error) = owned {
-            let _ = run.run(
-                "ip",
-                &["link", "del", "dev", name],
-                Instant::now() + Duration::from_secs(4),
-            );
-            return Err(error);
+            return Err(rollback_kernel_link(run.as_ref(), name, &marker, error));
         }
     } else {
         let owned = fs::read_to_string(&marker).is_ok_and(|saved| saved.trim() == spec.id);
@@ -1360,21 +1408,10 @@ fn start_kernel(
             runner: run,
         }))),
         Ok(false) => {
-            if created {
-                remove_kernel_link(run.as_ref(), name, &marker)?;
-            }
+            remove_kernel_link(run.as_ref(), name, &marker)?;
             Ok(None)
         }
-        Err(error) => {
-            if created {
-                if let Err(cleanup) = remove_kernel_link(run.as_ref(), name, &marker) {
-                    return Err(io::Error::other(format!(
-                        "{error}; не удалось удалить линк AWG: {cleanup}"
-                    )));
-                }
-            }
-            Err(error)
-        }
+        Err(error) => Err(rollback_kernel_link(run.as_ref(), name, &marker, error)),
     }
 }
 
@@ -2047,6 +2084,125 @@ mod tests {
                     .any(|call| call == "ip addr replace 10.9.0.2/24 dev awg3 noprefixroute"),
                 "{rendered:?}"
             );
+        }
+
+        #[test]
+        fn start_kernel_attaches_rollback_failure_when_marker_write_fails() {
+            let root = tempfile::tempdir().unwrap();
+            fs::create_dir_all(root.path().join("var")).unwrap();
+            fs::write(root.path().join("var/run"), "not a directory").unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let (mock, calls) = KernelMock::new(
+                vec![Ok(String::new()), Err(io::Error::other("del failed"))],
+                vec![],
+            );
+            let error = match start_kernel(&runtime, &spec, &cfg, Box::new(mock)) {
+                Err(error) => error,
+                Ok(_) => panic!("expected start_kernel error"),
+            };
+            let message = error.to_string();
+            assert!(message.contains("не удалось удалить линк AWG"), "{message}");
+            assert!(message.contains("del failed"), "{message}");
+            assert!(
+                calls_text(&calls)
+                    .iter()
+                    .any(|call| call == "ip link del dev awg3"),
+                "{:?}",
+                calls_text(&calls)
+            );
+        }
+
+        #[test]
+        fn start_kernel_removes_owned_existing_link_on_refusal() {
+            let root = tempfile::tempdir().unwrap();
+            fs::create_dir_all(root.path().join("sys/class/net/awg3")).unwrap();
+            let marker = kernel_marker(root.path(), "awg3");
+            fs::create_dir_all(marker.parent().unwrap()).unwrap();
+            fs::write(&marker, "profile1").unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let (mock, calls) = KernelMock::new(vec![Ok(String::new())], vec![refused_input()]);
+            assert!(start_kernel(&runtime, &spec, &cfg, Box::new(mock))
+                .unwrap()
+                .is_none());
+            assert!(!marker.exists());
+            assert!(
+                calls_text(&calls)
+                    .iter()
+                    .any(|call| call == "ip link del dev awg3"),
+                "{:?}",
+                calls_text(&calls)
+            );
+        }
+
+        #[test]
+        fn start_kernel_removes_owned_existing_link_on_apply_error() {
+            let root = tempfile::tempdir().unwrap();
+            fs::create_dir_all(root.path().join("sys/class/net/awg3")).unwrap();
+            let marker = kernel_marker(root.path(), "awg3");
+            fs::create_dir_all(marker.parent().unwrap()).unwrap();
+            fs::write(&marker, "profile1").unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let (mock, calls) = KernelMock::new(
+                vec![
+                    Ok(String::new()),
+                    Err(io::Error::other("link set failed")),
+                    Ok(String::new()),
+                ],
+                vec![ok_input()],
+            );
+            let error = match start_kernel(&runtime, &spec, &cfg, Box::new(mock)) {
+                Err(error) => error,
+                Ok(_) => panic!("expected start_kernel error"),
+            };
+            assert!(error.to_string().contains("link set failed"), "{error}");
+            assert!(!marker.exists());
+            assert!(
+                calls_text(&calls)
+                    .iter()
+                    .any(|call| call == "ip link del dev awg3"),
+                "{:?}",
+                calls_text(&calls)
+            );
+        }
+
+        #[test]
+        fn kernel_cold_replacement_peer_uses_dump_without_handshake_requirement() {
+            let now = crate::now();
+            let (_root, kernel, spec, cfg) = kernel_fixture(vec![
+                Ok(dump(OWN, 0, "10.9.0.0/24")),
+                Ok(dump(OWN, now - 5, "10.9.0.0/24")),
+                Ok(dump(OWN, now - 5, "10.9.0.0/24")),
+            ]);
+            assert!(kernel
+                .configured_cold_replacement_peer(&spec, &cfg, true, false)
+                .is_err());
+            let cold = kernel
+                .configured_cold_replacement_peer(&spec, &cfg, false, true)
+                .unwrap();
+            assert_eq!(cold.endpoint.to_string(), "192.0.2.10:443");
+            assert_eq!(cold.allowed, ["10.9.0.0/24"]);
+            let blocked = match kernel.configured_cold_replacement_peer(&spec, &cfg, false, true)
+            {
+                Err(error) => error,
+                Ok(_) => panic!("expected WouldBlock"),
+            };
+            assert_eq!(blocked.kind(), io::ErrorKind::WouldBlock);
+            let warm = kernel
+                .configured_cold_replacement_peer(&spec, &cfg, false, false)
+                .unwrap();
+            assert_eq!(warm.endpoint, cold.endpoint);
+
+            let device = kernel.root.join("sys/class/net/awg3");
+            fs::write(device.join("flags"), "0x1002\n").unwrap();
+            assert!(kernel
+                .configured_cold_replacement_peer(&spec, &cfg, false, false)
+                .is_err());
         }
 
         #[test]

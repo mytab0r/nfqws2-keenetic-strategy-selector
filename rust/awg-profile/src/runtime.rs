@@ -558,15 +558,20 @@ impl Runtime {
 /// The configured peer's endpoint and grants from a `<tool> show dump`.
 /// Distinct errors for a missing tool, a missing peer and a stale handshake.
 #[cfg(any(target_os = "linux", test))]
-pub(crate) fn dump_peer(
+fn dump_peer_parts(
     run: &dyn nfqws2_router_command::Runner,
     config: &Value,
     iface: &str,
     budget: Duration,
-) -> io::Result<(std::net::SocketAddr, Vec<String>)> {
+    fresh: bool,
+) -> io::Result<(std::net::SocketAddr, Vec<String>, u64)> {
     let dump = super::firmware::show_dump(run, iface, budget)?;
     let want = super::conf::key(super::s(config, "public_key"), false)?;
-    let (endpoint, peer) = super::firmware::matching_peer(&dump, &want, super::now())?;
+    let (endpoint, peer) = if fresh {
+        super::firmware::matching_peer(&dump, &want, super::now())?
+    } else {
+        super::firmware::configured_peer(&dump, &want)?
+    };
     Ok((
         endpoint,
         peer.allowed
@@ -574,7 +579,28 @@ pub(crate) fn dump_peer(
             .filter(|v| !v.is_empty())
             .map(str::to_owned)
             .collect(),
+        peer.handshake,
     ))
+}
+
+pub(crate) fn dump_peer(
+    run: &dyn nfqws2_router_command::Runner,
+    config: &Value,
+    iface: &str,
+    budget: Duration,
+) -> io::Result<(std::net::SocketAddr, Vec<String>)> {
+    let (endpoint, allowed, _) = dump_peer_parts(run, config, iface, budget, true)?;
+    Ok((endpoint, allowed))
+}
+
+/// Configured peer without the fresh-handshake requirement (cold failover).
+pub(crate) fn cold_dump_peer(
+    run: &dyn nfqws2_router_command::Runner,
+    config: &Value,
+    iface: &str,
+    budget: Duration,
+) -> io::Result<(std::net::SocketAddr, Vec<String>, u64)> {
+    dump_peer_parts(run, config, iface, budget, false)
 }
 
 #[cfg(any(target_os = "linux", test))]

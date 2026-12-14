@@ -224,8 +224,9 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       кэш `firmware_interfaces` ключевать по root; переиспользовать один
       проход `wg show` для списка и detail.
       *Выполнено частично: переключение режима и ядерный путь сделаны; единый `wg show` отложен (minor #6 gate2-final-2026-12-14.md).*
-- [ ] 4.2 Тест-матрица: платформа, источник, `parse_dump` для `awg`/`nwg`,
+- [x] 4.2 Тест-матрица: платформа, источник, `parse_dump` для `awg`/`nwg`,
       ядро-vs-сокет, ошибки инструмента. `cargo test` + `clippy -D warnings`.
+      *Прогон на HEAD bb606fd — см. reviews/final-test-run-2026-12-14.md.*
 - [x] 4.3 Сборка mipsel/arm фида и установка на OpenWrt-стенд. Единственная
       задача с реальным прогоном: здесь поднимается интерфейс, peer/handshake
       видны в `awg show`, `ip route show table <mark>` содержит iface и

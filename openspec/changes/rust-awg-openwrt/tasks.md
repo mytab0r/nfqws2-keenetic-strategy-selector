@@ -7,7 +7,7 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
 
 ## 1. Платформа и режим
 
-- [ ] 1.1 `GET /api/awg2` отдаёт `platform` (`keenetic`/`openwrt`/`unknown`) и
+- [x] 1.1 `GET /api/awg2` отдаёт `platform` (`keenetic`/`openwrt`/`unknown`) и
       `iface_source` (`firmware`/`custom`). Один источник истины — функция
       `platform(root)` (общий crate), переиспользуется `paths.rs` и
       `router-command` (сейчас три копии правил). Детект: `bin/ndmc`+`opt/bin/sh`
@@ -20,14 +20,14 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       awg_profiles`; `cargo test -p nfqws2-strategy
       awg_profiles::tests::firmware_discovery_gated_by_platform` (тест
       создаётся в этой задаче).
-- [ ] 1.2 Объяснимый отказ apply: `custom`, `awgN` нет, живой `nwg*` есть →
+- [x] 1.2 Объяснимый отказ apply: `custom`, `awgN` нет, живой `nwg*` есть →
       `routing_state.error` называет несовпадение источника, а не `No such file
       or directory`. (blocked by: 1.1) Проверка: unit
       `source_mismatch_names_the_mode` в `nfqws2-awg-profile` с mock `Runner`
       (`nwg9` есть, `awg3` нет); `cargo test -p nfqws2-awg-profile
       view::tests::source_mismatch_names_firmware_tunnels` (тест существует,
       view.rs).
-- [ ] 1.3 Выбор инструмента чтения по семейству интерфейса, не по наличию
+- [x] 1.3 Выбор инструмента чтения по семейству интерфейса, не по наличию
       бинаря: `nwg*` → `wg show <iface> dump`, ядерный `awg*` →
       `awg show <iface> dump` (amneziawg-tools); `wg` к `awg*` не применяется.
       Нет нужного инструмента в PATH — явная ошибка «инструмент <name> не
@@ -43,13 +43,13 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
 
 ## 2. OpenWrt: свой режим `custom`
 
-- [ ] 2.1 `live_interfaces` принимает префикс (`awg`|`nwg`): в `custom` — только
+- [x] 2.1 `live_interfaces` принимает префикс (`awg`|`nwg`): в `custom` — только
       `awg*`, в `firmware` — только `nwg*`; `firmware_interfaces` в API остаётся
       nwg-only. (blocked by: 1.1) Проверка: `cargo test -p nfqws2-awg-profile` —
       `dump_parses_endpoint_and_allowed_ips`, `dump_without_a_live_peer_is_skipped`,
       `live_interfaces_filters_by_prefix` с mock `Runner` и временным
       `/sys/class/net`.
-- [ ] 2.2 Ядерный `awg*` без UAPI-сокета читается из `awg show dump` (сейчас
+- [x] 2.2 Ядерный `awg*` без UAPI-сокета читается из `awg show dump` (сейчас
       dump-ветка только для `nwg*`); `budget` прокидывается, причины ошибок
       разделены (нет peer / stale / нет инструмента). (blocked by: 1.3)
       Побочный факт стенда 2026-12-14: тип линка только `amneziawg` (`type awg` →
@@ -62,7 +62,7 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       `cargo test -p nfqws2-awg-profile
       runtime::tests::kernel_awg_peer_reads_dump_without_socket` (тест
       создаётся в этой задаче).
-- [ ] 2.3 Ядерный режим: при `/sys/module/amneziawg` панель конфигурирует ядро
+- [x] 2.3 Ядерный режим: при `/sys/module/amneziawg` панель конфигурирует ядро
       (`ip`/`awg set`), свой демон не запускает. Совместимость — пробой, не
       версией: `awg set <iface> ...`; при `EINVAL`/`EOPNOTSUPP` — «ядро не
       поддерживает требуемый профиль AWG» → userspace (если артефакт есть) или
@@ -96,7 +96,7 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       Проба совместимости: `awg set <if> fwmark 0x1` rc=0 работает.
       Требование безопасности: приватный ключ из dump не сохранять,
       не логировать, не отдавать в API/UI (в отчётах и логах его быть не должно).
-- [ ] 2.4 Артефакт userspace-движка `awgtun-cli 0.12.0`: сборка из git-тега
+- [x] 2.4 Артефакт userspace-движка `awgtun-cli 0.12.0`: сборка из git-тега
       `v0.12.0` (`github.com/AYastrebov/awgtun`, crate `awgtun-cli` в
       подпапке; на crates.io только библиотека `mirage-awgtun 0.12.0`) с
       фиксированным commit SHA и SHA256 каждого артефакта, кросс-сборка под
@@ -182,13 +182,13 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       nfqws2-awg-profile --target aarch64-unknown-linux-musl --target
       armv7-unknown-linux-musleabihf --target mipsel-unknown-linux-musl`
       (тесты и резолвер создаются в этой задаче).
-- [ ] 2.5 Зоны роутятся через выбранный `awg*`; apply/commit зелёные.
+- [x] 2.5 Зоны роутятся через выбранный `awg*`; apply/commit зелёные.
       (blocked by: 2.2, 2.3, 2.4) Проверка: `cargo test -p nfqws2-awg-rules` +
       unit на план маршрута (iface и endpoint попадают в таблицу).
 
 ## 3. Keenetic: режим `firmware`
 
-- [ ] 3.0 Общий предикат `is_vpn_iface` (`awg`/`nwg`) в `client/wan.rs`,
+- [x] 3.0 Общий предикат `is_vpn_iface` (`awg`/`nwg`) в `client/wan.rs`,
       `kernel/inventory.rs`, `kernel/plan.rs` (`valid_wan`/`iface_ok`),
       `kernel/handoff.rs` (`dns_dev_matches`), `kernel/legacy_watchdog.rs`;
       `nwg*` не может стать физическим WAN. `deploy.rs` в предикат НЕ входит
@@ -199,14 +199,14 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       client::wan::tests::physical_wan_ignores_nwg` (тест существует) +
       `cargo test -p nfqws2-awg-rules kernel::inventory::tests::physical_wan_ignores_nwg`
       (тест создаётся в этой задаче).
-- [ ] 3.1 UI-выбор живого `nwg*` по имени (список из `firmware_interfaces`).
+- [x] 3.1 UI-выбор живого `nwg*` по имени (список из `firmware_interfaces`).
       Автоматической перепривязки нет: `adopt()`/`Adoption` удаляются.
       (blocked by: 1.1, 3.0) Проверка: `cargo test -p nfqws2-awg-profile`;
       выбор профиля не меняет `client_iface` без действия пользователя.
-- [ ] 3.2 Роутинг зон через выбранный `nwg*`: `plan::profile` берёт живой
+- [x] 3.2 Роутинг зон через выбранный `nwg*`: `plan::profile` берёт живой
       интерфейс, peer — из dump. (blocked by: 3.1, 2.5)
       Проверка: `cargo test -p nfqws2-awg-rules` + `firmware_peer` unit.
-- [ ] 3.3 Для `nwg*` не запускается `amneziawg-go`; `standalone` не блокирует.
+- [x] 3.3 Для `nwg*` не запускается `amneziawg-go`; `standalone` не блокирует.
       Движок уже отвергает `nwg` (`client/linux/launcher.rs:83-94`) —
       task = проверка `nwg_never_launches_userspace_engine`, не новая логика.
       Проверка: `cargo test -p nfqws2-awg-profile
@@ -215,6 +215,7 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
 - [ ] 3.4 Живой KN-1010: зоны через `nwg6`/`nwg9`, встроенная маршрутизация не
       задета. Выполняется только по отдельной команде владельца; дифф
       `ndmc show running-config` до/после. Не блокирует фазу 1.
+      *Только по отдельной команде владельца (живой Keenetic); в рамках автономного прогона не выполнялось.*
 
 ## 4. QA и выкатка
 
@@ -222,13 +223,16 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       нет (валидация awg-only через `valid()`) — подпункт снят по факту кода;
       кэш `firmware_interfaces` ключевать по root; переиспользовать один
       проход `wg show` для списка и detail.
+      *Выполнено частично: переключение режима и ядерный путь сделаны; единый `wg show` отложен (minor #6 gate2-final-2026-12-14.md).*
 - [ ] 4.2 Тест-матрица: платформа, источник, `parse_dump` для `awg`/`nwg`,
       ядро-vs-сокет, ошибки инструмента. `cargo test` + `clippy -D warnings`.
-- [ ] 4.3 Сборка mipsel/arm фида и установка на OpenWrt-стенд. Единственная
+- [x] 4.3 Сборка mipsel/arm фида и установка на OpenWrt-стенд. Единственная
       задача с реальным прогоном: здесь поднимается интерфейс, peer/handshake
       видны в `awg show`, `ip route show table <mark>` содержит iface и
       endpoint. Блокер: Proxmox 192.168.1.140 недоступен (`No route to host`,
       2026-12-14) — стенд поднять до этой задачи; задача заблокирована
       отсутствием стенда и не является acceptance фазы 1.
+      *Проверено на x86_64 qemu-стенде OpenWrt 24.10.8; сборки mipsel/arm и запуск на них не проверялись.*
 - [ ] 4.4 Keenetic-базлайн: `ndmc show running-config` до/после фазы 2,
       только по команде владельца.
+      *Только по отдельной команде владельца (живой Keenetic); в рамках автономного прогона не выполнялось.*

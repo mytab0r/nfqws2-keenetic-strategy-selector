@@ -318,9 +318,7 @@ impl Runtime {
     ) -> io::Result<(std::net::SocketAddr, Vec<String>, u32)> {
         #[cfg(target_os = "linux")]
         {
-            if !iface.strip_prefix("awg").or_else(|| iface.strip_prefix("nwg")).is_some_and(|n| {
-                !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && iface.len() < 16
-            }) {
+            if !super::client::valid_managed_iface(iface) {
                 return Err(io::Error::other("неверный интерфейс AWG"));
             }
             // A device owned by the router firmware, or by a kernel
@@ -496,9 +494,7 @@ impl Runtime {
         if !cfg!(target_os = "linux") {
             return (Value::Null, false);
         }
-        let valid = iface.strip_prefix("awg").or_else(|| iface.strip_prefix("nwg")).is_some_and(|n| {
-            !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && iface.len() < 16
-        });
+        let valid = super::client::valid_managed_iface(iface);
         let mut v = json!({"iface_present":false,"running":false,"connected":false,"last_handshake":0,"rx_bytes":0,"tx_bytes":0,"endpoint":"","endpoint_index":0,
             "address":address,"mtu":mtu,"recovering":false,"retry_count":0,"retry_at":0});
         if !valid {
@@ -557,7 +553,6 @@ impl Runtime {
 
 /// The configured peer's endpoint and grants from a `<tool> show dump`.
 /// Distinct errors for a missing tool, a missing peer and a stale handshake.
-#[cfg(any(target_os = "linux", test))]
 fn dump_peer_parts(
     run: &dyn nfqws2_router_command::Runner,
     config: &Value,
@@ -988,12 +983,16 @@ mod tests {
         }
     }
 
-    /// `nwg*` routing takes the dump branch (never the UAPI socket) and a
-    /// missing `wg` is a named error, not an empty success.
+    /// `nwg*` routing takes the dump branch even when a UAPI socket exists at
+    /// `var/run/amneziawg/<iface>.sock` and a missing `wg` is a named error,
+    /// not an empty success.
     #[test]
     fn marked_routing_peer_nwg_reads_wg_dump_and_reports_missing_wireguard_tools() {
         const OWN: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
         let root = tempfile::tempdir().unwrap();
+        let sock_dir = root.path().join("var/run/amneziawg");
+        std::fs::create_dir_all(&sock_dir).unwrap();
+        let _uapi = std::os::unix::net::UnixListener::bind(sock_dir.join("nwg9.sock")).unwrap();
         let now = crate::now();
         let cfg = json!({"public_key": OWN});
         let dump = format!(

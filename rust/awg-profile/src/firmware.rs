@@ -114,7 +114,7 @@ fn parse_dump(name: &str, text: &str) -> Option<LiveInterface> {
 }
 
 /// Select the peer whose public key matches `want` (raw Curve25519 bytes).
-/// A missing peer and a stale handshake give distinct errors.
+/// Handshake freshness is checked separately by `matching_peer`.
 pub(crate) fn configured_peer<'a>(
     dump: &'a str,
     want: &[u8; 32],

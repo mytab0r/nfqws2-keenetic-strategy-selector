@@ -257,6 +257,9 @@ export default function ServerPane({ st, reload, acceptStatus, deployActive, dep
           </Field>
           <Button variant="primary" onClick={saveMtu} disabled={working || formatChanged}>{saving ? "Сохранение…" : "Сохранить MTU"}</Button>
         </div>
+        {!st.firmware_interfaces?.length && st.firmware_error && (
+          <p className="mt-3 text-xs text-warn [overflow-wrap:anywhere]" role="alert">{st.firmware_error}</p>
+        )}
         {!!st.firmware_interfaces?.length && (
           <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(180px,1fr)_auto] sm:items-end">
             <Field label="Интерфейс прошивки" hint={st.firmware_error || "живые nwg* на роутере"}>

@@ -143,6 +143,17 @@ fn read_hex_flags(path: &Path) -> io::Result<u32> {
         .ok_or_else(|| invalid("не подтверждены параметры интерфейса полного туннеля AWG"))
 }
 
+fn require_active_iface(root: &Path, iface: &str) -> io::Result<()> {
+    let device = root.join("sys/class/net").join(iface);
+    let flags = read_hex_flags(&device.join("flags"))?;
+    if flags & libc::IFF_UP as u32 == 0 {
+        return Err(invalid(
+            "не подтверждён активный интерфейс полного туннеля AWG",
+        ));
+    }
+    Ok(())
+}
+
 impl Owner {
     fn native_peer_sample(
         &self,
@@ -1189,13 +1200,7 @@ impl Tunnel for Kernel {
         spec: &Spec,
         config: &serde_json::Value,
     ) -> io::Result<ActiveReplacementPeer> {
-        let device = self.root.join("sys/class/net").join(&spec.iface);
-        let flags = read_hex_flags(&device.join("flags"))?;
-        if flags & libc::IFF_UP as u32 == 0 {
-            return Err(invalid(
-                "не подтверждён активный интерфейс полного туннеля AWG",
-            ));
-        }
+        require_active_iface(&self.root, &spec.iface)?;
         self.peer(spec, config)
     }
 
@@ -1210,13 +1215,6 @@ impl Tunnel for Kernel {
             return Err(invalid("временный резерв AWG недоступен в ядерном режиме"));
         }
         self.require_owned_iface(spec)?;
-        let device = self.root.join("sys/class/net").join(&spec.iface);
-        let flags = read_hex_flags(&device.join("flags"))?;
-        if flags & libc::IFF_UP as u32 == 0 {
-            return Err(invalid(
-                "не подтверждён активный интерфейс полного туннеля AWG",
-            ));
-        }
         let (endpoint, allowed, handshake) = crate::runtime::cold_dump_peer(
             self.runner.as_ref(),
             config,
@@ -1226,6 +1224,7 @@ impl Tunnel for Kernel {
         if before_first_handshake && handshake != 0 {
             return Err(io::ErrorKind::WouldBlock.into());
         }
+        require_active_iface(&self.root, &spec.iface)?;
         self.assemble_peer(spec, endpoint, allowed)
     }
 
@@ -2176,6 +2175,7 @@ mod tests {
             let now = crate::now();
             let (_root, kernel, spec, cfg) = kernel_fixture(vec![
                 Ok(dump(OWN, 0, "10.9.0.0/24")),
+                Ok(dump(OWN, now - 5, "10.9.0.0/24")),
                 Ok(dump(OWN, now - 5, "10.9.0.0/24")),
                 Ok(dump(OWN, now - 5, "10.9.0.0/24")),
             ]);

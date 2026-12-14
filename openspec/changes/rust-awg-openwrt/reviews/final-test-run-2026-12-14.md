@@ -21,8 +21,17 @@
 5. Порядок в `linux.rs:1213-1228` приведён к userspace.
 6. 4.1 отмечена частично в tasks.md (единый `wg show` отложен).
 
+## Браузерная проверка UI (2026-12-14, после разрешения владельца)
+
+Headless `/usr/bin/chromium` через `puppeteer-core` (уже в `frontend/`), собранный frontend + мок API по контрактам `types/api.ts`, viewport 1280x900 и 375x812:
+- `firmware_interfaces: ["nwg0","nwg1"]` — селектор «Интерфейс прошивки» видим, переключение на `nwg1` меняет значение; 0 ошибок консоли, overflow нет.
+- `firmware_interfaces: []` + `firmware_error` — селектор скрыт, видим `role="alert"` с точным текстом ошибки; 0 ошибок, overflow нет.
+- `firmware_interfaces: []`, `firmware_error: null` — ни селектора, ни alert.
+- Обход 20 вкладок SPA на обоих viewport — 0 console/pageerror, 0 overflow.
+- Скриншоты: `/tmp/ui-check-{a,b,c}-{1280,375}.png`, `/tmp/ui-check-d-awg2-{1280,375}.png`.
+- Не проверено: реальный backend/роутер и сохранение `POST /api/awg2/config` кликом; UI работал против моков по контрактам типов.
+
 ## Не проверено
 
-- Визуальный UI в браузере: нет встроенного Codex-браузера, личные запрещены.
 - Сборка под non-linux target.
 - Прогоны panel целиком: пре-существующие 15 падений `dnsserver::tests::*` вне change.

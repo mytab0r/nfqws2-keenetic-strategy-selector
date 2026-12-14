@@ -79,7 +79,7 @@ fn firmware_interfaces(root: &std::path::Path) -> (Value, Option<String>) {
             }
         }
     }
-    let live = nfqws2_awg_profile::live_interfaces(root, &nfqws2_router_command::System);
+    let live = nfqws2_awg_profile::live_interfaces(root, &nfqws2_router_command::System, "nwg");
     let value = firmware_value(live);
     if let Ok(mut cache) = CACHE.lock() {
         *cache = Some(Cached {

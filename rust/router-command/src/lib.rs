@@ -18,6 +18,18 @@ pub trait Runner: Send + Sync {
     fn run_input(&self, _: &str, _: &[&str], _: &[u8], _: Instant) -> io::Result<String> {
         Err(io::ErrorKind::Unsupported.into())
     }
+    /// Run with stdin and capture stderr even when the command exits nonzero,
+    /// so the caller can classify the rejection. Only for tools whose stderr
+    /// carries diagnostics, never secrets.
+    fn run_input_diagnostic(
+        &self,
+        _: &str,
+        _: &[&str],
+        _: &[u8],
+        _: Instant,
+    ) -> io::Result<Diagnostic> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// Return the most recent complete log lines within the byte budget.
     fn run_tail(
         &self,
@@ -36,6 +48,15 @@ pub trait Runner: Send + Sync {
     }
 }
 pub struct System;
+
+/// Output of a command that may reject its input. `success` is false when the
+/// child exited nonzero; `stderr` explains why.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Diagnostic {
+    pub stdout: String,
+    pub stderr: String,
+    pub success: bool,
+}
 
 #[derive(Debug)]
 struct CommandExit {
@@ -112,6 +133,19 @@ impl Runner for System {
         file.write_all(input)?;
         file.rewind()?;
         output_with_file(command(program).args(args), file, deadline, 4 << 20)
+    }
+    fn run_input_diagnostic(
+        &self,
+        program: &str,
+        args: &[&str],
+        input: &[u8],
+        deadline: Instant,
+    ) -> io::Result<Diagnostic> {
+        use std::io::{Seek, Write};
+        let mut file = tempfile::tempfile()?;
+        file.write_all(input)?;
+        file.rewind()?;
+        output_with_file_diagnostic(command(program).args(args), file, deadline, 4 << 20)
     }
     fn run(&self, program: &str, args: &[&str], deadline: Instant) -> io::Result<String> {
         self.run_bounded(
@@ -218,9 +252,60 @@ pub fn output_with_file(
 fn capture(
     cmd: &mut std::process::Command,
     deadline: Instant,
-    mut data: Capture,
+    data: Capture,
     input: std::process::Stdio,
 ) -> io::Result<String> {
+    use std::process::Stdio;
+    let program = cmd.get_program().to_string_lossy().into_owned();
+    let (output, status) = capture_status(cmd, deadline, data, input, Stdio::null())?;
+    if !status.success() {
+        // A rejected command's exit status outranks any output issue.
+        return Err(io::Error::other(CommandExit { program, status }));
+    }
+    output
+}
+
+/// Run a command with its stderr kept in a temp file, returning stdout, stderr
+/// and the exit status even when the command rejects its input.
+#[cfg(target_os = "linux")]
+fn output_with_file_diagnostic(
+    cmd: &mut std::process::Command,
+    input: std::fs::File,
+    deadline: Instant,
+    limit: usize,
+) -> io::Result<Diagnostic> {
+    use std::{
+        io::{Read, Seek, SeekFrom},
+        process::Stdio,
+    };
+    let errors = tempfile::tempfile()?;
+    let mut reader = errors.try_clone()?;
+    let (stdout, status) = capture_status(
+        cmd,
+        deadline,
+        Capture::new(limit, false),
+        input.into(),
+        Stdio::from(errors),
+    )?;
+    // The tool's diagnostics are a few lines; keep a hard bound on them.
+    reader.seek(SeekFrom::Start(0))?;
+    let mut bytes = Vec::new();
+    reader.take(64 << 10).read_to_end(&mut bytes)?;
+    Ok(Diagnostic {
+        stdout: stdout?,
+        stderr: String::from_utf8_lossy(&bytes).into_owned(),
+        success: status.success(),
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn capture_status(
+    cmd: &mut std::process::Command,
+    deadline: Instant,
+    mut data: Capture,
+    input: std::process::Stdio,
+    stderr: std::process::Stdio,
+) -> io::Result<(io::Result<String>, std::process::ExitStatus)> {
     use std::{
         io::Read,
         os::unix::{io::AsRawFd, process::CommandExt},
@@ -231,12 +316,11 @@ fn capture(
     if Instant::now() >= deadline {
         return Err(io::ErrorKind::TimedOut.into());
     }
-    let program = cmd.get_program().to_string_lossy().into_owned();
     let mut child = cmd
         .process_group(0)
         .stdin(input)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(stderr)
         .spawn()?;
     let mut output = child.stdout.take().expect("piped stdout");
     let fd = output.as_raw_fd();
@@ -256,10 +340,7 @@ fn capture(
                 Ok(0) => {
                     if let Some(status) = child.try_wait()? {
                         reaped = true;
-                        if !status.success() {
-                            return Err(io::Error::other(CommandExit { program, status }));
-                        }
-                        return data.finish();
+                        return Ok((data.finish(), status));
                     }
                 }
                 Ok(n) => {
@@ -335,6 +416,22 @@ mod tests {
             io::ErrorKind::Unsupported
         );
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn diagnostic_keeps_stderr_and_status_of_a_rejected_command() {
+        let out = System
+            .run_input_diagnostic(
+                "sh",
+                &["-c", "cat; echo rejected >&2; exit 3"],
+                b"input",
+                Instant::now() + Duration::from_secs(3),
+            )
+            .unwrap();
+        assert_eq!(out.stdout, "input");
+        assert!(out.stderr.contains("rejected"), "{}", out.stderr);
+        assert!(!out.success);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn private_input_is_read_from_the_file_and_stdout_is_bounded() {

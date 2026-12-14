@@ -2067,6 +2067,38 @@ fn scoped_foreign_table_and_lookup_failures_restore_original_global_policy() {
     assert!(Journal::read(&db).unwrap().preparing.is_empty());
 }
 #[test]
+fn changed_profile_interface_moves_its_zone_route_and_leaves_no_old_rule() {
+    let (_tmp, db, f) = setup();
+    action(&db, &f, Operation::Apply, 10).unwrap();
+    assert_eq!(f.0.lock().unwrap().routes["203.0.113.0/24"], "awg0");
+    nfqws2_awg_profile::edit_document(&db, |doc| {
+        doc["routing_revision"] = json!(2);
+        doc["servers"][0]["config"]["client_iface"] = json!("awg7");
+        Ok(())
+    })
+    .unwrap();
+    operate_at(&db, &f, Operation::Apply, 11, |_, iface| {
+        assert_eq!(iface, "awg7");
+        Ok(LivePeer {
+            ipv6_reachable: true,
+            nested_mtu: None,
+            prefer_ordinary: false,
+            nested_transport: None,
+            direct_backup: None,
+            endpoint_predecessor: None,
+            fresh_bound_ipv6_probe: None,
+            active_replacement_peer: None,
+            socket_mark: 0,
+            endpoint: "198.51.100.10:443".parse().unwrap(),
+            allowed: vec!["0.0.0.0/0".into()],
+        })
+    })
+    .unwrap();
+    let fw = f.0.lock().unwrap();
+    assert_eq!(fw.routes["203.0.113.0/24"], "awg7");
+    assert!(fw.routes.values().all(|iface| iface != "awg0"));
+}
+#[test]
 fn scoped_direct_exception_to_global_vpn_preserves_outside_sources_and_destinations() {
     let (_tmp, db, f) = setup();
     nfqws2_awg_profile::edit_document(&db, |doc|{

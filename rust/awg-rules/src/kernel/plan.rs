@@ -3253,6 +3253,48 @@ mod tests {
     }
 
     #[test]
+    fn zones_use_each_profiles_interface_and_skip_its_own_endpoint() {
+        let doc = serde_json::json!({
+            "routing": {"mode": "zones"},
+            "servers": [
+                {"id": "alpha", "config": {
+                    "client_iface": "awg7",
+                    "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+                    "endpoint": "198.51.100.10:443",
+                    "routing": {"mode": "zones", "zones": [
+                        {"enabled": true, "ips": ["198.51.100.0/24"]}
+                    ]}
+                }},
+                {"id": "beta", "config": {
+                    "client_iface": "awg9",
+                    "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+                    "endpoint": "192.0.2.20:443",
+                    "routing": {"mode": "zones", "zones": [
+                        {"enabled": true, "ips": ["203.0.113.0/24"]}
+                    ]}
+                }}
+            ]
+        });
+        let policy = crate::policy::current(&doc).unwrap();
+        let plan = compile_effective(&doc, policy, None, false, &[], Layout::default()).unwrap();
+        let owner = |ip: &str| {
+            let ip = ip.parse().unwrap();
+            plan.flows()
+                .find(|(s, _)| s.dest.contains(ip))
+                .map(|(_, iface)| iface)
+        };
+        assert_eq!(owner("198.51.100.9"), Some("awg7"));
+        assert_eq!(owner("198.51.100.11"), Some("awg7"));
+        assert_eq!(owner("203.0.113.5"), Some("awg9"));
+        // A tunnel's own transport is reached through the router's WAN, never
+        // through the table that sends the rest of its zone into that tunnel.
+        assert_eq!(owner("198.51.100.10"), None);
+        assert!(plan
+            .flows()
+            .all(|(_, iface)| nfqws2_awg_profile::is_vpn_iface(iface)));
+    }
+
+    #[test]
     fn all_subnets_of_two_eight_address_ranges_match_the_first_rule() {
         fn nets(base: u32) -> Vec<Prefix> {
             (29..=32)

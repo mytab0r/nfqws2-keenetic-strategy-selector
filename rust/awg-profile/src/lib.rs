@@ -36,6 +36,7 @@ mod firmware;
 pub use firmware::{firmware_name, is_vpn_iface, live_interfaces, vpn_prefix, LiveInterface};
 mod deploy;
 mod endpoint;
+mod kernel;
 pub use endpoint::resolve_endpoint_addresses;
 mod peers;
 mod recovery;

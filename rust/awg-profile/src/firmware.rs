@@ -179,8 +179,14 @@ pub(crate) fn show_dump(run: &dyn Runner, iface: &str, budget: Duration) -> io::
         })
 }
 
-/// Discover every firmware device that currently has a reachable endpoint.
-pub fn live_interfaces(root: &Path, run: &dyn Runner) -> io::Result<Vec<LiveInterface>> {
+/// Discover every device of one family (`awg` or `nwg`) that currently has a
+/// reachable endpoint. The caller chooses the family from `iface_source`:
+/// firmware owns `nwg*`, a custom OpenWrt install owns `awg*`.
+pub fn live_interfaces(
+    root: &Path,
+    run: &dyn Runner,
+    prefix: &str,
+) -> io::Result<Vec<LiveInterface>> {
     let net = root.join("sys/class/net");
     let entries = match std::fs::read_dir(&net) {
         Ok(entries) => entries,
@@ -192,7 +198,7 @@ pub fn live_interfaces(root: &Path, run: &dyn Runner) -> io::Result<Vec<LiveInte
         // A single unreadable sysfs entry must not hide the rest; skip it.
         .flatten()
         .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
-        .filter(|name| firmware_name(name))
+        .filter(|name| vpn_like(name, prefix))
         .collect();
     names.sort();
     let deadline = Instant::now() + Duration::from_secs(4);
@@ -332,7 +338,7 @@ mod tests {
     fn live_interfaces_missing_net_is_empty() {
         let root = tempfile::tempdir().unwrap();
         let run = PerIface { served: &[] };
-        assert!(live_interfaces(root.path(), &run).unwrap().is_empty());
+        assert!(live_interfaces(root.path(), &run, "nwg").unwrap().is_empty());
     }
 
     #[test]
@@ -341,7 +347,7 @@ mod tests {
         std::fs::create_dir_all(root.path().join("sys/class")).unwrap();
         std::fs::write(root.path().join("sys/class/net"), "").unwrap();
         let run = PerIface { served: &[] };
-        assert!(live_interfaces(root.path(), &run).is_err());
+        assert!(live_interfaces(root.path(), &run, "nwg").is_err());
     }
 
     #[test]
@@ -352,7 +358,7 @@ mod tests {
             name: "wg",
             output: None,
         };
-        let message = live_interfaces(root.path(), &run)
+        let message = live_interfaces(root.path(), &run, "nwg")
             .unwrap_err()
             .to_string();
         assert!(message.contains("wg"));
@@ -364,9 +370,34 @@ mod tests {
         std::fs::create_dir_all(root.path().join("sys/class/net/nwg0")).unwrap();
         std::fs::create_dir_all(root.path().join("sys/class/net/nwg1")).unwrap();
         let run = PerIface { served: &["nwg0"] };
-        let live = live_interfaces(root.path(), &run).unwrap();
+        let live = live_interfaces(root.path(), &run, "nwg").unwrap();
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].name, "nwg0");
+    }
+
+    struct Families;
+
+    impl Runner for Families {
+        fn run(&self, program: &str, args: &[&str], _: Instant) -> io::Result<String> {
+            match (program, args[1]) {
+                ("awg", "awg3") | ("wg", "nwg9") => Ok(DUMP.to_owned()),
+                _ => Err(io::Error::other("инструмент недоступен")),
+            }
+        }
+    }
+
+    #[test]
+    fn live_interfaces_filters_by_prefix() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["awg3", "nwg9", "eth0", "awgmon"] {
+            std::fs::create_dir_all(root.path().join("sys/class/net").join(name)).unwrap();
+        }
+        let run = Families;
+        for (prefix, expected) in [("awg", "awg3"), ("nwg", "nwg9")] {
+            let live = live_interfaces(root.path(), &run, prefix).unwrap();
+            assert_eq!(live.len(), 1, "{prefix}");
+            assert_eq!(live[0].name, expected);
+        }
     }
 
     #[test]
@@ -387,6 +418,36 @@ mod tests {
         assert_eq!(entry.allowed, ["0.0.0.0/0", "::/0"]);
         assert_eq!(entry.handshake, 1_700_000_000);
         assert_eq!((entry.rx, entry.tx), (1024, 2048));
+    }
+
+    /// Real `awg show awg77 dump` from the OpenWrt 24.10.8 / kmod-amneziawg
+    /// 3.1 stand: a 29-field header (AWG extensions replace WireGuard's
+    /// reserved fields) plus one peer line. The header's private key is
+    /// replaced by a sentinel, and the handshake by a fresh value: the isolated
+    /// stand had no server, so the real counter was 0.
+    const KERNEL_DUMP: &str = "PRIVATE-KEY-SENTINEL\tTG5+iPT97c7zSuHWLqkKuK8xk6nb0sDWXl6nUk1DHlc=\t51877\t6\t50\t1000\t20\t30\t0\t0\t1111111\t2222222\t3333333\t4444444\t(null)\t(null)\t(null)\t(null)\t(null)\t(none)\t0\t0\t0\t0\t0\t0\toff\toff\toff\n\
+        w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=\t(none)\t192.0.2.10:443\t0.0.0.0/0,::/0\t1700000100\t0\t3671\t25\n";
+
+    #[test]
+    fn kernel_dump_fixture_reads_peer_and_never_retains_the_private_key() {
+        let now = 1_700_000_200;
+        let want = crate::conf::key("w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=", false).unwrap();
+
+        let peers: Vec<_> = dump_peers(KERNEL_DUMP).collect();
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0].public_key, "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=");
+        assert_eq!(peers[0].endpoint, "192.0.2.10:443");
+        assert_eq!(peers[0].allowed, "0.0.0.0/0,::/0");
+        assert_eq!(peers[0].handshake, 1_700_000_100);
+
+        let (endpoint, peer) = matching_peer(KERNEL_DUMP, &want, now).unwrap();
+        assert_eq!(endpoint, "192.0.2.10:443".parse().unwrap());
+        assert_eq!(peer.allowed, "0.0.0.0/0,::/0");
+        assert_eq!(peer.handshake, 1_700_000_100);
+
+        let entry = parse_dump("awg77", KERNEL_DUMP).unwrap();
+        assert!(!format!("{peers:?}{entry:?}").contains("PRIVATE-KEY-SENTINEL"));
+        assert!(!dump_peers(KERNEL_DUMP).any(|p| p.public_key.contains("PRIVATE-KEY-SENTINEL")));
     }
 
     #[test]

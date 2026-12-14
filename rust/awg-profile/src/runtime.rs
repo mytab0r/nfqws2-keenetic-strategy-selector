@@ -321,9 +321,17 @@ impl Runtime {
             }) {
                 return Err(io::Error::other("неверный интерфейс AWG"));
             }
-            // A device owned by the router firmware has no UAPI socket and no
-            // tun_flags node. Its live peer is read from `wg show dump`.
-            if iface.starts_with("nwg") {
+            // A device owned by the router firmware, or by a kernel
+            // `kmod-amneziawg`, has no UAPI socket and no tun_flags node. Its
+            // live peer is read from `<tool> show dump` (wg for nwg, awg for
+            // awg).
+            if iface.starts_with("nwg")
+                || !self
+                    .root
+                    .join("var/run/amneziawg")
+                    .join(format!("{iface}.sock"))
+                    .exists()
+            {
                 return self.firmware_peer(config, iface, require_ipv6_address, budget);
             }
             let flags = std::fs::read_to_string(
@@ -367,9 +375,9 @@ impl Runtime {
         }
     }
 
-    /// Read the live peer of a firmware-owned device through `wg show dump`.
-    /// The panel does not own these devices, so it installs no socket mark and
-    /// only needs the endpoint and granted prefixes for its own routing rules.
+    /// Read the live peer of a device without UAPI socket — firmware-owned
+    /// `nwg*` or a kernel-mode `awg*`. The panel installs no socket mark and
+    /// only needs the endpoint and granted prefixes for its routing rules.
     #[cfg(target_os = "linux")]
     fn firmware_peer(
         &self,
@@ -378,15 +386,8 @@ impl Runtime {
         require_ipv6_address: bool,
         budget: Duration,
     ) -> io::Result<(std::net::SocketAddr, Vec<String>, u32)> {
-        let dump = super::firmware::show_dump(&nfqws2_router_command::System, iface, budget)?;
-        let want = super::conf::key(super::s(config, "public_key"), false)?;
-        let (endpoint, peer) = super::firmware::matching_peer(&dump, &want, super::now())?;
-        let mut allowed: Vec<String> = peer
-            .allowed
-            .split(',')
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .collect();
+        let (endpoint, mut allowed) =
+            dump_peer(&nfqws2_router_command::System, config, iface, budget)?;
         if require_ipv6_address
             && allowed.iter().any(|net| net.contains(':'))
             && !self.has_usable_ipv6(iface)
@@ -504,13 +505,15 @@ impl Runtime {
             return (v, false);
         }
         v["iface_present"] = json!(self.root.join("sys/class/net").join(iface).exists());
-        if iface.starts_with("nwg") {
-            return (self.firmware_detail(iface, public_key, v, budget), false);
-        }
         let socket = self
             .root
             .join("var/run/amneziawg")
             .join(format!("{iface}.sock"));
+        // A firmware `nwg*` and a kernel-mode `awg*` have no UAPI socket. The
+        // kernel device must exist before its dump is readable.
+        if iface.starts_with("nwg") || (v["iface_present"] == true && !socket.exists()) {
+            return (self.firmware_detail(iface, public_key, v, budget), false);
+        }
         if !socket.exists() {
             return (v, false);
         }
@@ -550,8 +553,30 @@ impl Runtime {
     }
 }
 
+/// The configured peer's endpoint and grants from a `<tool> show dump`.
+/// Distinct errors for a missing tool, a missing peer and a stale handshake.
 #[cfg(any(target_os = "linux", test))]
-fn firmware_detail_from(
+fn dump_peer(
+    run: &dyn nfqws2_router_command::Runner,
+    config: &Value,
+    iface: &str,
+    budget: Duration,
+) -> io::Result<(std::net::SocketAddr, Vec<String>)> {
+    let dump = super::firmware::show_dump(run, iface, budget)?;
+    let want = super::conf::key(super::s(config, "public_key"), false)?;
+    let (endpoint, peer) = super::firmware::matching_peer(&dump, &want, super::now())?;
+    Ok((
+        endpoint,
+        peer.allowed
+            .split(',')
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    ))
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn firmware_detail_from(
     dump: io::Result<String>,
     public_key: &str,
     mut v: Value,
@@ -812,6 +837,67 @@ pub(crate) fn uapi(buf: &[u8], now: u64, v: &mut Value) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct Dump(std::sync::Mutex<std::vec::IntoIter<io::Result<String>>>);
+
+    impl Dump {
+        fn new(replies: Vec<io::Result<String>>) -> Self {
+            Self(std::sync::Mutex::new(replies.into_iter()))
+        }
+    }
+
+    impl nfqws2_router_command::Runner for Dump {
+        fn run(&self, program: &str, _: &[&str], _: std::time::Instant) -> io::Result<String> {
+            assert_eq!(program, "awg", "kernel awg must be read with awg, not wg");
+            self.0.lock().unwrap().next().unwrap()
+        }
+    }
+
+    /// A kernel-mode `awg*` has no UAPI socket; its peer comes from
+    /// `awg show <iface> dump`. Every rejection reason stays distinct.
+    #[test]
+    fn kernel_awg_peer_reads_dump_without_socket() {
+        const OWN: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+        const OTHER: &str = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
+        let cfg = json!({"public_key": OWN});
+        let now = crate::now();
+        let dump = |public_key: &str, handshake: u64, allowed: &str| {
+            Ok(format!(
+                "private\theader\n{public_key}\tpsk=\t192.0.2.10:443\t{allowed}\t{handshake}\t7\t8\toff\n"
+            ))
+        };
+        let peer = |reply: io::Result<String>| {
+            dump_peer(&Dump::new(vec![reply]), &cfg, "awg3", Duration::from_secs(1))
+        };
+
+        let missing = peer(dump(OTHER, now, "0.0.0.0/0"))
+            .unwrap_err()
+            .to_string();
+        assert!(missing.contains("не найден"), "{missing}");
+        assert!(peer(dump(OWN, 0, "0.0.0.0/0"))
+            .unwrap_err()
+            .to_string()
+            .contains("рукопожатия"));
+        assert!(peer(dump(OWN, now - 180, "0.0.0.0/0"))
+            .unwrap_err()
+            .to_string()
+            .contains("рукопожатия"));
+        assert!(peer(dump(OWN, now - 10, ""))
+            .unwrap_err()
+            .to_string()
+            .contains("параметры маршрутизации"));
+        let (endpoint, allowed) = peer(dump(OWN, now - 10, "10.9.0.0/24,::/0")).unwrap();
+        assert_eq!(endpoint.to_string(), "192.0.2.10:443");
+        assert_eq!(allowed, ["10.9.0.0/24", "::/0"]);
+
+        let no_tool = peer(Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "No such file or directory",
+        )))
+        .unwrap_err()
+        .to_string();
+        assert!(no_tool.contains("инструмент awg не найден (пакет amneziawg-tools)"));
+    }
+
     #[test]
     fn firmware_detail_reports_dump_error_instead_of_a_silent_state() {
         let v = json!({"running":false,"connected":false});

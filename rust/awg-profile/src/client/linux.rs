@@ -4,6 +4,7 @@ use super::{
 };
 use crate::runtime::request;
 use nfqws2_router_command::{Runner, System};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     fs, io,
@@ -1026,6 +1027,102 @@ pub(super) fn resume_after_edit(
         recovery: Default::default(),
     }))
 }
+/// A kernel `kmod-amneziawg` device configured with `ip`/`awg setconf`.
+/// There is no userspace engine and no UAPI socket behind it.
+struct Kernel {
+    root: PathBuf,
+    iface: String,
+    public_key: String,
+}
+
+impl Tunnel for Kernel {
+    fn alive(&mut self) -> bool {
+        self.root.join("sys/class/net").join(&self.iface).exists()
+    }
+
+    fn stop(&mut self) -> io::Result<()> {
+        if self.alive() {
+            call("ip", &["link", "del", "dev", &self.iface])?;
+        }
+        Ok(())
+    }
+
+    fn probe(&mut self) -> io::Result<()> {
+        if self.snapshot()?["connected"] == true {
+            Ok(())
+        } else {
+            Err(invalid("у ядерного интерфейса AWG нет свежего рукопожатия"))
+        }
+    }
+
+    fn snapshot(&self) -> io::Result<serde_json::Value> {
+        let v = json!({"iface_present": true, "running": false, "connected": false,
+            "last_handshake": 0, "rx_bytes": 0, "tx_bytes": 0, "endpoint": ""});
+        Ok(crate::runtime::firmware_detail_from(
+            crate::firmware::show_dump(&System, &self.iface, Duration::from_secs(4)),
+            &self.public_key,
+            v,
+            crate::now(),
+        ))
+    }
+}
+
+/// Drop wg-quick directives that `awg setconf` does not accept; addressing and
+/// MTU are applied to the link separately.
+fn kernel_conf(conf: &str) -> String {
+    conf.lines()
+        .filter(|line| {
+            !["Address = ", "DNS = ", "MTU = "]
+                .iter()
+                .any(|key| line.starts_with(key))
+        })
+        .fold(String::new(), |mut out, line| {
+            out.push_str(line);
+            out.push('\n');
+            out
+        })
+}
+
+/// Kernel mode: configure the loaded module and start no daemon. `Ok(None)`
+/// means the kernel rejected the profile and userspace must be used instead.
+fn start_kernel(
+    runtime: &Runtime,
+    spec: &Spec,
+    cfg: &serde_json::Value,
+) -> io::Result<Option<Box<dyn Tunnel>>> {
+    let name = &spec.iface;
+    let device = Path::new("/sys/class/net").join(name);
+    let created = !device.exists();
+    if created {
+        call("ip", &["link", "add", "dev", name, "type", "amneziawg"])?;
+    }
+    if !crate::kernel::apply(
+        &System,
+        name,
+        &kernel_conf(&spec.conf),
+        Duration::from_secs(6),
+    )? {
+        if created {
+            let _ = call("ip", &["link", "del", "dev", name]);
+        }
+        return Ok(None);
+    }
+    for address in super::s(&cfg["peers"][0], "address")
+        .split(',')
+        .map(str::trim)
+        .filter(|address| !address.is_empty())
+    {
+        call("ip", &["addr", "replace", address, "dev", name])?;
+    }
+    let mtu = cfg["mtu"].as_u64().unwrap_or(1420).to_string();
+    call("ip", &["link", "set", "dev", name, "mtu", &mtu, "up"])?;
+    Ok(Some(Box::new(Kernel {
+        root: runtime.root.clone(),
+        iface: name.clone(),
+        public_key: super::s(cfg, "public_key").to_owned(),
+    })))
+}
+
 pub(super) fn start(
     runtime: &Runtime,
     spec: Spec,
@@ -1039,13 +1136,29 @@ pub(super) fn start(
             "клиент AWG доступен только в рабочей системе роутера",
         ));
     }
+    let cfg = conf::parse(&spec.conf, 0)?;
     let engine = runtime.engine();
+    if spec.outer.is_none()
+        && !require_direct_mark
+        && crate::kernel::mode(&runtime.root) == crate::kernel::Mode::Kernel
+    {
+        match start_kernel(runtime, &spec, &cfg)? {
+            Some(tunnel) => return Ok(tunnel),
+            None if engine["installed"] == true => {}
+            None => {
+                return Err(invalid(&format!(
+                    "ядро не поддерживает требуемый профиль AWG (kmod-amneziawg {}), userspace-движок недоступен для {}: нужен kmod-amneziawg или awgtun-cli из сборки под версию OpenWrt",
+                    crate::kernel::version(&runtime.root, &System),
+                    std::env::consts::ARCH,
+                )))
+            }
+        }
+    }
     if engine["installed"] != true || engine["tun_ok"] != true {
         return Err(invalid(
             "требуются установленный amneziawg-go и /dev/net/tun",
         ));
     }
-    let cfg = conf::parse(&spec.conf, 0)?;
     if cfg["protocol_version"] == "3.1" && engine["awg3_supported"] != true {
         return Err(invalid("этому профилю требуется движок AWG 3.1"));
     }

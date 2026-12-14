@@ -503,6 +503,12 @@ pub fn active_client_iface(db: &Store) -> io::Result<String> {
     }
 }
 
+pub(crate) fn valid_managed_iface(v: &str) -> bool {
+    v.len() < 16
+        && v.strip_prefix("awg")
+            .or_else(|| v.strip_prefix("nwg"))
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+}
 pub(crate) fn configured_iface(row: &Value, doc: &Value, config: &Value) -> io::Result<String> {
     let v = s(config, "client_iface");
     let v = if v.is_empty() {
@@ -516,11 +522,7 @@ pub(crate) fn configured_iface(row: &Value, doc: &Value, config: &Value) -> io::
     } else {
         v.to_owned()
     };
-    let digits = v
-        .strip_prefix("awg")
-        .or_else(|| v.strip_prefix("nwg"))
-        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()));
-    if digits.is_none() || v.len() >= 16 {
+    if !valid_managed_iface(&v) {
         return Err(invalid("неверный AWG-интерфейс"));
     }
     Ok(v)
@@ -2109,6 +2111,15 @@ mod tests {
             assert!(exact_route_hostname(entry).is_none());
         }
     }
+    #[test]
+    fn standalone_accepts_firmware_nwg_interface() {
+        let mut cfg = json!({"client_iface":"nwg9","routing":{"mode":"zones","active":false,"zones":[]}});
+        let doc = json!({"servers":[{"id":"p","config":cfg.clone()}]});
+        assert!(standalone(&doc, &cfg).is_ok());
+        cfg["routing"]["mode"] = json!("full");
+        assert!(standalone(&doc, &cfg).is_ok());
+    }
+
     #[test]
     fn dormant_replacement_allows_a_native_start_without_claiming_routes() {
         let doc = json!({

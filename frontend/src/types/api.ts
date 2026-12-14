@@ -879,6 +879,10 @@ export interface Awg2Status {
   endpoint: string;
   engine: AwgEngineInfo;
   client: AwgClientStatus | null;
+  platform?: string;
+  iface_source?: string;
+  firmware_interfaces?: { name: string; handshake?: number; endpoint?: string }[];
+  firmware_error?: string;
 }
 
 export interface AwgConn {

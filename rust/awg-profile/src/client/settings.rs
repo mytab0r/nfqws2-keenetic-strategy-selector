@@ -1367,6 +1367,7 @@ fn changed_wire(old: &Value, new: &Value) -> bool {
     let fields = [
         "install",
         "interface",
+        "client_iface",
         "protocol",
         "protocol_version",
         "listen_port",
@@ -1401,6 +1402,7 @@ fn proposal(row: &Value, input: &Value) -> io::Result<Value> {
         &[
             "install",
             "interface",
+            "client_iface",
             "address",
             "subnet",
             "dns",
@@ -1447,6 +1449,9 @@ fn proposal(row: &Value, input: &Value) -> io::Result<Value> {
         || (!s(&cfg, "wan_iface").is_empty() && !valid_iface(s(&cfg, "wan_iface")))
     {
         return Err(invalid("неверное имя сетевого интерфейса"));
+    }
+    if !s(&cfg, "client_iface").is_empty() && !super::valid_managed_iface(s(&cfg, "client_iface")) {
+        return Err(invalid("неверный AWG-интерфейс"));
     }
     for k in ["address", "subnet"] {
         if s(&cfg, k).contains(',') {
@@ -3807,6 +3812,24 @@ mod tests {
                 outer_endpoint: None,
             })
         }
+    }
+
+    #[test]
+    fn explicit_client_iface_selection_preserves_other_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Store::open(dir.path()).unwrap();
+        crate::import(&db, &crate::tests::input(), "firmware").unwrap();
+        let doc = read(&db).unwrap();
+        let row = active(&doc).unwrap();
+        let before = doc["servers"].clone();
+        // Ordinary edits never rebind the interface on their own.
+        let untouched = proposal(row, &json!({"mtu": 1400})).unwrap();
+        assert_eq!(untouched["config"]["client_iface"], row["config"]["client_iface"]);
+        // Explicit selection by name is accepted for firmware interfaces.
+        let selected = proposal(row, &json!({"client_iface": "nwg9"})).unwrap();
+        assert_eq!(selected["config"]["client_iface"], "nwg9");
+        assert_eq!(doc["servers"], before);
+        assert!(proposal(row, &json!({"client_iface": "eth0"})).is_err());
     }
 
     #[test]

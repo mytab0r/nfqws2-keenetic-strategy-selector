@@ -173,6 +173,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nwg_never_launches_userspace_engine() {
+        let engine = Path::new("/opt/usr/bin/amneziawg-go");
+        let refused = run_launcher(engine, "nwg9").unwrap_err();
+        assert_eq!(refused.to_string(), "неверный движок или интерфейс AWG");
+        // An awg* name passes validation and fails later on the inherited channel,
+        // proving the refusal above is the interface family, not the engine path.
+        let passed_validation = run_launcher(engine, "awg9").unwrap_err();
+        assert_ne!(passed_validation.to_string(), "неверный движок или интерфейс AWG");
+    }
+
+    #[test]
     fn losing_the_control_socket_reaps_the_child_but_a_committed_engine_survives() {
         for commit in [false, true] {
             let (mut parent, mut control) = UnixStream::pair().unwrap();

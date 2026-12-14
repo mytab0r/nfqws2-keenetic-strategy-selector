@@ -131,7 +131,7 @@ impl LegacyFull {
         !s.is_empty()
             && s.len() < 16
             && s != "lo"
-            && !s.starts_with("awg")
+            && !nfqws2_awg_profile::vpn_prefix(s)
             && s.as_bytes()[0].is_ascii_alphanumeric()
             && s.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
@@ -228,9 +228,7 @@ pub(super) struct Target {
     pub mtu: u16,
 }
 pub(super) fn iface_ok(s: &str) -> bool {
-    s.len() < 16
-        && s.strip_prefix("awg")
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    nfqws2_awg_profile::is_vpn_iface(s)
 }
 impl Plan {
     pub(super) fn ipv6_reject_wan(&self) -> Option<&str> {
@@ -3237,6 +3235,22 @@ pub(super) fn resolve_with_mtu_edit(
 mod tests {
     use super::*;
     use std::net::Ipv4Addr;
+
+    #[test]
+    fn valid_wan_rejects_nwg() {
+        assert!(!LegacyFull::valid_wan("nwg3"));
+        assert!(!LegacyFull::valid_wan("awg0"));
+        assert!(LegacyFull::valid_wan("eth0"));
+        assert!(LegacyFull::valid_wan("wan.1"));
+    }
+
+    #[test]
+    fn physical_wan_rejects_prefixed_vpn_names_the_strict_iface_rejects() {
+        for name in ["awgmon", "nwgX", "awg", "nwg"] {
+            assert!(!LegacyFull::valid_wan(name), "{name}");
+            assert!(!nfqws2_awg_profile::is_vpn_iface(name), "{name}");
+        }
+    }
 
     #[test]
     fn all_subnets_of_two_eight_address_ranges_match_the_first_rule() {

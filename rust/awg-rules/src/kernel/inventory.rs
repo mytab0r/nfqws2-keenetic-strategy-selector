@@ -1725,7 +1725,8 @@ fi"#;
             let w: Vec<_> = route.split_ascii_whitespace().collect();
             if after(&w, "dev").is_none_or(|i| {
                 plan.targets.contains_key(i)
-                    || plan.socket_bypass.contains(endpoint) && (i == "lo" || i.starts_with("awg"))
+                    || plan.socket_bypass.contains(endpoint)
+                        && (i == "lo" || nfqws2_awg_profile::vpn_prefix(i))
             }) {
                 return Err(err("транспортный адрес VPN не имеет отдельного маршрута"));
             }
@@ -1784,7 +1785,7 @@ fi"#;
                 .any(|ip| Prefix::host(*ip) == existing)
                 && first == dest
                 && after(&line.split_ascii_whitespace().collect::<Vec<_>>(), "dev")
-                    .is_some_and(|iface| iface != "lo" && !iface.starts_with("awg"))
+                    .is_some_and(|iface| iface != "lo" && !nfqws2_awg_profile::vpn_prefix(iface))
             {
                 continue;
             }
@@ -1834,7 +1835,7 @@ fi"#;
                 ],
             )?;
             let words: Vec<_> = reply.split_ascii_whitespace().collect();
-            if after(&words, "dev").is_none_or(|i| i == "lo" || i.starts_with("awg")) {
+            if after(&words, "dev").is_none_or(|i| i == "lo" || nfqws2_awg_profile::vpn_prefix(i)) {
                 return Err(err(
                     "фактический маршрут помеченного сокета не ведёт во внешнюю сеть",
                 ));

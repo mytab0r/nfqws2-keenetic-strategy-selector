@@ -8,6 +8,32 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+fn missing_routing_error(root: &Path, iface: &str, revision: u64) -> Value {
+    if iface
+        .strip_prefix("awg")
+        .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+    {
+        let net = root.join("sys/class/net");
+        let has_firmware_tunnel = net
+            .read_dir()
+            .map(|entries| {
+                entries.flatten().any(|entry| {
+                    entry
+                        .file_name()
+                        .into_string()
+                        .map(|name| super::firmware_name(&name))
+                        .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false);
+        if !net.join(iface).exists() && has_firmware_tunnel {
+            return json!({"revision":revision,"applying":false,"ready":false,
+                "error":"Источник интерфейсов custom (awg*), но в системе есть firmware-туннели nwg*. Выберите firmware-интерфейс (nwg*) или поднимите движок."});
+        }
+    }
+    json!({"revision":revision,"applying":false,"ready":false,"error":"Настройки сохранены. Маршруты ещё не применены."})
+}
+
 pub(crate) fn router_address(cfg: &Value) -> &str {
     cfg["peers"]
         .as_array()
@@ -26,6 +52,7 @@ struct Profile {
     endpoint: String,
     iface: String,
     address: String,
+    public_key: String,
     mtu: u64,
     permanent: bool,
 }
@@ -60,6 +87,7 @@ impl Profile {
             endpoint: endpoint.into(),
             iface,
             address: router_address(cfg).into(),
+            public_key: s(cfg, "public_key").into(),
             mtu: cfg["mtu"].as_u64().unwrap_or(1420),
             permanent: row["config"]["client"]["double_tunnel_mode"] == "permanent",
         }
@@ -142,7 +170,7 @@ pub fn dns_routes(db: &Store, runtime: &Runtime) -> io::Result<Vec<DnsRoute>> {
                     let time = end
                         .saturating_duration_since(Instant::now())
                         .min(Duration::from_millis(300));
-                    if !route.iface.strip_prefix("awg").is_some_and(|n| {
+                    if !route.iface.strip_prefix("awg").or_else(|| route.iface.strip_prefix("nwg")).is_some_and(|n| {
                         !n.is_empty()
                             && route.iface.len() < 16
                             && n.bytes().all(|b| b.is_ascii_digit())
@@ -241,6 +269,7 @@ pub fn fallback_servers(
         let (live, _) = runtime.client_detail(
             p.mtu,
             &p.address,
+            &p.public_key,
             &p.iface,
             deadline.saturating_duration_since(Instant::now()),
         );
@@ -302,6 +331,7 @@ pub fn dashboard(db: &Store, dir: &Path, runtime: &Runtime) -> io::Result<Vec<Va
         let (live, _) = runtime.client_detail(
             p.mtu,
             &p.address,
+            &p.public_key,
             &p.iface,
             end.saturating_duration_since(Instant::now()),
         );
@@ -678,7 +708,9 @@ pub fn status_with_public_refs(
         info["applying"] = json!(false);
         info
     } else if revision > 0 {
-        json!({"revision":revision,"applying":false,"ready":false,"error":"Настройки сохранены. Маршруты ещё не применены."})
+        // Resolve the default `awgN` the same way the profile is actually applied.
+        let iface = super::client::configured_iface(row, &doc, wire(row)).unwrap_or_default();
+        missing_routing_error(&runtime.root, &iface, revision)
     } else if global["active"] == true {
         json!({"revision":0,"applying":false,"ready":false,"error":"состояние применения маршрутов недоступно в этой сборке"})
     } else {
@@ -708,5 +740,29 @@ mod tests {
         client["endpoint_index"] = json!(-1);
         assert_eq!(status_endpoint(&wire, &client), "192.0.2.2:51820");
         assert_eq!(status_endpoint(&wire, &Value::Null), "192.0.2.2:51820");
+    }
+
+    #[test]
+    fn source_mismatch_names_firmware_tunnels() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net/nwg9")).unwrap();
+        let state = missing_routing_error(root.path(), "awg3", 7);
+        let error = state["error"].as_str().unwrap();
+        assert!(error.contains("nwg") && error.contains("firmware"));
+    }
+
+    #[test]
+    fn missing_awg_without_nwg_keeps_generic_message() {
+        let root = tempfile::tempdir().unwrap();
+        let state = missing_routing_error(root.path(), "awg3", 7);
+        assert_eq!(state["error"], "Настройки сохранены. Маршруты ещё не применены.");
+    }
+
+    #[test]
+    fn present_awg_keeps_generic_message() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net/awg3")).unwrap();
+        let state = missing_routing_error(root.path(), "awg3", 7);
+        assert_eq!(state["error"], "Настройки сохранены. Маршруты ещё не применены.");
     }
 }

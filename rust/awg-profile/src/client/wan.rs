@@ -26,7 +26,7 @@ pub(super) fn netifd_wan(snapshot: &str, device: &str, ip: IpAddr) -> io::Result
     let default = if ip.is_ipv4() { "0.0.0.0" } else { "::" };
     Ok(!device.is_empty()
         && device != "lo"
-        && !device.starts_with("awg")
+        && !crate::is_vpn_iface(device)
         && all.interface.iter().any(|i| {
             i.up && i.l3_device.as_deref() == Some(device)
                 && i.route.iter().any(|r| {
@@ -82,7 +82,7 @@ pub fn inspect_physical_wan<'a>(
         Some(dump) => netifd_wan(dump, dev, ip).map_err(|_| malformed())?,
         None => configured.iter().any(|allowed| allowed == dev),
     };
-    Ok((confirmed && dev != "lo" && !dev.starts_with("awg")).then_some(dev))
+    Ok((confirmed && dev != "lo" && !crate::is_vpn_iface(dev)).then_some(dev))
 }
 
 #[cfg(test)]
@@ -137,5 +137,19 @@ mod tests {
             io::ErrorKind::InvalidData
         );
         assert_eq!(physical_wan(route, ip, &[], Some("{}")), None);
+    }
+
+    #[test]
+    fn physical_wan_ignores_nwg() {
+        let ip = "192.0.2.16".parse().unwrap();
+        let nwg = ["nwg3".to_string()];
+        assert_eq!(
+            inspect_physical_wan("192.0.2.16 dev nwg3", ip, &nwg, None).unwrap(),
+            None
+        );
+        assert_eq!(
+            physical_wan("192.0.2.16 dev nwg3", ip, &nwg, None),
+            None
+        );
     }
 }

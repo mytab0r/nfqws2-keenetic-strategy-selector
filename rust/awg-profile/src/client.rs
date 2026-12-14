@@ -503,7 +503,7 @@ pub fn active_client_iface(db: &Store) -> io::Result<String> {
     }
 }
 
-fn configured_iface(row: &Value, doc: &Value, config: &Value) -> io::Result<String> {
+pub(crate) fn configured_iface(row: &Value, doc: &Value, config: &Value) -> io::Result<String> {
     let v = s(config, "client_iface");
     let v = if v.is_empty() {
         let i = doc["servers"]
@@ -516,11 +516,11 @@ fn configured_iface(row: &Value, doc: &Value, config: &Value) -> io::Result<Stri
     } else {
         v.to_owned()
     };
-    if !v
+    let digits = v
         .strip_prefix("awg")
-        .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-        || v.len() >= 16
-    {
+        .or_else(|| v.strip_prefix("nwg"))
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()));
+    if digits.is_none() || v.len() >= 16 {
         return Err(invalid("неверный AWG-интерфейс"));
     }
     Ok(v)
@@ -2303,8 +2303,8 @@ mod tests {
         clients
             .up(&db, None, |_| Ok(Box::new(Mock(live.clone()))))
             .unwrap();
-        let change =
-            json!({"endpoint":"192.0.2.1:444","mtu":1350,"routing":{"active":true},"peers":[]});
+        // routing снимается: proposal заменяет routing целиком (conf.rs), standalone() вернул бы ошибку — тест про import/refresh, не про маршруты
+        let change = json!({"endpoint":"192.0.2.1:444","mtu":1350,"peers":[]});
         let old = read(&db).unwrap();
         runtime
             .save_config_with_transport(&db, &change, &[], |proof| {

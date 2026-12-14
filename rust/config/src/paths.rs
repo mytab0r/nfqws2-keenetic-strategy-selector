@@ -8,6 +8,27 @@ pub enum Platform {
     OpenWrt,
 }
 
+/// Router firmware family. Keenetic runs Entware on top of its own firmware and
+/// may also carry OpenWrt markers, so its markers win over the OpenWrt ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Firmware {
+    Keenetic,
+    OpenWrt,
+    Unknown,
+}
+
+pub fn platform(root: impl AsRef<Path>) -> Firmware {
+    let root = root.as_ref();
+    let file = |name: &str| root.join(name).is_file();
+    if file("bin/ndmc") && file("opt/bin/sh") {
+        Firmware::Keenetic
+    } else if file("etc/openwrt_release") || file("etc/rc.common") {
+        Firmware::OpenWrt
+    } else {
+        Firmware::Unknown
+    }
+}
+
 macro_rules! paths {
     ($($key:ident, $name:literal, $entware:literal, $openwrt:literal;)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +98,7 @@ impl Resolver {
             root
         };
         let rooted = |name: &str| clean(&root.join(name.trim_start_matches('/')));
-        let openwrt = rooted("etc/openwrt_release").exists() || rooted("etc/rc.common").exists();
+        let openwrt = platform(root) == Firmware::OpenWrt;
         let mut paths = std::array::from_fn(|index| {
             let (entware, native) = PATHS[index];
             let name = if openwrt { native } else { entware };

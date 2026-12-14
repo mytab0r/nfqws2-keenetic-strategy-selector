@@ -1139,7 +1139,7 @@ fn refresh_with(db: &Store, f: &Fake, op: Operation, nets: [Option<&str>; 4]) ->
             queried.insert(iface.to_string()),
             "duplicate UAPI query per pass"
         );
-        let index = iface.strip_prefix("awg").unwrap().parse::<usize>().unwrap();
+        let index = iface.strip_prefix("awg").or_else(|| iface.strip_prefix("nwg")).unwrap().parse::<usize>().unwrap();
         let allowed = nets[index].ok_or(io::ErrorKind::NotConnected)?;
         Ok(LivePeer {
             ipv6_reachable: true,

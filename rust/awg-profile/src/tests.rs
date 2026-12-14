@@ -545,6 +545,26 @@ fn saved_peers_allocate_unique_addresses_and_preserve_public_only_identity() {
     assert!(remove_peer(&db, "router").is_err());
 }
 #[test]
+fn status_explains_default_iface_when_only_firmware_tunnels_exist() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::open(dir.path()).unwrap();
+    import(&db, &input(), "fixture").unwrap();
+    edit_document(&db, |doc| {
+        doc["routing_revision"] = json!(7);
+        doc["servers"][0]["config"]
+            .as_object_mut()
+            .unwrap()
+            .remove("client_iface");
+        Ok(())
+    })
+    .unwrap();
+    fs::create_dir_all(dir.path().join("sys/class/net/nwg9")).unwrap();
+    let v = status(&db, &runtime(dir.path())).unwrap();
+    let error = v["routing_state"]["error"].as_str().unwrap();
+    assert!(error.contains("nwg") && error.contains("firmware"), "{error}");
+}
+
+#[test]
 fn x25519_profile_vpn_and_conf_roundtrip_with_separate_private_export() {
     let dir = tempfile::tempdir().unwrap();
     let db = Store::open(dir.path()).unwrap();

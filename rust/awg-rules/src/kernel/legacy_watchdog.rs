@@ -106,7 +106,7 @@ fn direct_transport(k: &Kernel<'_>, live: &LivePeer) -> io::Result<IpAddr> {
         .split_ascii_whitespace()
         .collect();
     let device = words.windows(2).find(|w| w[0] == "dev").map(|w| w[1]);
-    if device.is_none_or(|dev| dev == "lo" || dev.starts_with("awg")) {
+    if device.is_none_or(|dev| dev == "lo" || nfqws2_awg_profile::vpn_prefix(dev)) {
         return Err(err("транспорт целевого пира не имеет независимого пути"));
     }
     Ok(ip)
@@ -703,5 +703,21 @@ mod tests {
             .rollback
             .flows()
             .all(|(s, i)| fallback.rollback.effective(s, i).is_none()));
+    }
+
+    #[test]
+    fn direct_transport_rejects_nwg_device() {
+        struct NwgRouter;
+        impl Runner for NwgRouter {
+            fn run(&self, command: &str, args: &[&str], _: Instant) -> io::Result<String> {
+                assert_eq!(command, "ip");
+                assert_eq!(&args[..2], ["-4", "route"]);
+                Ok("via 192.0.2.1 dev nwg3".into())
+            }
+        }
+        let k = super::super::kernel(&NwgRouter);
+        let cfg = json!({"endpoint":"198.51.100.10:51820","public_key":"a".repeat(44)});
+        let peer = live(&cfg, "awg0").unwrap();
+        assert!(direct_transport(&k, &peer).is_err());
     }
 }

@@ -32,6 +32,8 @@ pub use client::{
 };
 mod conf;
 pub use conf::effective_protocol_version;
+mod firmware;
+pub use firmware::{firmware_name, is_vpn_iface, live_interfaces, vpn_prefix, LiveInterface};
 mod deploy;
 mod endpoint;
 pub use endpoint::resolve_endpoint_addresses;

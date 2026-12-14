@@ -316,10 +316,15 @@ impl Runtime {
     ) -> io::Result<(std::net::SocketAddr, Vec<String>, u32)> {
         #[cfg(target_os = "linux")]
         {
-            if !iface.strip_prefix("awg").is_some_and(|n| {
+            if !iface.strip_prefix("awg").or_else(|| iface.strip_prefix("nwg")).is_some_and(|n| {
                 !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && iface.len() < 16
             }) {
                 return Err(io::Error::other("неверный интерфейс AWG"));
+            }
+            // A device owned by the router firmware has no UAPI socket and no
+            // tun_flags node. Its live peer is read from `wg show dump`.
+            if iface.starts_with("nwg") {
+                return self.firmware_peer(config, iface, require_ipv6_address, budget);
             }
             let flags = std::fs::read_to_string(
                 self.root
@@ -360,6 +365,40 @@ impl Runtime {
                 "применение маршрутов доступно на Linux-роутере",
             ))
         }
+    }
+
+    /// Read the live peer of a firmware-owned device through `wg show dump`.
+    /// The panel does not own these devices, so it installs no socket mark and
+    /// only needs the endpoint and granted prefixes for its own routing rules.
+    #[cfg(target_os = "linux")]
+    fn firmware_peer(
+        &self,
+        config: &Value,
+        iface: &str,
+        require_ipv6_address: bool,
+        budget: Duration,
+    ) -> io::Result<(std::net::SocketAddr, Vec<String>, u32)> {
+        let dump = super::firmware::show_dump(&nfqws2_router_command::System, iface, budget)?;
+        let want = super::conf::key(super::s(config, "public_key"), false)?;
+        let (endpoint, peer) = super::firmware::matching_peer(&dump, &want, super::now())?;
+        let mut allowed: Vec<String> = peer
+            .allowed
+            .split(',')
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if require_ipv6_address
+            && allowed.iter().any(|net| net.contains(':'))
+            && !self.has_usable_ipv6(iface)
+        {
+            allowed.retain(|net| !net.contains(':'));
+        }
+        if allowed.is_empty() {
+            return Err(io::Error::other(
+                "firmware-интерфейс не подтвердил параметры маршрутизации",
+            ));
+        }
+        Ok((endpoint, allowed, 0))
     }
 
     #[cfg(target_os = "linux")]
@@ -435,19 +474,26 @@ impl Runtime {
         budget: Duration,
     ) -> (Value, bool) {
         let address = super::view::router_address(cfg);
-        self.client_detail(cfg["mtu"].as_u64().unwrap_or(1420), address, iface, budget)
+        self.client_detail(
+            cfg["mtu"].as_u64().unwrap_or(1420),
+            address,
+            super::s(cfg, "public_key"),
+            iface,
+            budget,
+        )
     }
     pub(crate) fn client_detail(
         &self,
         mtu: u64,
         address: &str,
+        public_key: &str,
         iface: &str,
         budget: Duration,
     ) -> (Value, bool) {
         if !cfg!(target_os = "linux") {
             return (Value::Null, false);
         }
-        let valid = iface.strip_prefix("awg").is_some_and(|n| {
+        let valid = iface.strip_prefix("awg").or_else(|| iface.strip_prefix("nwg")).is_some_and(|n| {
             !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && iface.len() < 16
         });
         let mut v = json!({"iface_present":false,"running":false,"connected":false,"last_handshake":0,"rx_bytes":0,"tx_bytes":0,"endpoint":"","endpoint_index":0,
@@ -458,6 +504,9 @@ impl Runtime {
             return (v, false);
         }
         v["iface_present"] = json!(self.root.join("sys/class/net").join(iface).exists());
+        if iface.starts_with("nwg") {
+            return (self.firmware_detail(iface, public_key, v, budget), false);
+        }
         let socket = self
             .root
             .join("var/run/amneziawg")
@@ -488,6 +537,63 @@ impl Runtime {
         };
         (v, endpoint_verified)
     }
+
+    /// Fill the dashboard counters of a firmware-owned device from `wg show`.
+    #[cfg(target_os = "linux")]
+    fn firmware_detail(&self, iface: &str, public_key: &str, v: Value, budget: Duration) -> Value {
+        firmware_detail_from(
+            super::firmware::show_dump(&nfqws2_router_command::System, iface, budget),
+            public_key,
+            v,
+            super::now(),
+        )
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn firmware_detail_from(
+    dump: io::Result<String>,
+    public_key: &str,
+    mut v: Value,
+    now: u64,
+) -> Value {
+    let dump = match dump {
+        Ok(dump) => dump,
+        Err(error) => {
+            v["status_unavailable"] = json!(true);
+            v["error"] = json!(error.to_string());
+            return v;
+        }
+    };
+    // Only the configured peer may supply the endpoint; on a multi-peer `nwg`
+    // another peer's fresh handshake must not be reported as this profile's.
+    let Ok(want) = super::conf::key(public_key, false) else {
+        return v;
+    };
+    let mut best: Option<super::firmware::DumpPeer> = None;
+    for peer in super::firmware::dump_peers(&dump) {
+        if super::conf::key(peer.public_key, false).is_ok_and(|key| key == want)
+            && best.is_none_or(|current| peer.handshake > current.handshake)
+        {
+            best = Some(peer);
+        }
+    }
+    let Some(peer) = best else {
+        return v;
+    };
+    let handshake = peer.handshake;
+    v["running"] = json!(true);
+    v["connected"] = json!(handshake > 0
+        && now
+            .checked_sub(handshake)
+            .is_some_and(|age| age < super::firmware::HANDSHAKE_FRESH));
+    v["last_handshake"] = json!(handshake);
+    v["rx_bytes"] = json!(peer.rx);
+    v["tx_bytes"] = json!(peer.tx);
+    if peer.endpoint.parse::<std::net::SocketAddr>().is_ok() {
+        v["endpoint"] = json!(peer.endpoint);
+    }
+    v
 }
 #[cfg(any(target_os = "linux", test))]
 fn usable_ipv6(mut input: impl std::io::BufRead, iface: &str) -> bool {
@@ -706,6 +812,41 @@ pub(crate) fn uapi(buf: &[u8], now: u64, v: &mut Value) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn firmware_detail_reports_dump_error_instead_of_a_silent_state() {
+        let v = json!({"running":false,"connected":false});
+        let v = firmware_detail_from(Err(io::Error::other("wg не найден")), "", v, 10);
+        assert_eq!(v["status_unavailable"], true);
+        assert_eq!(v["error"], "wg не найден");
+        assert_eq!(v["running"], false);
+    }
+    #[test]
+    fn firmware_detail_ignores_foreign_peer_with_fresher_handshake() {
+        let own = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+        let foreign = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
+        let dump = format!(
+            "priv\tdevpub\t0\n\
+             {own}\tpsk=\t192.0.2.10:443\t0.0.0.0/0\t400\t5\t6\toff\n\
+             {foreign}\tpsk=\t192.0.2.20:443\t0.0.0.0/0\t500\t7\t8\toff\n"
+        );
+        let v = json!({"running":false,"connected":false,"last_handshake":0,"rx_bytes":0,"tx_bytes":0,"endpoint":""});
+        let v = firmware_detail_from(Ok(dump), own, v, 501);
+        assert_eq!(v["running"], true);
+        assert_eq!(v["connected"], true);
+        assert_eq!(v["last_handshake"], 400);
+        assert_eq!(v["endpoint"], "192.0.2.10:443");
+        assert_eq!((v["rx_bytes"].as_u64(), v["tx_bytes"].as_u64()), (Some(5), Some(6)));
+
+        let only_foreign = format!(
+            "priv\tdevpub\t0\n\
+             {foreign}\tpsk=\t192.0.2.20:443\t0.0.0.0/0\t500\t7\t8\toff\n"
+        );
+        let v = json!({"running":false,"connected":false,"last_handshake":0,"rx_bytes":0,"tx_bytes":0,"endpoint":""});
+        let v = firmware_detail_from(Ok(only_foreign), own, v, 501);
+        assert_eq!(v["running"], false);
+        assert_eq!(v["connected"], false);
+        assert_eq!(v["endpoint"], "");
+    }
     #[test]
     fn ipv6_tunnel_requires_a_usable_global_scope_address_on_its_own_interface() {
         let address = "fd123456000000000000000000000001";

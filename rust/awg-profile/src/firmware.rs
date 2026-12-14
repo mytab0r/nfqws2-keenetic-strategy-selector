@@ -1,0 +1,554 @@
+//! Read tunnels created and owned by the router firmware (Keenetic `nwg*`).
+//!
+//! The panel normally launches its own userspace `amneziawg-go`, which exposes
+//! a UAPI socket per `awg*` device. Firmware-owned tunnels have no such socket;
+//! their live peer state is available through `wg show <iface> dump`. This
+//! module discovers those `nwg*` devices.
+
+use nfqws2_router_command::Runner;
+use std::{
+    io,
+    net::SocketAddr,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+/// One firmware WireGuard/AmneziaWG device with its single live server peer.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct LiveInterface {
+    pub name: String,
+    pub public_key: String,
+    pub endpoint: SocketAddr,
+    pub allowed: Vec<String>,
+    pub handshake: u64,
+    pub rx: u64,
+    pub tx: u64,
+}
+
+fn vpn_like(name: &str, prefix: &str) -> bool {
+    name.len() > 3
+        && name.len() < 16
+        && name.starts_with(prefix)
+        && name[prefix.len()..].bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A device created by the firmware, not by the panel's userspace engine.
+pub fn firmware_name(name: &str) -> bool {
+    vpn_like(name, "nwg")
+}
+
+/// A VPN interface the panel manages or adopts: userspace `awgN` or firmware `nwgN`.
+pub fn is_vpn_iface(name: &str) -> bool {
+    vpn_like(name, "awg") || vpn_like(name, "nwg")
+}
+
+/// Any `awg*`/`nwg*` name, including ones that are not valid managed devices
+/// (`awgmon`). Use only to exclude a device from being a physical WAN.
+pub fn vpn_prefix(name: &str) -> bool {
+    name.starts_with("awg") || name.starts_with("nwg")
+}
+
+/// One peer line of `wg show <iface> dump`:
+/// `pubkey psk endpoint allowed hs rx tx keepalive`. The header's device private
+/// key and each peer's psk are dropped here and never retained.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DumpPeer<'a> {
+    pub public_key: &'a str,
+    pub endpoint: &'a str,
+    pub allowed: &'a str,
+    pub handshake: u64,
+    pub rx: u64,
+    pub tx: u64,
+}
+
+/// Peer lines of a dump, skipping the header. Unparsable counters fall back to 0.
+pub(crate) fn dump_peers(text: &str) -> impl Iterator<Item = DumpPeer<'_>> {
+    text.lines().skip(1).filter_map(|line| {
+        let mut fields = line.split('\t');
+        let public_key = fields.next()?;
+        fields.next()?; // pre-shared key, never retained
+        Some(DumpPeer {
+            public_key,
+            endpoint: fields.next()?,
+            allowed: fields.next()?,
+            handshake: fields.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+            rx: fields.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+            tx: fields.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+        })
+    })
+}
+
+/// A handshake older than this many seconds no longer proves a live tunnel.
+pub(crate) const HANDSHAKE_FRESH: u64 = 180;
+
+fn parse_dump(name: &str, text: &str) -> Option<LiveInterface> {
+    let mut best: Option<LiveInterface> = None;
+    for peer in dump_peers(text) {
+        let Ok(endpoint) = peer.endpoint.parse::<SocketAddr>() else {
+            continue;
+        };
+        if endpoint.ip().is_unspecified() || peer.public_key.is_empty() {
+            continue;
+        }
+        let candidate = LiveInterface {
+            name: name.to_owned(),
+            public_key: peer.public_key.to_owned(),
+            endpoint,
+            allowed: peer
+                .allowed
+                .split(',')
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            handshake: peer.handshake,
+            rx: peer.rx,
+            tx: peer.tx,
+        };
+        // Prefer a peer that has actually completed a handshake.
+        best = match best {
+            Some(previous) if previous.handshake >= candidate.handshake => Some(previous),
+            _ => Some(candidate),
+        };
+    }
+    best
+}
+
+/// Select the peer whose public key matches `want` (raw Curve25519 bytes).
+/// A missing peer and a stale handshake give distinct errors.
+pub(crate) fn matching_peer<'a>(
+    dump: &'a str,
+    want: &[u8; 32],
+    now: u64,
+) -> io::Result<(SocketAddr, DumpPeer<'a>)> {
+    let mut found = false;
+    for peer in dump_peers(dump) {
+        let Ok(public_key) = crate::conf::key(peer.public_key, false) else {
+            continue;
+        };
+        if public_key != *want {
+            continue;
+        }
+        found = true;
+        let Ok(endpoint) = peer.endpoint.parse::<SocketAddr>() else {
+            continue;
+        };
+        if endpoint.ip().is_unspecified() {
+            continue;
+        }
+        if endpoint.port() == 0 {
+            return Err(io::Error::other("у пира неверный endpoint (порт 0)"));
+        }
+        if peer.handshake == 0
+            || now
+                .checked_sub(peer.handshake)
+                .is_none_or(|age| age >= HANDSHAKE_FRESH)
+        {
+            return Err(io::Error::other("у пира нет свежего рукопожатия"));
+        }
+        if peer.allowed.split(',').all(str::is_empty) {
+            return Err(io::Error::other(
+                "firmware-интерфейс не подтвердил параметры маршрутизации",
+            ));
+        }
+        return Ok((endpoint, peer));
+    }
+    Err(io::Error::other(if found {
+        "у пира нет свежего рукопожатия"
+    } else {
+        "peer с таким публичным ключом не найден в dump"
+    }))
+}
+
+/// Read `<tool> show <iface> dump`. The tool is chosen by the interface family
+/// (`nwg*` → `wg`, `awg*` → `awg`); the two genl families are not interchangeable.
+pub(crate) fn show_dump(run: &dyn Runner, iface: &str, budget: Duration) -> io::Result<String> {
+    let (tool, package) = if iface.starts_with("nwg") {
+        ("wg", "пакет wireguard-tools")
+    } else {
+        ("awg", "пакет amneziawg-tools")
+    };
+    let deadline = Instant::now() + budget;
+    run.run(tool, &["show", iface, "dump"], deadline)
+        .map_err(|err| {
+            // `Command::spawn` reports a missing binary as `NotFound`.
+            if err.kind() == io::ErrorKind::NotFound {
+                io::Error::other(format!("инструмент {tool} не найден ({package})"))
+            } else {
+                io::Error::other(format!("{tool} не прочитал {iface}: {err}"))
+            }
+        })
+}
+
+/// Discover every firmware device that currently has a reachable endpoint.
+pub fn live_interfaces(root: &Path, run: &dyn Runner) -> io::Result<Vec<LiveInterface>> {
+    let net = root.join("sys/class/net");
+    let entries = match std::fs::read_dir(&net) {
+        Ok(entries) => entries,
+        // No sysfs entry means this host has no firmware devices at all.
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err),
+    };
+    let mut names: Vec<String> = entries
+        // A single unreadable sysfs entry must not hide the rest; skip it.
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
+        .filter(|name| firmware_name(name))
+        .collect();
+    names.sort();
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut first_err = None;
+    let mut any_dump = false;
+    let mut live = Vec::new();
+    for name in names {
+        let budget = deadline.saturating_duration_since(Instant::now());
+        match show_dump(run, &name, budget) {
+            Ok(dump) => {
+                any_dump = true;
+                if let Some(entry) = parse_dump(&name, &dump) {
+                    live.push(entry);
+                }
+            }
+            Err(err) => first_err = first_err.or(Some(err)),
+        }
+    }
+    if !any_dump {
+        if let Some(err) = first_err {
+            return Err(err);
+        }
+    }
+    Ok(live)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    const DUMP: &str = "aaaa\tbbbb\t42968\toff\n\
+                        rknJWCAf9VzCbhiP3bS1IRoOOIHvP7cBH/mUU4oyAxE=\tpsk=\t94.183.206.88:443\t0.0.0.0/0,::/0\t1700000000\t1024\t2048\toff\n";
+
+    struct Tool {
+        name: &'static str,
+        output: Option<&'static str>,
+    }
+
+    impl Runner for Tool {
+        fn run(&self, program: &str, args: &[&str], _: Instant) -> io::Result<String> {
+            assert_eq!(args[0], "show");
+            assert_eq!(args[2], "dump");
+            assert_eq!(program, self.name, "неожиданный инструмент {program}");
+            self.output.map(str::to_owned).ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "No such file or directory (os error 2)",
+                )
+            })
+        }
+    }
+
+    struct PerIface {
+        served: &'static [&'static str],
+    }
+
+    impl Runner for PerIface {
+        fn run(&self, _: &str, args: &[&str], _: Instant) -> io::Result<String> {
+            if self.served.contains(&args[1]) {
+                Ok(DUMP.to_owned())
+            } else {
+                Err(io::Error::other("инструмент недоступен"))
+            }
+        }
+    }
+
+    struct WgOnly;
+
+    impl Runner for WgOnly {
+        fn run(&self, program: &str, _: &[&str], _: Instant) -> io::Result<String> {
+            match program {
+                "wg" => Ok(DUMP.to_owned()),
+                "awg" => Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "No such file or directory (os error 2)",
+                )),
+                other => panic!("неожиданный инструмент {other}"),
+            }
+        }
+    }
+
+    #[test]
+    fn tool_uses_wg_for_nwg_iface() {
+        let run = Tool {
+            name: "wg",
+            output: Some(DUMP),
+        };
+        assert_eq!(show_dump(&run, "nwg0", Duration::from_secs(1)).unwrap(), DUMP);
+    }
+
+    #[test]
+    fn tool_uses_awg_for_awg_iface() {
+        let run = Tool {
+            name: "awg",
+            output: Some(DUMP),
+        };
+        assert_eq!(show_dump(&run, "awg0", Duration::from_secs(1)).unwrap(), DUMP);
+    }
+
+    #[test]
+    fn wg_missing_errors_with_tool_name() {
+        let run = Tool {
+            name: "wg",
+            output: None,
+        };
+        let message = show_dump(&run, "nwg0", Duration::from_secs(1))
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("инструмент wg не найден (пакет wireguard-tools)"));
+        assert!(!message.contains("No such file"));
+    }
+
+    #[test]
+    fn awg_missing_errors_with_tool_name() {
+        let run = Tool {
+            name: "awg",
+            output: None,
+        };
+        let message = show_dump(&run, "awg0", Duration::from_secs(1))
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("инструмент awg не найден (пакет amneziawg-tools)"));
+        assert!(!message.contains("No such file"));
+    }
+
+    #[test]
+    fn wg_present_does_not_satisfy_awg_family() {
+        let message = show_dump(&WgOnly, "awg0", Duration::from_secs(1))
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("инструмент awg не найден (пакет amneziawg-tools)"));
+        assert!(!message.contains("No such file"));
+    }
+
+    #[test]
+    fn live_interfaces_missing_net_is_empty() {
+        let root = tempfile::tempdir().unwrap();
+        let run = PerIface { served: &[] };
+        assert!(live_interfaces(root.path(), &run).unwrap().is_empty());
+    }
+
+    #[test]
+    fn live_interfaces_reports_unreadable_net() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class")).unwrap();
+        std::fs::write(root.path().join("sys/class/net"), "").unwrap();
+        let run = PerIface { served: &[] };
+        assert!(live_interfaces(root.path(), &run).is_err());
+    }
+
+    #[test]
+    fn live_interfaces_reports_tool_error_instead_of_empty() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net/nwg0")).unwrap();
+        let run = Tool {
+            name: "wg",
+            output: None,
+        };
+        let message = live_interfaces(root.path(), &run)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("wg"));
+    }
+
+    #[test]
+    fn live_interfaces_returns_partial_list_when_some_device_answers() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net/nwg0")).unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net/nwg1")).unwrap();
+        let run = PerIface { served: &["nwg0"] };
+        let live = live_interfaces(root.path(), &run).unwrap();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].name, "nwg0");
+    }
+
+    #[test]
+    fn dump_parses_endpoint_and_allowed_ips() {
+        let text = format!(
+            "{}\n{}\n",
+            header("aaaa", "42968"),
+            peer(
+                "rknJWCAf9VzCbhiP3bS1IRoOOIHvP7cBH/mUU4oyAxE=",
+                "94.183.206.88:443",
+                "1700000000"
+            )
+        );
+        let entry = parse_dump("nwg0", &text).unwrap();
+        assert_eq!(entry.name, "nwg0");
+        assert_eq!(entry.public_key, "rknJWCAf9VzCbhiP3bS1IRoOOIHvP7cBH/mUU4oyAxE=");
+        assert_eq!(entry.endpoint, "94.183.206.88:443".parse().unwrap());
+        assert_eq!(entry.allowed, ["0.0.0.0/0", "::/0"]);
+        assert_eq!(entry.handshake, 1_700_000_000);
+        assert_eq!((entry.rx, entry.tx), (1024, 2048));
+    }
+
+    #[test]
+    fn dump_without_a_live_peer_is_skipped() {
+        let text = format!(
+            "{}\n{}\n",
+            header("aaaa", "42968"),
+            peer("cccc", "0.0.0.0:0", "0")
+        );
+        assert!(parse_dump("nwg1", &text).is_none());
+    }
+
+    /// `wg show dump` interface line: 29 TAB fields, field 1 is the device
+    /// private key and the 29th is fwmark (Keenetic `nwg*` stand).
+    fn header(private: &str, fwmark: &str) -> String {
+        let mut fields = vec![private, "device-public"];
+        fields.extend(std::iter::repeat_n("0", 26));
+        fields.push(fwmark);
+        assert_eq!(fields.len(), 29);
+        fields.join("\t")
+    }
+
+    /// `pubkey psk endpoint allowed hs rx tx keepalive`
+    fn peer(public_key: &str, endpoint: &str, handshake: &str) -> String {
+        peer_allowed(public_key, endpoint, handshake, "0.0.0.0/0,::/0")
+    }
+
+    fn peer_allowed(public_key: &str, endpoint: &str, handshake: &str, allowed: &str) -> String {
+        format!("{public_key}\tpsk=\t{endpoint}\t{allowed}\t{handshake}\t1024\t2048\toff")
+    }
+
+    fn key(n: u8) -> String {
+        use base64ct::{Base64, Encoding};
+        Base64::encode_string(&[n; 32])
+    }
+
+    #[test]
+    fn matching_peer_distinguishes_fresh_stale_and_missing() {
+        let now = 1_700_000_100u64;
+        let want = crate::conf::key(&key(1), false).unwrap();
+        let dump = |public_key: &str, handshake: &str| {
+            format!(
+                "{}\n{}\n",
+                header("aaaa", "42968"),
+                peer(public_key, "94.183.206.88:443", handshake)
+            )
+        };
+
+        let fresh = dump(&key(1), &now.to_string());
+        let (endpoint, peer) = matching_peer(&fresh, &want, now).unwrap();
+        assert_eq!(endpoint, "94.183.206.88:443".parse().unwrap());
+        assert_eq!(peer.allowed, "0.0.0.0/0,::/0");
+
+        let stale = matching_peer(&dump(&key(1), "1600000000"), &want, now)
+            .unwrap_err()
+            .to_string();
+        assert!(stale.contains("рукопожатия"), "{stale}");
+
+        let missing = matching_peer(&dump(&key(2), &now.to_string()), &want, now)
+            .unwrap_err()
+            .to_string();
+        assert!(missing.contains("не найден"), "{missing}");
+    }
+
+    #[test]
+    fn matching_peer_rejects_port_zero_and_empty_allowed() {
+        let now = 1_700_000_100u64;
+        let want = crate::conf::key(&key(1), false).unwrap();
+        let dump = |endpoint: &str, allowed: &str| {
+            format!(
+                "{}\n{}\n",
+                header("aaaa", "42968"),
+                peer_allowed(&key(1), endpoint, &now.to_string(), allowed)
+            )
+        };
+
+        let port_zero = matching_peer(&dump("94.183.206.88:0", "0.0.0.0/0"), &want, now)
+            .unwrap_err()
+            .to_string();
+        assert!(port_zero.contains("порт 0"), "{port_zero}");
+
+        assert!(matching_peer(&dump("94.183.206.88:443", ""), &want, now).is_err());
+    }
+
+    #[test]
+    fn dump_without_peers_has_no_live_interface() {
+        let text = header("aaaa", "42968");
+        assert!(parse_dump("nwg0", &text).is_none());
+        assert_eq!(dump_peers(&text).count(), 0);
+    }
+
+    #[test]
+    fn dump_peer_without_endpoint_is_not_live() {
+        let text = format!("{}\n{}\n", header("aaaa", "42968"), peer("cccc", "(none)", "0"));
+        assert!(parse_dump("nwg0", &text).is_none());
+        let peers: Vec<_> = dump_peers(&text).collect();
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0].endpoint, "(none)");
+    }
+
+    #[test]
+    fn dump_broken_counter_becomes_zero() {
+        let text = format!(
+            "{}\n{}\n",
+            header("aaaa", "42968"),
+            peer("cccc", "94.183.206.88:443", "not-a-number")
+        );
+        let entry = parse_dump("nwg0", &text).unwrap();
+        assert_eq!((entry.handshake, entry.rx, entry.tx), (0, 1024, 2048));
+    }
+
+    #[test]
+    fn dump_keeps_stale_handshake_for_callers_to_reject() {
+        let text = format!(
+            "{}\n{}\n",
+            header("aaaa", "42968"),
+            peer("cccc", "94.183.206.88:443", "1700000000")
+        );
+        assert_eq!(parse_dump("nwg0", &text).unwrap().handshake, 1_700_000_000);
+    }
+
+    #[test]
+    fn dump_never_retains_the_private_key() {
+        let text = format!(
+            "{}\n{}\n",
+            header("PRIVATE-KEY-SENTINEL", "42968"),
+            peer("cccc", "94.183.206.88:443", "1700000000")
+        );
+        assert!(!dump_peers(&text).any(|p| p.public_key.contains("PRIVATE-KEY-SENTINEL")));
+        let entry = parse_dump("nwg0", &text).unwrap();
+        assert!(!format!("{entry:?}").contains("PRIVATE-KEY-SENTINEL"));
+    }
+
+    #[test]
+    fn firmware_names_are_limited_to_sysfs_safe_devices() {
+        for ok in ["nwg0", "nwg9"] {
+            assert!(firmware_name(ok), "{ok}");
+        }
+        for bad in ["nwg", "eth0", "awg", "awg12", "nwgX", "br0", "nwg1234567890123"] {
+            assert!(!firmware_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn vpn_prefix_rejects_non_digit_names_that_strict_iface_rejects() {
+        for ok in ["awgmon", "nwgX", "awg3", "nwg9"] {
+            assert!(vpn_prefix(ok), "{ok}");
+        }
+        for bad in ["eth0", "wg0", "br0"] {
+            assert!(!vpn_prefix(bad), "{bad}");
+        }
+        assert!(!is_vpn_iface("awgmon"));
+        assert!(!is_vpn_iface("nwgX"));
+    }
+
+    #[test]
+    fn vpn_iface_accepts_awg_and_nwg_digits_only() {
+        for ok in ["awg3", "nwg3", "awg0", "nwg9"] {
+            assert!(is_vpn_iface(ok), "{ok}");
+        }
+        for bad in ["awg", "nwg", "awgx", "eth0", "awg12x", "awg1234567890123"] {
+            assert!(!is_vpn_iface(bad), "{bad}");
+        }
+    }
+}

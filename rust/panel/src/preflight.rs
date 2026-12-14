@@ -83,9 +83,9 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
     });
 
     // Check ndmc (only on Keenetic - not OpenWrt)
-    let is_keenetic = nfqws2_config::Resolver::new_at(&state.router_root).platform()
-        != nfqws2_config::Platform::OpenWrt;
-    if is_keenetic {
+    let platform = nfqws2_config::Resolver::new_at(&state.router_root).platform();
+    let is_openwrt = platform == nfqws2_config::Platform::OpenWrt;
+    if !is_openwrt {
         let ndmc_ok = find_in_path("ndmc");
         checks.push(PreflightCheck {
             id: "ndmc".to_string(),
@@ -124,12 +124,54 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
         },
     });
 
+    // Dump tools are family-specific: `wg` on Keenetic firmware (`nwg*`),
+    // `awg` on OpenWrt (`awg*`).
+    let wg_ok = find_in_path("wg");
+    let awg_ok = find_in_path("awg");
+    let (wg_needed_ok, awg_needed_ok) = dump_tools_ok(is_openwrt, wg_ok, awg_ok);
+    checks.push(PreflightCheck {
+        id: "wg".to_string(),
+        title: "Инструмент wg".to_string(),
+        ok: wg_needed_ok,
+        detail: if wg_ok {
+            "wg найден в PATH".to_string()
+        } else {
+            "инструмент wg не найден".to_string()
+        },
+        install: None,
+    });
+    checks.push(PreflightCheck {
+        id: "awg".to_string(),
+        title: "Инструмент awg".to_string(),
+        ok: awg_needed_ok,
+        detail: if awg_ok {
+            "awg найден в PATH".to_string()
+        } else {
+            "инструмент awg не найден (пакет amneziawg-tools)".to_string()
+        },
+        install: if awg_ok {
+            None
+        } else {
+            Some(
+                "пакет amneziawg-tools из сборки awg-openwrt под версию OpenWrt \
+                 (в официальном фиде его нет)"
+                    .to_string(),
+            )
+        },
+    });
+
     let all_ok = checks.iter().all(|c| c.ok);
     Json(PreflightResponse { ok: all_ok, checks })
 }
 
 fn find_in_path(cmd: &str) -> bool {
     find_in(std::env::var_os("PATH").as_deref(), cmd)
+}
+
+/// Each dump tool is needed only on its interface family: `wg` on Keenetic
+/// firmware (`nwg*`), `awg` on OpenWrt (`awg*`).
+fn dump_tools_ok(is_openwrt: bool, wg_ok: bool, awg_ok: bool) -> (bool, bool) {
+    (wg_ok || is_openwrt, awg_ok || !is_openwrt)
 }
 
 fn find_in(path: Option<&OsStr>, cmd: &str) -> bool {
@@ -169,6 +211,17 @@ mod tests {
         assert!(!find_in(Some(bin_dir.as_os_str()), "ip6tables"));
         assert!(!find_in(Some(bin_dir.as_os_str()), "ipset"));
         assert!(!find_in(Some(bin_dir.as_os_str()), "ndmc"));
+    }
+
+    #[test]
+    fn dump_tools_are_required_only_on_their_family() {
+        // OpenWrt: `awg` is needed; `wg` is not used for `nwg*` there.
+        assert_eq!(dump_tools_ok(true, true, false), (true, false));
+        // Keenetic (Entware): `wg` is needed; `awg` is not used for `awg*` there.
+        assert_eq!(dump_tools_ok(false, false, true), (false, true));
+        // Present tools still satisfy their family.
+        assert_eq!(dump_tools_ok(true, false, true), (true, true));
+        assert_eq!(dump_tools_ok(false, true, false), (true, true));
     }
 
     #[test]

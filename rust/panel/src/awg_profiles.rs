@@ -17,12 +17,78 @@ mod tests;
 mod warp;
 
 pub(crate) fn profile_status(s: &Shared) -> std::io::Result<Value> {
-    nfqws2_awg_profile::status_with_public_refs(&s.store, &s.awg_runtime, |doc| {
+    let mut value = nfqws2_awg_profile::status_with_public_refs(&s.store, &s.awg_runtime, |doc| {
         nfqws2_awg_rules::public_refs(doc)
             .into_iter()
             .map(|reference| (reference.id.clone(), serde_json::json!(reference)))
             .collect()
-    })
+    })?;
+    let (firmware, error) = firmware_interfaces(&s.router_root);
+    value["firmware_interfaces"] = firmware;
+    if let Some(error) = error {
+        value["firmware_error"] = Value::String(error);
+    }
+    let (platform, iface_source) = platform_info(&s.router_root);
+    value["platform"] = Value::String(platform.into());
+    value["iface_source"] = Value::String(iface_source.into());
+    Ok(value)
+}
+
+/// `(platform, iface_source)` from firmware markers in `root`.
+fn platform_info(root: &std::path::Path) -> (&'static str, &'static str) {
+    match nfqws2_config::platform(root) {
+        nfqws2_config::Firmware::Keenetic => ("keenetic", "firmware"),
+        nfqws2_config::Firmware::OpenWrt => ("openwrt", "custom"),
+        nfqws2_config::Firmware::Unknown => ("unknown", "custom"),
+    }
+}
+
+/// Turn a `live_interfaces` result into `(list, error)`: the list stays an
+/// array, and an error is explained in its own field instead of replacing it.
+fn firmware_value(
+    live: std::io::Result<Vec<nfqws2_awg_profile::LiveInterface>>,
+) -> (Value, Option<String>) {
+    match live {
+        Ok(live) => (serde_json::json!(live), None),
+        Err(error) => (serde_json::json!([]), Some(error.to_string())),
+    }
+}
+
+/// Always a plain list; a scan error travels separately as `firmware_error`, so
+/// the shape never depends on success. Only Keenetic owns `nwg*` devices.
+fn firmware_interfaces(root: &std::path::Path) -> (Value, Option<String>) {
+    use std::{
+        path::PathBuf,
+        sync::Mutex,
+        time::{Duration, Instant},
+    };
+    struct Cached {
+        root: PathBuf,
+        until: Instant,
+        value: (Value, Option<String>),
+    }
+    static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
+    if nfqws2_config::platform(root) != nfqws2_config::Firmware::Keenetic {
+        return (Value::Array(Vec::new()), None);
+    }
+    let now = Instant::now();
+    if let Ok(cache) = CACHE.lock() {
+        if let Some(cached) = cache.as_ref() {
+            if cached.root == root && cached.until > now {
+                return cached.value.clone();
+            }
+        }
+    }
+    let live = nfqws2_awg_profile::live_interfaces(root, &nfqws2_router_command::System);
+    let value = firmware_value(live);
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some(Cached {
+            root: root.to_path_buf(),
+            until: now + Duration::from_secs(30),
+            value: value.clone(),
+        });
+    }
+    value
 }
 
 pub fn routes() -> Router<Shared> {

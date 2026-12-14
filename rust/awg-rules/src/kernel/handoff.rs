@@ -1469,6 +1469,13 @@ pub fn dns_clients(run: &dyn Runner, policy: &Routing) -> io::Result<Vec<DnsClie
 
 /// Check both the recorded rule and an independent local/forwarded FIB
 /// decision. Multiple authenticated physical tunnels may serve one rule.
+fn dns_dev_matches(iface: Option<&str>, dev: &str) -> bool {
+    iface.map_or_else(
+        || dev != "lo" && !nfqws2_awg_profile::vpn_prefix(dev),
+        |expected| dev == expected,
+    )
+}
+
 pub fn check_destination(
     db: &Store,
     run: &dyn Runner,
@@ -1558,12 +1565,7 @@ pub fn check_destination(
     let route = super::kernel(run).call("ip", &args)?;
     let words: Vec<_> = route.split_ascii_whitespace().collect();
     let actual = words.windows(2).find(|w| w[0] == "dev").map(|w| w[1]);
-    if !actual.is_some_and(|dev| {
-        iface.map_or_else(
-            || !dev.starts_with("awg") && dev != "lo",
-            |expected| dev == expected,
-        )
-    }) {
+    if !actual.is_some_and(|dev| dns_dev_matches(iface, dev)) {
         return Err(err(
             "фактический интерфейс DNS-адреса не соответствует проверяемой зоне",
         ));
@@ -1705,4 +1707,19 @@ pub(super) fn candidate(
         },
     )?;
     Ok(Some((plan, endpoints)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dns_dev_matches;
+
+    #[test]
+    fn dns_dev_rejects_nwg() {
+        assert!(!dns_dev_matches(None, "nwg3"));
+        assert!(!dns_dev_matches(None, "awg0"));
+        assert!(!dns_dev_matches(None, "lo"));
+        assert!(dns_dev_matches(None, "eth0"));
+        assert!(dns_dev_matches(Some("awg0"), "awg0"));
+        assert!(!dns_dev_matches(Some("awg0"), "awg1"));
+    }
 }

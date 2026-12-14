@@ -79,6 +79,29 @@ fn platform_paths_cache_native_and_legacy_layouts() {
     );
     assert_eq!(legacy.path(Key::AwgEngineDir), tree.0.join("opt/usr/bin"));
     assert_eq!(entware.platform(), Platform::Entware);
+    tree.write("bin/ndmc", "");
+    tree.write("opt/bin/sh", "");
+    let keenetic = Resolver::new_at(&tree.0);
+    assert_eq!(
+        keenetic.platform(),
+        Platform::Entware,
+        "Keenetic markers win over OpenWrt ones"
+    );
+}
+
+#[test]
+fn firmware_platform_detects_keenetic_openwrt_and_unknown() {
+    let tree = Fixture::new();
+    assert_eq!(platform(&tree.0), Firmware::Unknown);
+    tree.write("etc/openwrt_release", "");
+    assert_eq!(platform(&tree.0), Firmware::OpenWrt);
+    tree.write("bin/ndmc", "");
+    tree.write("opt/bin/sh", "");
+    assert_eq!(
+        platform(&tree.0),
+        Firmware::Keenetic,
+        "Keenetic markers win over OpenWrt ones"
+    );
 }
 
 #[test]

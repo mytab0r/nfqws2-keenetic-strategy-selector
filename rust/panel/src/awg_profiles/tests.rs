@@ -6,7 +6,72 @@ use axum::{
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-use super::ENDPOINT_BACKUPS_REQUIRED;
+use super::{firmware_interfaces, firmware_value, platform_info, ENDPOINT_BACKUPS_REQUIRED};
+
+#[test]
+fn firmware_value_reports_tool_error_instead_of_empty() {
+    let (list, error) =
+        firmware_value(Err(std::io::Error::other("wg не прочитал nwg0: wg не найден")));
+    assert_eq!(list, json!([]));
+    assert!(error.unwrap().contains("wg"));
+    assert_eq!(firmware_value(Ok(Vec::new())), (json!([]), None));
+}
+
+#[test]
+fn firmware_discovery_gated_by_platform() {
+    // Keenetic scans `sys/class/net/nwg9`; the fake device has no dump, so the
+    // scan must report an error — that proves `live_interfaces` was reached.
+    let keenetic = tempfile::tempdir().unwrap();
+    for file in ["bin/ndmc", "opt/bin/sh", "sys/class/net/nwg9"] {
+        std::fs::create_dir_all(keenetic.path().join(file).parent().unwrap()).unwrap();
+        std::fs::write(keenetic.path().join(file), b"").unwrap();
+    }
+    let (list, error) = firmware_interfaces(keenetic.path());
+    assert!(list.is_array());
+    assert!(error.is_some(), "keenetic must reach live_interfaces");
+
+    // Elsewhere the gate returns before touching sysfs: a regular file here
+    // would make `read_dir` fail if the scan ran at all.
+    let openwrt = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(openwrt.path().join("etc")).unwrap();
+    std::fs::write(openwrt.path().join("etc/openwrt_release"), b"").unwrap();
+    std::fs::create_dir_all(openwrt.path().join("sys/class")).unwrap();
+    std::fs::write(openwrt.path().join("sys/class/net"), b"").unwrap();
+    let empty = tempfile::tempdir().unwrap();
+    for root in [openwrt.path(), empty.path()] {
+        assert_eq!(firmware_interfaces(root), (json!([]), None));
+    }
+}
+
+#[test]
+fn platform_info_maps_keenetic_openwrt_and_unknown() {
+    let empty = tempfile::tempdir().unwrap();
+    assert_eq!(platform_info(empty.path()), ("unknown", "custom"));
+
+    let openwrt = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(openwrt.path().join("etc")).unwrap();
+    std::fs::write(openwrt.path().join("etc/openwrt_release"), b"").unwrap();
+    assert_eq!(platform_info(openwrt.path()), ("openwrt", "custom"));
+
+    let keenetic = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(keenetic.path().join("bin")).unwrap();
+    std::fs::create_dir_all(keenetic.path().join("opt/bin")).unwrap();
+    std::fs::write(keenetic.path().join("bin/ndmc"), b"").unwrap();
+    std::fs::write(keenetic.path().join("opt/bin/sh"), b"").unwrap();
+    assert_eq!(platform_info(keenetic.path()), ("keenetic", "firmware"));
+}
+
+#[test]
+fn keenetic_markers_win_over_openwrt() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("bin")).unwrap();
+    std::fs::create_dir_all(dir.path().join("opt/bin")).unwrap();
+    std::fs::create_dir_all(dir.path().join("etc")).unwrap();
+    std::fs::write(dir.path().join("bin/ndmc"), b"").unwrap();
+    std::fs::write(dir.path().join("opt/bin/sh"), b"").unwrap();
+    std::fs::write(dir.path().join("etc/openwrt_release"), b"").unwrap();
+    assert_eq!(platform_info(dir.path()), ("keenetic", "firmware"));
+}
 
 #[tokio::test]
 async fn add_server_accepts_go_optional_name_payloads() {

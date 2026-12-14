@@ -7,7 +7,7 @@ pub mod service_profiles;
 pub use diagnostics::{analyze_paths, Analysis, Diagnostic};
 mod shell;
 
-pub use paths::{Key, Platform, Resolver};
+pub use paths::{platform, Firmware, Key, Platform, Resolver};
 use serde::Serialize;
 pub use shell::{
     literal_shell_config_value, managed_service_config_range, normalize_wan_interfaces,

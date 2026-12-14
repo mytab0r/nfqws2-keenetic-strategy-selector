@@ -26,9 +26,7 @@ pub struct Ref {
 }
 pub(crate) type Refs = BTreeMap<String, Ref>;
 fn iface(s: &str) -> bool {
-    s.len() <= 15
-        && s.strip_prefix("awg")
-            .is_some_and(|v| !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()))
+    nfqws2_awg_profile::is_vpn_iface(s)
 }
 fn protocol(s: &str) -> bool {
     matches!(s, "wireguard" | "awg/1.0" | "awg/1.5" | "awg/2" | "awg/3.1")

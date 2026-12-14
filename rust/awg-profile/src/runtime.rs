@@ -157,6 +157,7 @@ pub struct Runtime {
     pub(crate) clients: super::client::Clients,
     pub(crate) dashboard_cache: Mutex<super::view::DashboardCache>,
     cache: Mutex<EngineCache>,
+    runner: Box<dyn nfqws2_router_command::Runner>,
 }
 pub type RouteInspector = fn(&nfqws2_store::Store) -> io::Result<Value>;
 impl Runtime {
@@ -174,6 +175,7 @@ impl Runtime {
             clients: Default::default(),
             dashboard_cache: Default::default(),
             cache: Mutex::new(None),
+            runner: Box::new(nfqws2_router_command::System),
         }
     }
     pub fn register_routing(&self, read: RouteInspector) {
@@ -387,7 +389,7 @@ impl Runtime {
         budget: Duration,
     ) -> io::Result<(std::net::SocketAddr, Vec<String>, u32)> {
         let (endpoint, mut allowed) =
-            dump_peer(&nfqws2_router_command::System, config, iface, budget)?;
+            dump_peer(&*self.runner, config, iface, budget)?;
         if require_ipv6_address
             && allowed.iter().any(|net| net.contains(':'))
             && !self.has_usable_ipv6(iface)
@@ -545,7 +547,7 @@ impl Runtime {
     #[cfg(target_os = "linux")]
     fn firmware_detail(&self, iface: &str, public_key: &str, v: Value, budget: Duration) -> Value {
         firmware_detail_from(
-            super::firmware::show_dump(&nfqws2_router_command::System, iface, budget),
+            super::firmware::show_dump(&*self.runner, iface, budget),
             public_key,
             v,
             super::now(),
@@ -556,7 +558,7 @@ impl Runtime {
 /// The configured peer's endpoint and grants from a `<tool> show dump`.
 /// Distinct errors for a missing tool, a missing peer and a stale handshake.
 #[cfg(any(target_os = "linux", test))]
-fn dump_peer(
+pub(crate) fn dump_peer(
     run: &dyn nfqws2_router_command::Runner,
     config: &Value,
     iface: &str,
@@ -896,6 +898,58 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(no_tool.contains("инструмент awg не найден (пакет amneziawg-tools)"));
+    }
+
+    /// Dashboard detail for a kernel `awg*` without a socket reads the dump and
+    /// surfaces a missing tool as an explicit unavailable status.
+    #[test]
+    fn client_detail_kernel_awg_reports_missing_tool_without_socket() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net/awg3")).unwrap();
+        let mut rt = Runtime::new(root.path(), root.path().join("engine"));
+        rt.runner = Box::new(Dump::new(vec![Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "No such file or directory",
+        ))]));
+        let (v, verified) = rt.client_detail(
+            1420,
+            "10.0.0.2/24",
+            "",
+            "awg3",
+            Duration::from_secs(1),
+        );
+        assert!(!verified);
+        assert_eq!(v["iface_present"], true);
+        assert_eq!(v["status_unavailable"], true);
+        let error = v["error"].as_str().unwrap();
+        assert!(error.contains("инструмент awg не найден"), "{error}");
+    }
+
+    /// `marked_routing_peer_inner` takes the no-socket dump branch for `awg*`.
+    #[test]
+    fn marked_routing_peer_kernel_awg_reads_dump_without_socket() {
+        const OWN: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+        let root = tempfile::tempdir().unwrap();
+        let now = crate::now();
+        let dump = format!(
+            "private\theader\n{OWN}\tpsk=\t192.0.2.10:443\t10.9.0.0/24\t{}\t7\t8\toff\n",
+            now - 5
+        );
+        let mut rt = Runtime::new(root.path(), root.path().join("engine"));
+        rt.runner = Box::new(Dump::new(vec![Ok(dump)]));
+        let cfg = json!({"public_key": OWN});
+        let (endpoint, allowed, mark) = rt
+            .marked_routing_peer_inner(
+                &cfg,
+                "awg3",
+                Duration::from_secs(1),
+                true,
+                false,
+            )
+            .unwrap();
+        assert_eq!(endpoint.to_string(), "192.0.2.10:443");
+        assert_eq!(allowed, ["10.9.0.0/24"]);
+        assert_eq!(mark, 0);
     }
 
     #[test]

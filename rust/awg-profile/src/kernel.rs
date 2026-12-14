@@ -52,7 +52,7 @@ pub(crate) fn apply(
         }) if unsupported(&stderr) => Ok(false),
         Ok(Diagnostic { stderr, .. }) => Err(io::Error::other(format!(
             "ядро отклонило профиль AWG: {}",
-            stderr.trim()
+            refusal_reason(&stderr)
         ))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Err(io::Error::other(
             "инструмент awg не найден (пакет amneziawg-tools)",
@@ -72,12 +72,26 @@ fn unsupported(stderr: &str) -> bool {
         "eopnotsupp",
         "invalid argument",
         "operation not supported",
-        "not supported",
         "line unrecognized",
-        "configuration parsing error",
     ]
     .iter()
     .any(|needle| text.contains(needle))
+}
+
+/// A short classified reason: raw stderr may echo configuration lines and keys.
+fn refusal_reason(stderr: &str) -> &'static str {
+    let text = stderr.to_ascii_lowercase();
+    if text.contains("no such device") {
+        "интерфейс не найден"
+    } else if text.contains("permission denied") || text.contains("operation not permitted") {
+        "нет прав"
+    } else if text.contains("no such file") {
+        "файл не найден"
+    } else if text.contains("timed out") || text.contains("timeout") {
+        "таймаут инструмента"
+    } else {
+        "инструмент вернул ошибку"
+    }
 }
 
 /// Kernel module version for diagnostics only:
@@ -213,7 +227,6 @@ mod tests {
         for stderr in [
             "Unable to modify interface: Invalid argument",
             "Unable to modify interface: Operation not supported",
-            "Protocol not supported",
             "Line unrecognized: `I1=100-200'\nConfiguration parsing error",
             "Line unrecognized: `HeaderProtectionKey=AAAA'\nConfiguration parsing error",
         ] {
@@ -226,15 +239,38 @@ mod tests {
         }
     }
 
-    /// Any other refusal is an explicit error carrying the tool's diagnostic;
-    /// it must not quietly select userspace.
+    /// Any other refusal is an explicit error with a short classified reason;
+    /// raw stderr (which can echo configuration lines and keys) never leaks.
     #[test]
-    fn kernel_other_refusal_reports_stderr() {
+    fn kernel_other_refusal_reports_classified_reason_without_stderr() {
         let run = rejection("Unable to modify interface: No such device");
         let message = apply(&run, "awg3", "[Interface]\n", Duration::from_secs(1))
             .unwrap_err()
             .to_string();
-        assert!(message.contains("No such device"), "{message}");
+        assert!(message.contains("интерфейс не найден"), "{message}");
+
+        let run = rejection("Unable to modify interface: Not supported\nHeaderProtectionKey=SECRET");
+        let message = apply(&run, "awg3", "[Interface]\n", Duration::from_secs(1))
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("инструмент вернул ошибку"), "{message}");
+        assert!(!message.contains("SECRET"), "{message}");
+        assert!(!message.contains("Not supported"), "{message}");
+    }
+
+
+    #[test]
+    fn kernel_version_reads_modinfo_and_apk() {
+        let root = tempfile::tempdir().unwrap();
+        let run = Mock::run(vec![("modinfo", Ok("3.1.20260906\n".into()))]);
+        assert_eq!(version(root.path(), &run), "3.1.20260906");
+
+        let run = Mock::run(vec![
+            ("modinfo", Err(io::Error::from(io::ErrorKind::NotFound))),
+            ("opkg", Err(io::Error::from(io::ErrorKind::NotFound))),
+            ("apk", Ok("kmod-amneziawg-6.6.144.3.1.20260906-r1\n".into())),
+        ]);
+        assert_eq!(version(root.path(), &run), "6.6.144.3.1.20260906-r1");
     }
 
     #[test]

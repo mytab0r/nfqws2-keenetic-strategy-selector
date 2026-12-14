@@ -1033,6 +1033,81 @@ struct Kernel {
     root: PathBuf,
     iface: String,
     public_key: String,
+    seal: NativeRemovalSeal,
+    marker: PathBuf,
+    runner: Box<dyn Runner>,
+}
+
+fn kernel_marker(root: &Path, iface: &str) -> PathBuf {
+    root.join("var/run/amneziawg")
+        .join(format!("{iface}.n2s-kernel"))
+}
+
+fn kernel_seal(root: &Path, spec: &Spec) -> NativeRemovalSeal {
+    let boot = fs::read_to_string(root.join("proc/sys/kernel/random/boot_id"))
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| value.len() == 36)
+        .unwrap_or_else(|| "00000000-0000-0000-0000-000000000000".into());
+    let started = crate::now().max(1);
+    let mut digest = Sha256::new();
+    digest.update(spec.id.as_bytes());
+    digest.update(spec.iface.as_bytes());
+    digest.update(started.to_be_bytes());
+    NativeRemovalSeal {
+        id: spec.id.clone(),
+        iface: spec.iface.clone(),
+        boot,
+        pid: std::process::id().max(2),
+        started,
+        receipt_sha256: digest.finalize().into(),
+        nested: None,
+    }
+}
+
+impl Kernel {
+    fn run(&self, program: &str, args: &[&str]) -> io::Result<String> {
+        self.runner
+            .run(program, args, Instant::now() + Duration::from_secs(4))
+    }
+
+    fn mtu(&self, iface: &str) -> io::Result<u16> {
+        fs::read_to_string(
+            self.root
+                .join("sys/class/net")
+                .join(iface)
+                .join("mtu"),
+        )?
+        .trim()
+        .parse::<u16>()
+        .ok()
+        .filter(|mtu| (576..=9000).contains(mtu))
+        .ok_or_else(|| invalid("не подтверждено владение работающим AWG после правки профиля"))
+    }
+
+    fn peer(&self, spec: &Spec, config: &serde_json::Value) -> io::Result<ActiveReplacementPeer> {
+        if spec.iface != self.iface || !self.root.join("sys/class/net").join(&self.iface).exists()
+        {
+            return Err(invalid("не подтверждён владелец работающего AWG"));
+        }
+        let (endpoint, allowed) = crate::runtime::dump_peer(
+            self.runner.as_ref(),
+            config,
+            &self.iface,
+            Duration::from_secs(1),
+        )?;
+        let mtu = self.mtu(&self.iface)?;
+        Ok(ActiveReplacementPeer {
+            owner: self.seal.clone(),
+            fingerprint: Sha256::digest(spec.conf.as_bytes()).into(),
+            endpoint: SocketAddr::new(endpoint.ip().to_canonical(), endpoint.port()),
+            socket_mark: 0,
+            mtu,
+            allowed,
+            underlay: None,
+            nested_only: false,
+        })
+    }
 }
 
 impl Tunnel for Kernel {
@@ -1042,13 +1117,26 @@ impl Tunnel for Kernel {
 
     fn stop(&mut self) -> io::Result<()> {
         if self.alive() {
-            call("ip", &["link", "del", "dev", &self.iface])?;
+            self.run("ip", &["link", "del", "dev", &self.iface])?;
+        }
+        match fs::remove_file(&self.marker) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
         }
         Ok(())
     }
 
     fn probe(&mut self) -> io::Result<()> {
-        if self.snapshot()?["connected"] == true {
+        let status = self.snapshot()?;
+        if status["status_unavailable"] == true {
+            return Err(io::Error::other(
+                status["error"]
+                    .as_str()
+                    .unwrap_or("ошибка чтения ядерного интерфейса AWG"),
+            ));
+        }
+        if status["connected"] == true {
             Ok(())
         } else {
             Err(invalid("у ядерного интерфейса AWG нет свежего рукопожатия"))
@@ -1059,11 +1147,81 @@ impl Tunnel for Kernel {
         let v = json!({"iface_present": true, "running": false, "connected": false,
             "last_handshake": 0, "rx_bytes": 0, "tx_bytes": 0, "endpoint": ""});
         Ok(crate::runtime::firmware_detail_from(
-            crate::firmware::show_dump(&System, &self.iface, Duration::from_secs(4)),
+            crate::firmware::show_dump(self.runner.as_ref(), &self.iface, Duration::from_secs(4)),
             &self.public_key,
             v,
             crate::now(),
         ))
+    }
+
+    fn active_replacement_peer(
+        &self,
+        spec: &Spec,
+        config: &serde_json::Value,
+        provisional: bool,
+        expected_outer: Option<&NestedOuter>,
+    ) -> io::Result<(ActiveReplacementPeer, Option<nested::OuterPeer>)> {
+        if provisional {
+            return Err(invalid("временный резерв AWG недоступен в ядерном режиме"));
+        }
+        if expected_outer.is_some() {
+            return Err(invalid("вложенный транспорт AWG недоступен в ядерном режиме"));
+        }
+        Ok((self.peer(spec, config)?, None))
+    }
+
+    fn go_full_primary_peer(
+        &self,
+        spec: &Spec,
+        config: &serde_json::Value,
+    ) -> io::Result<ActiveReplacementPeer> {
+        let device = self.root.join("sys/class/net").join(&spec.iface);
+        let flags = read_hex_flags(&device.join("flags"))?;
+        if flags & libc::IFF_UP as u32 == 0 {
+            return Err(invalid(
+                "не подтверждён активный интерфейс полного туннеля AWG",
+            ));
+        }
+        self.peer(spec, config)
+    }
+
+    fn native_removal_seal(&self) -> io::Result<NativeRemovalSeal> {
+        Ok(self.seal.clone())
+    }
+
+    fn verified_routed_mtu(
+        &self,
+        spec: &Spec,
+        outer: Option<&NestedOuter>,
+        connected: bool,
+    ) -> io::Result<super::settings::RoutedMtuSample> {
+        if outer.is_some() {
+            return Err(invalid("вложенный транспорт AWG недоступен в ядерном режиме"));
+        }
+        let status = self.snapshot()?;
+        if status["status_unavailable"] == true {
+            return Err(io::Error::other(
+                status["error"]
+                    .as_str()
+                    .unwrap_or("ошибка чтения ядерного интерфейса AWG"),
+            ));
+        }
+        if connected && status["connected"] != true {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let endpoint = status["endpoint"]
+            .as_str()
+            .and_then(|value| value.parse::<SocketAddr>().ok())
+            .filter(|endpoint| !endpoint.ip().is_unspecified() && endpoint.port() != 0)
+            .ok_or_else(|| invalid("не подтверждено владение работающим AWG после правки профиля"))?;
+        let effective_mtu = self.mtu(&spec.iface)?;
+        Ok(super::settings::RoutedMtuSample {
+            endpoint,
+            effective_mtu,
+            socket_mark: 0,
+            connected: status["connected"] == true,
+            outer_endpoint: None,
+        })
     }
 }
 
@@ -1083,44 +1241,141 @@ fn kernel_conf(conf: &str) -> String {
         })
 }
 
+fn kernel_mode_active(root: &Path, spec: &Spec, require_direct_mark: bool) -> bool {
+    spec.outer.is_none()
+        && !require_direct_mark
+        && crate::kernel::mode(root) == crate::kernel::Mode::Kernel
+}
+
+fn engine_unavailable_text() -> String {
+    format!(
+        "движок недоступен для {}: нужен kmod-amneziawg или awgtun-cli из сборки под версию OpenWrt",
+        std::env::consts::ARCH
+    )
+}
+
+fn kernel_unsupported_error(root: &Path, run: &dyn Runner) -> io::Error {
+    invalid(&format!(
+        "ядро не поддерживает требуемый профиль AWG (kmod-amneziawg {}); {}",
+        crate::kernel::version(root, run),
+        engine_unavailable_text(),
+    ))
+}
+
+fn remove_kernel_link(run: &dyn Runner, name: &str, marker: &Path) -> io::Result<()> {
+    run.run(
+        "ip",
+        &["link", "del", "dev", name],
+        Instant::now() + Duration::from_secs(4),
+    )?;
+    match fs::remove_file(marker) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Kernel mode: configure the loaded module and start no daemon. `Ok(None)`
 /// means the kernel rejected the profile and userspace must be used instead.
 fn start_kernel(
     runtime: &Runtime,
     spec: &Spec,
     cfg: &serde_json::Value,
+    run: Box<dyn Runner>,
 ) -> io::Result<Option<Box<dyn Tunnel>>> {
     let name = &spec.iface;
-    let device = Path::new("/sys/class/net").join(name);
+    let device = runtime.root.join("sys/class/net").join(name);
     let created = !device.exists();
-    if created {
-        call("ip", &["link", "add", "dev", name, "type", "amneziawg"])?;
-    }
-    if !crate::kernel::apply(
-        &System,
-        name,
-        &kernel_conf(&spec.conf),
-        Duration::from_secs(6),
-    )? {
-        if created {
-            let _ = call("ip", &["link", "del", "dev", name]);
-        }
-        return Ok(None);
-    }
-    for address in super::s(&cfg["peers"][0], "address")
+    let marker = kernel_marker(&runtime.root, name);
+    let addresses: Vec<String> = super::s(&cfg["peers"][0], "address")
         .split(',')
         .map(str::trim)
         .filter(|address| !address.is_empty())
-    {
-        call("ip", &["addr", "replace", address, "dev", name])?;
+        .map(str::to_owned)
+        .collect();
+    for address in &addresses {
+        let host = address
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .parse::<IpAddr>()
+            .map_err(|_| invalid("неверный адрес туннеля"))?;
+        if host.is_loopback() || host.is_multicast() || host.is_unspecified() {
+            return Err(invalid("адрес туннеля уже занят или зарезервирован"));
+        }
     }
-    let mtu = cfg["mtu"].as_u64().unwrap_or(1420).to_string();
-    call("ip", &["link", "set", "dev", name, "mtu", &mtu, "up"])?;
-    Ok(Some(Box::new(Kernel {
-        root: runtime.root.clone(),
-        iface: name.clone(),
-        public_key: super::s(cfg, "public_key").to_owned(),
-    })))
+    if created {
+        run.run(
+            "ip",
+            &["link", "add", "dev", name, "type", "amneziawg"],
+            Instant::now() + Duration::from_secs(4),
+        )?;
+        let owned = fs::create_dir_all(marker.parent().expect("marker has parent"))
+            .and_then(|_| fs::write(&marker, &spec.id));
+        if let Err(error) = owned {
+            let _ = run.run(
+                "ip",
+                &["link", "del", "dev", name],
+                Instant::now() + Duration::from_secs(4),
+            );
+            return Err(error);
+        }
+    } else {
+        let owned = fs::read_to_string(&marker).is_ok_and(|saved| saved.trim() == spec.id);
+        if !owned {
+            return Err(invalid("интерфейс управляется другим процессом"));
+        }
+    }
+    let applied = (|| -> io::Result<bool> {
+        if !crate::kernel::apply(
+            run.as_ref(),
+            name,
+            &kernel_conf(&spec.conf),
+            Duration::from_secs(6),
+        )? {
+            return Ok(false);
+        }
+        for address in &addresses {
+            run.run(
+                "ip",
+                &["addr", "replace", address, "dev", name, "noprefixroute"],
+                Instant::now() + Duration::from_secs(4),
+            )?;
+        }
+        let mtu = cfg["mtu"].as_u64().unwrap_or(1420).to_string();
+        run.run(
+            "ip",
+            &["link", "set", "dev", name, "mtu", &mtu, "up"],
+            Instant::now() + Duration::from_secs(4),
+        )?;
+        Ok(true)
+    })();
+    match applied {
+        Ok(true) => Ok(Some(Box::new(Kernel {
+            root: runtime.root.clone(),
+            iface: name.clone(),
+            public_key: super::s(cfg, "public_key").to_owned(),
+            seal: kernel_seal(&runtime.root, spec),
+            marker,
+            runner: run,
+        }))),
+        Ok(false) => {
+            if created {
+                remove_kernel_link(run.as_ref(), name, &marker)?;
+            }
+            Ok(None)
+        }
+        Err(error) => {
+            if created {
+                if let Err(cleanup) = remove_kernel_link(run.as_ref(), name, &marker) {
+                    return Err(io::Error::other(format!(
+                        "{error}; не удалось удалить линк AWG: {cleanup}"
+                    )));
+                }
+            }
+            Err(error)
+        }
+    }
 }
 
 pub(super) fn start(
@@ -1138,23 +1393,17 @@ pub(super) fn start(
     }
     let cfg = conf::parse(&spec.conf, 0)?;
     let engine = runtime.engine();
-    if spec.outer.is_none()
-        && !require_direct_mark
-        && crate::kernel::mode(&runtime.root) == crate::kernel::Mode::Kernel
-    {
-        match start_kernel(runtime, &spec, &cfg)? {
+    if kernel_mode_active(&runtime.root, &spec, require_direct_mark) {
+        match start_kernel(runtime, &spec, &cfg, Box::new(System))? {
             Some(tunnel) => return Ok(tunnel),
             None if engine["installed"] == true => {}
-            None => {
-                return Err(invalid(&format!(
-                    "ядро не поддерживает требуемый профиль AWG (kmod-amneziawg {}), userspace-движок недоступен для {}: нужен kmod-amneziawg или awgtun-cli из сборки под версию OpenWrt",
-                    crate::kernel::version(&runtime.root, &System),
-                    std::env::consts::ARCH,
-                )))
-            }
+            None => return Err(kernel_unsupported_error(&runtime.root, &System)),
         }
     }
-    if engine["installed"] != true || engine["tun_ok"] != true {
+    if engine["installed"] != true {
+        return Err(invalid(&engine_unavailable_text()));
+    }
+    if engine["tun_ok"] != true {
         return Err(invalid(
             "требуются установленный amneziawg-go и /dev/net/tun",
         ));
@@ -1485,5 +1734,468 @@ mod tests {
         fs::write(&socket, b"foreign").unwrap();
         assert!(lock_interface(&socket, unavailable_iface).is_err());
         assert_eq!(fs::read(&socket).unwrap(), b"foreign");
+    }
+
+    mod kernel_tests {
+        use super::*;
+        use nfqws2_router_command::Diagnostic;
+        use std::{
+            collections::VecDeque,
+            sync::{Arc, Mutex},
+        };
+
+        const OWN: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+        type Calls = Arc<Mutex<Vec<(String, Vec<String>)>>>;
+
+        struct KernelMock {
+            calls: Calls,
+            replies: Mutex<VecDeque<io::Result<String>>>,
+            input: Mutex<VecDeque<io::Result<Diagnostic>>>,
+        }
+
+        impl KernelMock {
+            fn new(
+                replies: Vec<io::Result<String>>,
+                input: Vec<io::Result<Diagnostic>>,
+            ) -> (Self, Calls) {
+                let calls = Arc::new(Mutex::new(Vec::new()));
+                (
+                    Self {
+                        calls: calls.clone(),
+                        replies: Mutex::new(replies.into()),
+                        input: Mutex::new(input.into()),
+                    },
+                    calls,
+                )
+            }
+        }
+
+        impl Runner for KernelMock {
+            fn run(&self, program: &str, args: &[&str], _: Instant) -> io::Result<String> {
+                self.calls.lock().unwrap().push((
+                    program.to_owned(),
+                    args.iter().map(|v| (*v).to_owned()).collect(),
+                ));
+                self.replies
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .expect("unexpected runner command")
+            }
+
+            fn run_input_diagnostic(
+                &self,
+                program: &str,
+                args: &[&str],
+                _: &[u8],
+                _: Instant,
+            ) -> io::Result<Diagnostic> {
+                self.calls.lock().unwrap().push((
+                    program.to_owned(),
+                    args.iter().map(|v| (*v).to_owned()).collect(),
+                ));
+                self.input
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .expect("unexpected input command")
+            }
+        }
+
+        fn calls_text(calls: &Calls) -> Vec<String> {
+            calls
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(program, args)| format!("{program} {}", args.join(" ")))
+                .collect()
+        }
+
+        fn ok_input() -> io::Result<Diagnostic> {
+            Ok(Diagnostic {
+                stdout: String::new(),
+                stderr: String::new(),
+                success: true,
+            })
+        }
+
+        fn refused_input() -> io::Result<Diagnostic> {
+            Ok(Diagnostic {
+                stdout: String::new(),
+                stderr: "Unable to modify interface: Invalid argument".into(),
+                success: false,
+            })
+        }
+
+        fn kernel_spec(iface: &str) -> Spec {
+            Spec {
+                id: "profile1".into(),
+                iface: iface.into(),
+                conf: "[Interface]\nPrivateKey = SECRET\nAddress = 10.9.0.2/24\nDNS = 1.1.1.1\nMTU = 1420\nListenPort = 51820\n".into(),
+                endpoint: "192.0.2.10:443".into(),
+                outer: None,
+                permanent: false,
+            }
+        }
+
+        fn kernel_cfg() -> serde_json::Value {
+            json!({
+                "mtu": 1420,
+                "public_key": OWN,
+                "peers": [{"address": "10.9.0.2/24"}],
+            })
+        }
+
+        fn dump(public_key: &str, handshake: u64, allowed: &str) -> String {
+            format!(
+                "private\theader\n{public_key}\tpsk=\t192.0.2.10:443\t{allowed}\t{handshake}\t7\t8\toff\n"
+            )
+        }
+
+        #[test]
+        fn kernel_conf_strips_wg_quick_directives() {
+            let out = kernel_conf(&kernel_spec("awg3").conf);
+            assert!(!out.contains("Address = "));
+            assert!(!out.contains("DNS = "));
+            assert!(!out.contains("MTU = "));
+            assert!(out.contains("PrivateKey = SECRET"));
+            assert!(out.contains("ListenPort = 51820"));
+        }
+
+        #[test]
+        fn start_kernel_creates_link_and_applies_noprefixroute() {
+            let root = tempfile::tempdir().unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let (mock, calls) = KernelMock::new(
+                vec![Ok(String::new()), Ok(String::new()), Ok(String::new())],
+                vec![ok_input()],
+            );
+            let tunnel = start_kernel(&runtime, &spec, &cfg, Box::new(mock))
+                .unwrap()
+                .expect("kernel tunnel");
+            let rendered = calls_text(&calls);
+            assert_eq!(
+                rendered[0],
+                "ip link add dev awg3 type amneziawg",
+                "{rendered:?}"
+            );
+            assert!(
+                rendered
+                    .iter()
+                    .any(|call| call == "awg setconf awg3 /dev/stdin"),
+                "{rendered:?}"
+            );
+            assert!(
+                rendered
+                    .iter()
+                    .any(|call| call == "ip addr replace 10.9.0.2/24 dev awg3 noprefixroute"),
+                "{rendered:?}"
+            );
+            assert!(
+                rendered
+                    .iter()
+                    .any(|call| call == "ip link set dev awg3 mtu 1420 up"),
+                "{rendered:?}"
+            );
+            assert_eq!(
+                fs::read_to_string(kernel_marker(root.path(), "awg3"))
+                    .unwrap()
+                    .trim(),
+                "profile1"
+            );
+            assert_eq!(
+                tunnel.as_ref().native_removal_seal().unwrap().id,
+                spec.id
+            );
+        }
+
+        #[test]
+        fn start_kernel_rolls_back_created_link_on_apply_error() {
+            let root = tempfile::tempdir().unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let (mock, calls) = KernelMock::new(
+                vec![Ok(String::new()), Ok(String::new())],
+                vec![Err(io::Error::other("таймаут awg setconf"))],
+            );
+            let error = match start_kernel(&runtime, &spec, &cfg, Box::new(mock)) {
+                Err(error) => error,
+                Ok(_) => panic!("expected start_kernel error"),
+            };
+            assert!(error.to_string().contains("таймаут"), "{error}");
+            let rendered = calls_text(&calls);
+            assert!(
+                rendered
+                    .iter()
+                    .any(|call| call == "ip link del dev awg3"),
+                "{rendered:?}"
+            );
+            assert!(!kernel_marker(root.path(), "awg3").exists());
+        }
+
+        #[test]
+        fn start_kernel_rolls_back_created_link_on_address_error() {
+            let root = tempfile::tempdir().unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let (mock, calls) = KernelMock::new(
+                vec![
+                    Ok(String::new()),
+                    Err(io::Error::other("ip addr failed")),
+                    Ok(String::new()),
+                ],
+                vec![ok_input()],
+            );
+            assert!(start_kernel(&runtime, &spec, &cfg, Box::new(mock)).is_err());
+            let rendered = calls_text(&calls);
+            assert!(
+                rendered
+                    .iter()
+                    .any(|call| call == "ip link del dev awg3"),
+                "{rendered:?}"
+            );
+            assert!(!kernel_marker(root.path(), "awg3").exists());
+        }
+
+        #[test]
+        fn start_kernel_rolls_back_created_link_on_kernel_refusal() {
+            let root = tempfile::tempdir().unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let (mock, calls) = KernelMock::new(
+                vec![Ok(String::new()), Ok(String::new())],
+                vec![refused_input()],
+            );
+            assert!(start_kernel(&runtime, &spec, &cfg, Box::new(mock))
+                .unwrap()
+                .is_none());
+            let rendered = calls_text(&calls);
+            assert!(
+                rendered
+                    .iter()
+                    .any(|call| call == "ip link del dev awg3"),
+                "{rendered:?}"
+            );
+            assert!(!kernel_marker(root.path(), "awg3").exists());
+        }
+
+        #[test]
+        fn start_kernel_reports_failed_rollback() {
+            let root = tempfile::tempdir().unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let (mock, _) = KernelMock::new(
+                vec![
+                    Ok(String::new()),
+                    Err(io::Error::other("link still busy")),
+                ],
+                vec![Err(io::Error::other("apply failed"))],
+            );
+            let error = match start_kernel(&runtime, &spec, &cfg, Box::new(mock)) {
+                Err(error) => error,
+                Ok(_) => panic!("expected start_kernel error"),
+            };
+            let message = error.to_string();
+            assert!(message.contains("apply failed"), "{message}");
+            assert!(message.contains("не удалось удалить линк AWG"), "{message}");
+        }
+
+        #[test]
+        fn start_kernel_rejects_foreign_existing_link() {
+            let root = tempfile::tempdir().unwrap();
+            fs::create_dir_all(root.path().join("sys/class/net/awg3")).unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let (mock, calls) = KernelMock::new(vec![], vec![]);
+            let error = match start_kernel(&runtime, &spec, &cfg, Box::new(mock)) {
+                Err(error) => error,
+                Ok(_) => panic!("expected start_kernel error"),
+            };
+            assert!(error.to_string().contains("управляется другим процессом"), "{error}");
+            assert!(calls.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn start_kernel_reuses_owned_existing_link_without_creating() {
+            let root = tempfile::tempdir().unwrap();
+            fs::create_dir_all(root.path().join("sys/class/net/awg3")).unwrap();
+            let marker = kernel_marker(root.path(), "awg3");
+            fs::create_dir_all(marker.parent().unwrap()).unwrap();
+            fs::write(&marker, "profile1").unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let (mock, calls) = KernelMock::new(
+                vec![Ok(String::new()), Ok(String::new())],
+                vec![ok_input()],
+            );
+            assert!(start_kernel(&runtime, &spec, &cfg, Box::new(mock))
+                .unwrap()
+                .is_some());
+            let rendered = calls_text(&calls);
+            assert!(!rendered.iter().any(|call| call.contains("link add")), "{rendered:?}");
+            assert!(
+                rendered
+                    .iter()
+                    .any(|call| call == "ip addr replace 10.9.0.2/24 dev awg3 noprefixroute"),
+                "{rendered:?}"
+            );
+        }
+
+        #[test]
+        fn kernel_mode_selection_precedes_engine_requirement() {
+            let root = tempfile::tempdir().unwrap();
+            let spec = kernel_spec("awg3");
+            assert!(!kernel_mode_active(root.path(), &spec, false));
+            fs::create_dir_all(root.path().join("sys/module/amneziawg")).unwrap();
+            assert!(kernel_mode_active(root.path(), &spec, false));
+            assert!(!kernel_mode_active(root.path(), &spec, true));
+            let mut nested = kernel_spec("awg3");
+            nested.outer = Some(NestedOuter {
+                iface: "awg4".into(),
+                peer_hex: "00".repeat(32),
+            });
+            assert!(!kernel_mode_active(root.path(), &nested, false));
+        }
+
+        #[test]
+        fn kernel_unsupported_message_names_profile_and_engine() {
+            let root = tempfile::tempdir().unwrap();
+            fs::create_dir_all(root.path().join("sys/module/amneziawg")).unwrap();
+            fs::write(root.path().join("sys/module/amneziawg/version"), "3.1.0\n").unwrap();
+            let (mock, _) = KernelMock::new(vec![], vec![]);
+            let message = kernel_unsupported_error(root.path(), &mock).to_string();
+            assert!(
+                message.contains("ядро не поддерживает требуемый профиль AWG (kmod-amneziawg 3.1.0)"),
+                "{message}"
+            );
+            assert!(
+                message.contains("движок недоступен для")
+                    && message.contains("нужен kmod-amneziawg или awgtun-cli из сборки под версию OpenWrt"),
+                "{message}"
+            );
+        }
+
+        fn kernel_fixture(
+            replies: Vec<io::Result<String>>,
+        ) -> (tempfile::TempDir, Kernel, Spec, serde_json::Value) {
+            let root = tempfile::tempdir().unwrap();
+            let device = root.path().join("sys/class/net/awg3");
+            fs::create_dir_all(&device).unwrap();
+            fs::write(device.join("mtu"), "1400\n").unwrap();
+            fs::write(device.join("flags"), "0x1003\n").unwrap();
+            let spec = kernel_spec("awg3");
+            let cfg = kernel_cfg();
+            let marker = kernel_marker(root.path(), "awg3");
+            let (mock, _) = KernelMock::new(replies, vec![]);
+            let kernel = Kernel {
+                root: root.path().to_path_buf(),
+                iface: "awg3".into(),
+                public_key: OWN.into(),
+                seal: kernel_seal(root.path(), &spec),
+                marker,
+                runner: Box::new(mock),
+            };
+            (root, kernel, spec, cfg)
+        }
+
+        #[test]
+        fn kernel_routed_methods_use_dump_and_sysfs() {
+            let now = crate::now();
+            let sample = dump(OWN, now - 5, "10.9.0.0/24");
+            let (_root, mut kernel, spec, cfg) = kernel_fixture(vec![
+                Ok(sample.clone()),
+                Ok(sample.clone()),
+                Ok(sample.clone()),
+                Ok(sample),
+            ]);
+            let seal = kernel.native_removal_seal().unwrap();
+            assert!(seal.valid());
+            assert_eq!(seal.id, spec.id);
+            assert_eq!(seal.iface, "awg3");
+
+            let mtu = kernel.verified_routed_mtu(&spec, None, true).unwrap();
+            assert_eq!(mtu.endpoint.to_string(), "192.0.2.10:443");
+            assert_eq!(mtu.effective_mtu, 1400);
+            assert_eq!(mtu.socket_mark, 0);
+            assert!(mtu.connected);
+            assert!(mtu.outer_endpoint.is_none());
+
+            let (peer, outer) = kernel
+                .active_replacement_peer(&spec, &cfg, false, None)
+                .unwrap();
+            assert!(outer.is_none());
+            assert_eq!(peer.owner, seal);
+            assert_eq!(peer.endpoint.to_string(), "192.0.2.10:443");
+            assert_eq!(peer.mtu, 1400);
+            assert_eq!(peer.allowed, ["10.9.0.0/24"]);
+
+            let full = kernel.go_full_primary_peer(&spec, &cfg).unwrap();
+            assert_eq!(full.owner, seal);
+            assert_eq!(full.endpoint, peer.endpoint);
+            kernel.probe().unwrap();
+        }
+
+        #[test]
+        fn kernel_routed_methods_refuse_nested_and_down_interface() {
+            let now = crate::now();
+            let (_root, kernel, spec, cfg) =
+                kernel_fixture(vec![Ok(dump(OWN, now - 5, "10.9.0.0/24"))]);
+            let outer = NestedOuter {
+                iface: "awg4".into(),
+                peer_hex: "00".repeat(32),
+            };
+            assert!(kernel.verified_routed_mtu(&spec, Some(&outer), false).is_err());
+            assert!(kernel
+                .active_replacement_peer(&spec, &cfg, false, Some(&outer))
+                .is_err());
+            assert!(kernel
+                .active_replacement_peer(&spec, &cfg, true, None)
+                .is_err());
+
+            let device = kernel.root.join("sys/class/net/awg3");
+            fs::write(device.join("flags"), "0x1002\n").unwrap();
+            assert!(kernel.go_full_primary_peer(&spec, &cfg).is_err());
+        }
+
+        #[test]
+        fn kernel_probe_surfaces_dump_error_and_stop_removes_owner_marker() {
+            let root = tempfile::tempdir().unwrap();
+            let device = root.path().join("sys/class/net/awg3");
+            fs::create_dir_all(&device).unwrap();
+            let spec = kernel_spec("awg3");
+            let marker = kernel_marker(root.path(), "awg3");
+            fs::create_dir_all(marker.parent().unwrap()).unwrap();
+            fs::write(&marker, "profile1").unwrap();
+            let (mock, calls) = KernelMock::new(
+                vec![
+                    Err(io::Error::new(io::ErrorKind::NotFound, "missing awg")),
+                    Ok(String::new()),
+                ],
+                vec![],
+            );
+            let mut kernel = Kernel {
+                root: root.path().to_path_buf(),
+                iface: "awg3".into(),
+                public_key: OWN.into(),
+                seal: kernel_seal(root.path(), &spec),
+                marker: marker.clone(),
+                runner: Box::new(mock),
+            };
+            let error = kernel.probe().unwrap_err().to_string();
+            assert!(error.contains("инструмент awg не найден"), "{error}");
+            kernel.stop().unwrap();
+            assert!(!marker.exists());
+            assert!(calls_text(&calls)
+                .iter()
+                .any(|call| call == "ip link del dev awg3"));
+        }
     }
 }

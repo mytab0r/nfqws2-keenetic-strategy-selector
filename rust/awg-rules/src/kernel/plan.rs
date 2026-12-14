@@ -3295,6 +3295,73 @@ mod tests {
     }
 
     #[test]
+    fn firmware_nwg_zone_routes_through_selected_interface_and_requires_live_peer() {
+        let doc = serde_json::json!({
+            "routing": {"mode": "zones"},
+            "servers": [{"id": "firmware", "config": {
+                "enabled": true,
+                "client": {"enabled": true},
+                "client_iface": "nwg9",
+                "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+                "endpoint": "192.0.2.10:443",
+                "routing": {"mode": "zones", "zones": [
+                    {"enabled": true, "ips": ["203.0.113.0/24"]}
+                ]}
+            }}]
+        });
+        let rows = doc["servers"].as_array().unwrap();
+        let (wire, iface, target) = profile(&doc, rows, "firmware").unwrap();
+        assert_eq!(iface, "nwg9");
+        assert_eq!(wire["client_iface"], "nwg9");
+        assert_eq!(target.id, "firmware");
+        assert_eq!(target.public_key, doc["servers"][0]["config"]["public_key"]);
+        let policy = crate::policy::current(&doc).unwrap();
+        let plan = compile_effective(&doc, policy, None, false, &[], Layout::default()).unwrap();
+        assert!(plan.flows().all(|(_, iface)| iface == "nwg9"));
+        assert!(plan
+            .flows()
+            .any(|(s, _)| s.dest.contains("203.0.113.5".parse::<IpAddr>().unwrap())));
+
+        let mut queried = Vec::new();
+        let resolved = resolve_on(&doc, plan.clone(), false, None, None, |cfg, iface| {
+            queried.push((cfg["public_key"].as_str().unwrap().to_owned(), iface.to_owned()));
+            Ok(LivePeer {
+                ipv6_reachable: true,
+                nested_mtu: None,
+                prefer_ordinary: false,
+                nested_transport: None,
+                direct_backup: None,
+                endpoint_predecessor: None,
+                fresh_bound_ipv6_probe: None,
+                active_replacement_peer: None,
+                socket_mark: 0,
+                endpoint: "192.0.2.10:443".parse().unwrap(),
+                allowed: vec!["203.0.113.0/24".into()],
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            queried,
+            [(
+                "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=".to_owned(),
+                "nwg9".to_owned()
+            )]
+        );
+        assert!(resolved.plan.targets.contains_key("nwg9"));
+        assert!(resolved.plan.flows().all(|(_, iface)| iface == "nwg9"));
+
+        let failed = match resolve_on(&doc, plan, false, None, None, |_, iface| {
+            assert_eq!(iface, "nwg9");
+            Err(err("peer с таким публичным ключом не найден в dump"))
+        }) {
+            Err(error) => error.to_string(),
+            Ok(_) => panic!("маршрут без живого пира не должен применяться"),
+        };
+        assert!(failed.contains("nwg9"), "{failed}");
+        assert!(failed.contains("не найден в dump"), "{failed}");
+    }
+
+    #[test]
     fn all_subnets_of_two_eight_address_ranges_match_the_first_rule() {
         fn nets(base: u32) -> Vec<Prefix> {
             (29..=32)

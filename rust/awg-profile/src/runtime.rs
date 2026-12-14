@@ -952,6 +952,58 @@ mod tests {
         assert_eq!(mark, 0);
     }
 
+    struct WgDump(std::sync::Mutex<std::vec::IntoIter<io::Result<String>>>);
+
+    impl nfqws2_router_command::Runner for WgDump {
+        fn run(&self, program: &str, args: &[&str], _: std::time::Instant) -> io::Result<String> {
+            assert_eq!(program, "wg", "firmware nwg must be read with wg");
+            assert_eq!(args, ["show", "nwg9", "dump"]);
+            self.0.lock().unwrap().next().unwrap()
+        }
+    }
+
+    /// `nwg*` routing takes the dump branch (never the UAPI socket) and a
+    /// missing `wg` is a named error, not an empty success.
+    #[test]
+    fn marked_routing_peer_nwg_reads_wg_dump_and_reports_missing_wireguard_tools() {
+        const OWN: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+        let root = tempfile::tempdir().unwrap();
+        let now = crate::now();
+        let cfg = json!({"public_key": OWN});
+        let dump = format!(
+            "private	header
+{OWN}	psk=	192.0.2.10:443	10.9.0.0/24	{}	7	8	off
+",
+            now - 5
+        );
+        let mut rt = Runtime::new(root.path(), root.path().join("engine"));
+        rt.runner = Box::new(WgDump(std::sync::Mutex::new(vec![Ok(dump)].into_iter())));
+        let (endpoint, allowed, mark) = rt
+            .marked_routing_peer_inner(&cfg, "nwg9", Duration::from_secs(1), true, false)
+            .unwrap();
+        assert_eq!(endpoint.to_string(), "192.0.2.10:443");
+        assert_eq!(allowed, ["10.9.0.0/24"]);
+        assert_eq!(mark, 0);
+
+        let mut rt = Runtime::new(root.path(), root.path().join("engine"));
+        rt.runner = Box::new(WgDump(std::sync::Mutex::new(
+            vec![Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "No such file or directory",
+            ))]
+            .into_iter(),
+        )));
+        let error = rt
+            .marked_routing_peer_inner(&cfg, "nwg9", Duration::from_secs(1), true, false)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("инструмент wg не найден (пакет wireguard-tools)"),
+            "{error}"
+        );
+        assert!(!error.contains("No such file"), "{error}");
+    }
+
     #[test]
     fn firmware_detail_reports_dump_error_instead_of_a_silent_state() {
         let v = json!({"running":false,"connected":false});

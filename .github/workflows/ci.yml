@@ -3,12 +3,6 @@ name: CI
 on:
   pull_request:
     branches: [n2s, main]
-    paths:
-      - 'rust/**'
-      - 'frontend/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '.github/workflows/ci.yml'
   push:
     branches: [n2s, main]
     paths:

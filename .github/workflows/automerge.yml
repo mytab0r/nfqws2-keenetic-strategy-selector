@@ -1,7 +1,9 @@
 name: Auto-merge
 
+# pull_request, not pull_request_target: the latter fails with startup_failure in this fork.
+# The job runs only for same-repo branches (head.repo.full_name == github.repository); forks lack secrets.
 on:
-  pull_request_target:
+  pull_request:
     branches: [n2s]
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
@@ -31,8 +33,6 @@ jobs:
     steps:
       - name: Wait for required checks and merge
         shell: bash
-        env:
-          EVENT_PATH: ${{ github.event_path }}
         run: |
           set -euo pipefail
           summary() { printf '%s\n' "$*" >> "$GITHUB_STEP_SUMMARY"; }
@@ -42,7 +42,7 @@ jobs:
             exit 1
           fi
 
-          body=$(jq -r '.pull_request.body // ""' "$EVENT_PATH")
+          body=$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH")
           if printf '%s\n' "$body" | grep -Eq '^[[:space:]]*[-*+][[:space:]]+\[ \]'; then
             summary "Automerge skipped: PR checklist has unchecked items."
             exit 0

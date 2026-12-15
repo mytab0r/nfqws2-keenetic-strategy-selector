@@ -120,6 +120,8 @@ export default function AWG2() {
     });
   }, []);
   const [reconnectRevision, setReconnectRevision] = useState(0);
+  const [ifacePick, setIfacePick] = useState("");
+  const [ifaceBusy, setIfaceBusy] = useState(false);
   const initialRoutingRevision = useRef<number | null>(null);
   const lastConfirmedRoutingRevision = useRef(0);
   const [speedServer, setSpeedServer] = useState<Awg2ServerSummary | null>(null);
@@ -474,6 +476,10 @@ export default function AWG2() {
     newMode === "warp" ? "Принять условия Cloudflare и создать WARP" :
     "Развернуть сервер";
   const newEngineIssue = newMode === "selfhosted" ? vpnEngineIssue(st.engine, newConn.trafficObfuscation) : "";
+  const fwIfaces = st.firmware_interfaces ?? [];
+  const keeneticFw = st.platform === "keenetic" || st.iface_source === "firmware";
+  const pairIface = (st.config.client_iface || "").replace(/^awg/, "nwg");
+  const pickedIface = ifacePick || (fwIfaces.some((i) => i.name === st.config.client_iface) ? st.config.client_iface : fwIfaces.some((i) => i.name === pairIface) ? pairIface : fwIfaces[0]?.name || "");
 
   return (
     <>
@@ -484,7 +490,39 @@ export default function AWG2() {
           {routingState?.applying
             ? <p className="text-xs text-muted" role="status"><MiniSpinner /> Настройки применяются: подготавливаем DNS и маршруты.</p>
             : routingState?.error
-            ? <p className="text-xs text-bad" role="alert">Не удалось подготовить маршруты: {routingState.error}</p>
+            ? (
+              <>
+                <p className="text-xs text-bad" role="alert">Не удалось подготовить маршруты: {routingState.error}</p>
+                {keeneticFw && fwIfaces.length > 0 && (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(180px,1fr)_auto] sm:items-end">
+                    <Field label="Интерфейс прошивки (nwg*)" hint={st.config.client_iface?.startsWith("nwg") ? `Профиль уже привязан к прошивке ${st.config.client_iface}; отдельный движок не нужен.` : `Профиль привязан к пользовательскому ${st.config.client_iface || "awg*"}. После привязки к nwg* отдельный движок не нужен.`}>
+                      <Select value={pickedIface} onChange={(e) => setIfacePick(e.target.value)} disabled={ifaceBusy || mutationBusy}>
+                        {fwIfaces.map((i) => (
+                          <option key={i.name} value={i.name}>{i.name}{!i.handshake ? " · неактивен" : ""}</option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Button variant="primary" disabled={!pickedIface || ifaceBusy || mutationBusy} onClick={async () => {
+                      setIfaceBusy(true);
+                      try {
+                        await api("POST", "/api/awg2/config", { client_iface: pickedIface });
+                        await api("POST", "/api/awg2/routing/apply", {});
+                        await api("POST", "/api/awg2/routing/commit", {});
+                        toast(`Интерфейс привязан к ${pickedIface}`, "ok");
+                        await reload();
+                      } catch (e) {
+                        toast((e as Error).message, "err");
+                        void reload();
+                      } finally {
+                        setIfaceBusy(false);
+                      }
+                    }}>
+                      {ifaceBusy ? "Привязка…" : "Привязать к прошивке и применить"}
+                    </Button>
+                  </div>
+                )}
+              </>
+            )
             : routingState && routingState.revision > 0 && !routingState.ready && (routingState as any).revision > (routingState as any).applied_revision
             ? (
               <>

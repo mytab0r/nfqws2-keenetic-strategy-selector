@@ -181,6 +181,10 @@ impl Runtime {
     pub fn register_routing(&self, read: RouteInspector) {
         let _ = self.route_inspector.set(read);
     }
+    pub(crate) fn allow_legacy_keenetic_routed(&self, doc: &Value) -> bool {
+        doc["rust_static_routing"].is_null()
+            && nfqws2_config::platform(&self.root) == nfqws2_config::Firmware::Keenetic
+    }
     pub fn invalidate_routing(&self) {
         self.route_cache.lock().unwrap().take();
     }
@@ -324,15 +328,21 @@ impl Runtime {
             // A device owned by the router firmware, or by a kernel
             // `kmod-amneziawg`, has no UAPI socket and no tun_flags node. Its
             // live peer is read from `<tool> show dump` (wg for nwg, awg for
-            // awg).
-            if iface.starts_with("nwg")
-                || !self
-                    .root
-                    .join("var/run/amneziawg")
-                    .join(format!("{iface}.sock"))
-                    .exists()
-            {
+            // awg). A userspace `awg*` without its socket is simply not running.
+            let socket = self
+                .root
+                .join("var/run/amneziawg")
+                .join(format!("{iface}.sock"));
+            if iface.starts_with("nwg") {
                 return self.firmware_peer(config, iface, require_ipv6_address, budget);
+            }
+            if !socket.exists() {
+                if crate::kernel::mode(&self.root) == crate::kernel::Mode::Kernel {
+                    return self.firmware_peer(config, iface, require_ipv6_address, budget);
+                }
+                return Err(io::Error::other(format!(
+                    "интерфейс {iface} не запущен (нет UAPI-сокета)"
+                )));
             }
             let flags = std::fs::read_to_string(
                 self.root
@@ -345,10 +355,6 @@ impl Runtime {
             {
                 return Err(io::Error::other("интерфейс не является TUN"));
             }
-            let socket = self
-                .root
-                .join("var/run/amneziawg")
-                .join(format!("{iface}.sock"));
             let buf = query(&socket, budget)?;
             let now = super::now();
             let mut mark = 0;
@@ -509,10 +515,15 @@ impl Runtime {
             .join(format!("{iface}.sock"));
         // A firmware `nwg*` and a kernel-mode `awg*` have no UAPI socket. The
         // kernel device must exist before its dump is readable.
-        if iface.starts_with("nwg") || (v["iface_present"] == true && !socket.exists()) {
+        if iface.starts_with("nwg") {
             return (self.firmware_detail(iface, public_key, v, budget), false);
         }
         if !socket.exists() {
+            if v["iface_present"] == true
+                && crate::kernel::mode(&self.root) == crate::kernel::Mode::Kernel
+            {
+                return (self.firmware_detail(iface, public_key, v, budget), false);
+            }
             return (v, false);
         }
         #[cfg(unix)]
@@ -927,6 +938,7 @@ mod tests {
     fn client_detail_kernel_awg_reports_missing_tool_without_socket() {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("sys/class/net/awg3")).unwrap();
+        std::fs::create_dir_all(root.path().join("sys/module/amneziawg")).unwrap();
         let mut rt = Runtime::new(root.path(), root.path().join("engine"));
         rt.runner = Box::new(Dump::new(vec![Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -951,6 +963,7 @@ mod tests {
     fn marked_routing_peer_kernel_awg_reads_dump_without_socket() {
         const OWN: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
         let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/module/amneziawg")).unwrap();
         let now = crate::now();
         let dump = format!(
             "private\theader\n{OWN}\tpsk=\t192.0.2.10:443\t10.9.0.0/24\t{}\t7\t8\toff\n",
@@ -971,6 +984,45 @@ mod tests {
         assert_eq!(endpoint.to_string(), "192.0.2.10:443");
         assert_eq!(allowed, ["10.9.0.0/24"]);
         assert_eq!(mark, 0);
+    }
+
+    struct NoRun;
+
+    impl nfqws2_router_command::Runner for NoRun {
+        fn run(&self, program: &str, _: &[&str], _: std::time::Instant) -> io::Result<String> {
+            panic!("dump must not run for a stopped userspace {program} interface");
+        }
+    }
+
+    /// A userspace `awg*` without a UAPI socket is not running; no `awg`
+    /// binary is invoked and dashboard detail stays not running.
+    #[test]
+    fn userspace_awg_without_socket_reports_not_running_without_dump() {
+        const OWN: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net/awg3")).unwrap();
+        let mut rt = Runtime::new(root.path(), root.path().join("engine"));
+        rt.runner = Box::new(NoRun);
+        let err = rt
+            .marked_routing_peer_inner(
+                &json!({"public_key": OWN}),
+                "awg3",
+                Duration::from_secs(1),
+                true,
+                false,
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("awg3") && err.contains("не запущен") && err.contains("UAPI"),
+            "{err}"
+        );
+        let (v, verified) =
+            rt.client_detail(1420, "10.0.0.2/24", OWN, "awg3", Duration::from_secs(1));
+        assert!(!verified);
+        assert_eq!(v["iface_present"], true);
+        assert_eq!(v["running"], false);
+        assert!(v.get("error").is_none());
     }
 
     struct WgDump(std::sync::Mutex<std::vec::IntoIter<io::Result<String>>>);

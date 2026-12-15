@@ -27,8 +27,14 @@ fn missing_routing_error(root: &Path, iface: &str, revision: u64) -> Value {
             })
             .unwrap_or(false);
         if !net.join(iface).exists() && has_firmware_tunnel {
-            return json!({"revision":revision,"applying":false,"ready":false,
-                "error":"Источник интерфейсов custom (awg*), но в системе есть firmware-туннели nwg*. Выберите firmware-интерфейс (nwg*) или поднимите движок."});
+            let error = if nfqws2_config::platform(root) == nfqws2_config::Firmware::Keenetic {
+                format!(
+                    "Профиль привязан к пользовательскому интерфейсу {iface}, но на Keenetic используются интерфейсы прошивки (nwg*). Выберите nwg*-интерфейс в «Параметры интерфейса»."
+                )
+            } else {
+                "Источник интерфейсов custom (awg*), но в системе есть firmware-туннели nwg*. Выберите firmware-интерфейс (nwg*) в параметрах подключения.".into()
+            };
+            return json!({"revision":revision,"applying":false,"ready":false,"error":error});
         }
     }
     json!({"revision":revision,"applying":false,"ready":false,"error":"Настройки сохранены. Маршруты ещё не применены."})
@@ -749,6 +755,20 @@ mod tests {
         let state = missing_routing_error(root.path(), "awg3", 7);
         let error = state["error"].as_str().unwrap();
         assert!(error.contains("nwg") && error.contains("firmware"));
+    }
+
+    #[test]
+    fn keenetic_missing_awg_points_to_firmware_interface() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net/nwg9")).unwrap();
+        std::fs::create_dir_all(root.path().join("bin")).unwrap();
+        std::fs::create_dir_all(root.path().join("opt/bin")).unwrap();
+        std::fs::write(root.path().join("bin/ndmc"), "").unwrap();
+        std::fs::write(root.path().join("opt/bin/sh"), "").unwrap();
+        let state = missing_routing_error(root.path(), "awg3", 7);
+        let error = state["error"].as_str().unwrap();
+        assert!(error.contains("awg3") && error.contains("Keenetic") && error.contains("nwg"));
+        assert!(!error.contains("custom"));
     }
 
     #[test]

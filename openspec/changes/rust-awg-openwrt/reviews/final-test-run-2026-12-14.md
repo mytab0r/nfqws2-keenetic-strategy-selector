@@ -35,3 +35,17 @@ Headless `/usr/bin/chromium` через `puppeteer-core` (уже в `frontend/`)
 
 - Сборка под non-linux target.
 - Прогоны panel целиком: пре-существующие 15 падений `dnsserver::tests::*` вне change.
+
+## Rework 5: живой Keenetic (2026-12-15)
+
+Изменено после жалобы владельца на текст «поднимите движок» и отсутствие выбора `nwg*` в UI:
+- `runtime.rs`: `dump_peer_parts` только для `nwg*`/kernel; пользовательский `awg*` без сокета — «интерфейс ... не запущен (нет UAPI-сокета)», без вызова `awg`.
+- `client.rs`: legacy Keenetic routed без `rust_static_routing` разрешён и для `nwg*`; `up_profile` не стартует движок для `nwg*` (профиль использует интерфейс прошивки).
+- `awg_profiles.rs`: `boot_apply` вызывается и при частичной ошибке restore; warn лог сохраняется.
+- `view.rs`: адаптивный текст ошибки Keenetic («интерфейсы прошивки nwg*», «Параметры интерфейса»), без «поднимите движок» вне Keenetic.
+- UI `AWG2.tsx`: в карточке ошибки выбор `nwg*` (дефолт — парный `awgN→nwgN` или текущий `nwg*`) и кнопка «Привязать к прошивке и применить» (`POST /api/awg2/config` → `routing/apply` → `routing/commit`); подсказка меняется, если профиль уже на `nwg*`. `ServerPane.tsx`: видимый выбор «Интерфейс» с пустым `awg*` и списком `nwg*`.
+- Тесты: `cargo test -p nfqws2-awg-profile` 265 passed / 4 ignored; clippy `-D warnings` чисто.
+- Пересобран фид `dist/rust-feeds/mipsel-3.4_kn/2.0.0-ea-1+rust35` и установлен на живой Keenetic (md5 бинаря совпал).
+- Живой прогон: `GET /api/awg2` → `platform=keenetic`, `iface_source=firmware`, 6 интерфейсов `nwg*`, профиль привязан к `nwg3`; после рестарта панели restore без ошибок, `amneziawg-go -f awg1` поднялся сам (`awg1.sock`). `routing/apply` упирается в существующий профиль `awg1` без свежего handshake — состояние конфига владельца, не регрессия change.
+- Headless Chromium (живой Keenetic через SSH-туннель 18091), 1280×900 и 375×812: видны селектор «Интерфейс прошивки (nwg*)» (`nwg3` выбран, подсказка «уже привязан»), выбор «Интерфейс» в «Параметры интерфейса», 0 console/pageerror, overflow нет; скриншоты `/tmp/live-awg2-{1280,375}.png`.
+- Не проверено: OpenWrt-стенд (изменения платформенные; юнит-тесты `platform=openwrt`/`custom` зелёные), полный `cargo test` всего workspace (пре-существующие падения вне change).

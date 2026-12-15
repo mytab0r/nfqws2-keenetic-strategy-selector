@@ -68,7 +68,7 @@ const collect = (f: Form, nativePin = false) => ({
   },
   listen_port: int(f.listen_port) || 51820, address: f.address.trim(), subnet: f.subnet.trim(), mtu: int(f.mtu) || 1420,
   dns: f.dns.trim(), wan_iface: f.wan_iface.trim(), endpoint: f.endpoint.trim(),
-  ...(f.client_iface.trim() ? { client_iface: f.client_iface.trim() } : {}),
+  client_iface: f.client_iface.trim(),
   obf: {
     jc: int(f.jc), jmin: int(f.jmin), jmax: int(f.jmax), s1: int(f.s1), s2: int(f.s2), s3: int(f.s3), s4: int(f.s4), h1: f.h1.trim() || "1", h2: f.h2.trim() || "2", h3: f.h3.trim() || "3", h4: f.h4.trim() || "4", i1: f.i1.trim(), i2: f.i2.trim(), i3: f.i3.trim(), i4: f.i4.trim(), i5: f.i5.trim(),
     header_protection_key: f.header_protection_key.trim(),
@@ -257,22 +257,30 @@ export default function ServerPane({ st, reload, acceptStatus, deployActive, dep
           </Field>
           <Button variant="primary" onClick={saveMtu} disabled={working || formatChanged}>{saving ? "Сохранение…" : "Сохранить MTU"}</Button>
         </div>
-        {!st.firmware_interfaces?.length && st.firmware_error && (
-          <p className="mt-3 text-xs text-warn [overflow-wrap:anywhere]" role="alert">{st.firmware_error}</p>
-        )}
-        {!!st.firmware_interfaces?.length && (
-          <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(180px,1fr)_auto] sm:items-end">
-            <Field label="Интерфейс прошивки" hint={st.firmware_error || "живые nwg* на роутере"}>
-              <Select value={form.client_iface} onChange={(e) => set("client_iface", e.target.value)}>
-                {!st.firmware_interfaces.some((i) => i.name === form.client_iface) && (
-                  <option value={form.client_iface}>{form.client_iface || activeServer?.client_iface || "awg0"}</option>
-                )}
-                {st.firmware_interfaces.map((i) => (
-                  <option key={i.name} value={i.name}>{i.name}{!i.handshake ? " · неактивен" : ""}</option>
-                ))}
-              </Select>
-            </Field>
-            <Button variant="primary" onClick={save} disabled={working || formatChanged}>{saving ? "Сохранение…" : "Сохранить интерфейс"}</Button>
+        {(st.platform === "keenetic" || st.iface_source === "firmware") && (
+          <div className="mt-3">
+            <p className="text-xs text-muted">Источник интерфейсов: прошивка Keenetic (nwg*). Выберите nwg* или «свой движок» (awg*).</p>
+            {!st.firmware_interfaces?.length && st.firmware_error && (
+              <p className="mt-2 text-xs text-warn [overflow-wrap:anywhere]" role="alert">{st.firmware_error}</p>
+            )}
+            {!!st.firmware_interfaces?.length && (
+              <div className="mt-2 grid gap-3 sm:grid-cols-[minmax(180px,1fr)_auto] sm:items-end">
+                <Field label="Интерфейс" hint={st.firmware_error || "nwg* — прошивка Keenetic, свой движок — awg*"}>
+                  <Select value={form.client_iface} onChange={(e) => set("client_iface", e.target.value)}>
+                    {(() => {
+                      const cur = form.client_iface.trim();
+                      const isFw = st.firmware_interfaces.some((i) => i.name === cur);
+                      if (cur && !isFw) return <option value={cur}>{cur} (свой движок)</option>;
+                      return <option value="">Свой движок (awg*)</option>;
+                    })()}
+                    {st.firmware_interfaces.map((i) => (
+                      <option key={i.name} value={i.name}>{i.name}{!i.handshake ? " · неактивен" : ""}</option>
+                    ))}
+                  </Select>
+                </Field>
+                <Button variant="primary" onClick={save} disabled={working || formatChanged}>{saving ? "Сохранение…" : "Сохранить интерфейс"}</Button>
+              </div>
+            )}
           </div>
         )}
         {imported && st.primary_endpoint_edit && (

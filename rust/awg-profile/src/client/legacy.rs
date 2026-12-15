@@ -298,7 +298,8 @@ impl Runtime {
             #[allow(unused_mut)]
             let mut identity = None;
             let result = (|| {
-                let spec = specification(doc, row)?;
+                let spec =
+                    restore_specification(doc, row, self.allow_legacy_keenetic_routed(doc))?;
                 if counts.get(&spec.iface) != Some(&1) {
                     return Err(invalid("несколько профилей назначены одному интерфейсу"));
                 }
@@ -355,13 +356,19 @@ impl Runtime {
                             takeover::retire_vacant(self, db, &spec)?;
                         }
                         let mut launch_failed = false;
-                        let result = self
-                            .clients
-                            .up_profile(db, Some(id), false, Some(row), |s| {
+                        let allow_legacy = self.allow_legacy_keenetic_routed(doc);
+                        let result = self.clients.up_profile(
+                            db,
+                            Some(id),
+                            false,
+                            Some(row),
+                            allow_legacy,
+                            |s| {
                                 let result = start(s);
                                 launch_failed = result.is_err();
                                 result
-                            });
+                            },
+                        );
                         let Err(reason) = result else { return Ok(None) };
                         // A collision that appeared during startup stays external.
                         if !launch_failed || !matches!(inspect(&spec)?, Presence::Vacant) {

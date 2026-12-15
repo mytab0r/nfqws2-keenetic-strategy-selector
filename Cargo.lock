@@ -837,6 +837,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
+ "nfqws2-config",
  "nfqws2-router-command",
  "nfqws2-store",
  "nfqws2-tls-roots",

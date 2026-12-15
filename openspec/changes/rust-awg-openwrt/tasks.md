@@ -237,3 +237,19 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
 - [ ] 4.4 Keenetic-базлайн: `ndmc show running-config` до/после фазы 2,
       только по команде владельца.
       *Только по отдельной команде владельца (живой Keenetic); в рамках автономного прогона не выполнялось.*
+
+## 5. Rework после живого Keenetic (2026-12-15)
+
+- [x] 5.1 `runtime.rs`: dump `awg*` только в kernel mode; userspace без сокета —
+      явная ошибка без вызова `awg`; тесты.
+- [x] 5.2 `client.rs`/`legacy.rs`: восстановление legacy Keenetic `awg*` с
+      активным routing без receipt стартует движок (узкий allow по
+      platform=keenetic), включая `nwg*`; `nwg*` не стартует движок; `boot_apply`
+      после restore; тесты.
+- [x] 5.3 `view.rs`: адаптивный текст `routing_state.error` по
+      платформе/источнику; тесты.
+- [x] 5.4 UI: видимый выбор источника/`nwg*` в «Параметры интерфейса» и в
+      карточке «Состояние маршрутизации» с сохранением `client_iface` и
+      apply+commit; проверка на живом Keenetic (OpenWrt-стенд не перезапускался).
+- [x] 5.5 Пересборка/деплой mipsel rust35 на Keenetic и проверка реального
+      прогона (API/логи/браузер).

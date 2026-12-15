@@ -408,6 +408,9 @@ fn dormant_replacement_id(doc: &Value) -> Option<&str> {
 }
 
 fn standalone(doc: &Value, cfg: &Value) -> io::Result<()> {
+    standalone_ex(doc, cfg, false)
+}
+fn standalone_ex(doc: &Value, cfg: &Value, allow_legacy_keenetic: bool) -> io::Result<()> {
     let routed = |v: &Value, managed: bool| {
         if v["active"] == true && !managed {
             return true;
@@ -446,14 +449,17 @@ fn standalone(doc: &Value, cfg: &Value) -> io::Result<()> {
         }
     };
     let dormant = dormant_replacement_id(doc);
-    if routed(&doc["routing"], doc["rust_static_routing"].is_object())
-        || doc["servers"].as_array().into_iter().flatten().any(|r| {
-            let id = s(r, "id");
-            // The saved target keeps its intent while its independent
-            // carrier is absent. Only the kernel receipt owns payload routes.
-            let owns = routes_use(doc, id) || dormant == Some(id);
-            routed(&r["config"]["routing"], owns) || routed(&r["applied_config"]["routing"], owns)
-        })
+    let legacy_keenetic = allow_legacy_keenetic;
+    if !legacy_keenetic
+        && (routed(&doc["routing"], doc["rust_static_routing"].is_object())
+            || doc["servers"].as_array().into_iter().flatten().any(|r| {
+                let id = s(r, "id");
+                // The saved target keeps its intent while its independent
+                // carrier is absent. Only the kernel receipt owns payload routes.
+                let owns = routes_use(doc, id) || dormant == Some(id);
+                routed(&r["config"]["routing"], owns)
+                    || routed(&r["applied_config"]["routing"], owns)
+            }))
     {
         return Err(invalid(
             "этому подключению требуется управление политиками маршрутизации",
@@ -548,6 +554,21 @@ fn enabled_spec_for_release(doc: &Value, row: &Value) -> io::Result<Spec> {
 }
 
 fn saved_specification(doc: &Value, row: &Value, check_routing: bool) -> io::Result<Spec> {
+    saved_specification_ex(doc, row, check_routing, false)
+}
+fn restore_specification(
+    doc: &Value,
+    row: &Value,
+    allow_legacy_keenetic: bool,
+) -> io::Result<Spec> {
+    saved_specification_ex(doc, row, true, allow_legacy_keenetic)
+}
+fn saved_specification_ex(
+    doc: &Value,
+    row: &Value,
+    check_routing: bool,
+    allow_legacy_keenetic: bool,
+) -> io::Result<Spec> {
     let cfg = wire(row);
     // Go's RuntimeConfig overlays the saved local client on the last applied
     // server config. Pending server edits must not replace deployed keys.
@@ -562,7 +583,7 @@ fn saved_specification(doc: &Value, row: &Value, check_routing: bool) -> io::Res
         cfg
     };
     if check_routing {
-        standalone(doc, cfg)?;
+        standalone_ex(doc, cfg, allow_legacy_keenetic)?;
     }
     if cfg["enabled"] == false {
         return Err(invalid("подключение выключено"));
@@ -1119,7 +1140,7 @@ impl Clients {
         id: Option<&str>,
         start: impl FnOnce(Spec) -> io::Result<Box<dyn Tunnel>>,
     ) -> io::Result<()> {
-        self.up_profile(db, id, false, None, start)
+        self.up_profile(db, id, false, None, false, start)
     }
     fn up_profile(
         &self,
@@ -1127,6 +1148,7 @@ impl Clients {
         id: Option<&str>,
         server: bool,
         expected: Option<&Value>,
+        allow_legacy_keenetic: bool,
         start: impl FnOnce(Spec) -> io::Result<Box<dyn Tunnel>>,
     ) -> io::Result<()> {
         let mut owned = self
@@ -1158,7 +1180,10 @@ impl Clients {
                 }
             }
         }
-        let spec = specification(&doc, &candidate)?;
+        let spec = saved_specification_ex(&doc, &candidate, true, allow_legacy_keenetic)?;
+        if spec.iface.starts_with("nwg") {
+            return Ok(());
+        }
         if candidate["config"]["client"]["standby"] == true {
             // Explicitly arm a standby without bringing its TUN up before demand.
             failover::Graph::load(&doc)?;
@@ -1497,9 +1522,10 @@ impl Runtime {
         let _deployment = self.deployment_guard()?;
         if enabled {
             let inherited = self.collect_transport(db, wan, refresh)?;
-            self.clients.up_profile(db, Some(id), true, None, |spec| {
-                self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()))
-            })
+            self.clients
+                .up_profile(db, Some(id), true, None, false, |spec| {
+                    self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()))
+                })
         } else {
             self.clients
                 .down_profile(db, Some(id), true, |iface| self.present(iface))
@@ -1616,10 +1642,15 @@ impl Runtime {
                     }
                     continue;
                 }
-                if let Err(e) =
-                    self.clients
-                        .up_profile(db, Some(s(row, "id")), false, Some(row), start)
-                {
+                let allow_legacy = self.allow_legacy_keenetic_routed(&doc);
+                if let Err(e) = self.clients.up_profile(
+                    db,
+                    Some(s(row, "id")),
+                    false,
+                    Some(row),
+                    allow_legacy,
+                    start,
+                ) {
                     self.retry_restore(&doc, row, &e);
                     failures.push(e.to_string());
                 }
@@ -2111,6 +2142,22 @@ mod tests {
             assert!(exact_route_hostname(entry).is_none());
         }
     }
+    #[test]
+    fn standalone_ex_allows_legacy_keenetic_routed_only_with_flag() {
+        let cfg = json!({"client_iface":"awg3","routing":{"mode":"full","active":true}});
+        let doc = json!({"servers":[{"id":"p","config":cfg.clone()}]});
+        assert!(standalone(&doc, &cfg).is_err());
+        assert!(standalone_ex(&doc, &cfg, false).is_err());
+        assert!(standalone_ex(&doc, &cfg, true).is_ok());
+        let mut nwg = cfg.clone();
+        nwg["client_iface"] = json!("nwg9");
+        assert!(standalone_ex(&doc, &nwg, true).is_ok());
+        assert!(standalone_ex(&doc, &nwg, false).is_err());
+        let mut empty = cfg.clone();
+        empty.as_object_mut().unwrap().remove("client_iface");
+        assert!(standalone_ex(&doc, &empty, true).is_ok());
+    }
+
     #[test]
     fn standalone_accepts_firmware_nwg_interface() {
         let mut cfg = json!({"client_iface":"nwg9","routing":{"mode":"zones","active":false,"zones":[]}});

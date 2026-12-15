@@ -712,7 +712,7 @@ async fn down(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
 }
 pub async fn restore(state: &Shared) {
     let s = state.clone();
-    if let Err(e) = blocking(move || {
+    match blocking(move || {
         routes_kernel::change_profile(&s, || {
             s.awg_runtime.restore_clients_with_routing_endpoint_launch(
                 &s.store,
@@ -726,10 +726,14 @@ pub async fn restore(state: &Shared) {
     })
     .await
     {
-        state
-            .logs
-            .append("awg2", "warn", &format!("восстановление клиента: {}", e.1));
+        Ok(()) => {}
+        Err(e) => {
+            state
+                .logs
+                .append("awg2", "warn", &format!("восстановление клиента: {}", e.1));
+        }
     }
+    crate::awg_rules::kernel::boot_apply(state).await;
     let weak = std::sync::Arc::downgrade(state);
     tokio::spawn(async move {
         let mut last_error = String::new();

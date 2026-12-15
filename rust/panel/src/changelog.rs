@@ -193,10 +193,7 @@ fn merge_embedded(response: &mut ChangelogResponse, build_version: &str) {
 }
 
 fn release_key(version: &str) -> String {
-    version
-        .trim()
-        .trim_start_matches('v')
-        .to_ascii_lowercase()
+    version.trim().trim_start_matches('v').to_ascii_lowercase()
 }
 
 fn parse_github_release(release: &GitHubRelease) -> (String, String) {

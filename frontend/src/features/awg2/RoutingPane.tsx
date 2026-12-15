@@ -41,6 +41,7 @@ export default function RoutingPane({ st, reload, visible, onBusyChange, externa
   const [preflight, setPreflight] = useState<PreflightResponse | null>(null);
   const [preflightLoading, setPreflightLoading] = useState(true);
   const [preflightError, setPreflightError] = useState<string | null>(null);
+  const [preflightNonce, setPreflightNonce] = useState(0);
   const saveInFlight = useRef(false);
   const routingKey = JSON.stringify(routingFromStatus(st));
   const observedRoutingKey = useRef(routingKey);
@@ -60,7 +61,7 @@ export default function RoutingPane({ st, reload, visible, onBusyChange, externa
     // `reload` is a new function on every parent poll; re-running this effect
     // on each poll flipped the card through its loading state and made the
     // page jump. The check only depends on the installed engine.
-  }, [st.engine.installed]);
+  }, [st.engine.installed, preflightNonce]);
   // Polls often change handshake counters without changing configuration.
   // Only a genuinely new routing snapshot can replace a clean local form.
   useEffect(() => {
@@ -169,6 +170,19 @@ export default function RoutingPane({ st, reload, visible, onBusyChange, externa
     } catch (e) { toast((e as Error).message, "err"); } finally { saveInFlight.current = false; setBusy(false); onBusyChange(false); }
   };
 
+  const installMissing = async () => {
+    if (blocked) return;
+    setBusy(true);
+    onBusyChange(true);
+    try {
+      const d = await api<{ ok: boolean; installed: string[]; errors: string[] }>("POST", "/api/system/preflight/install", {});
+      const done = d.installed.length ? `установлено: ${d.installed.join(", ")}` : "";
+      toast(d.ok ? `Готово. ${done}` : `Не всё установилось. ${d.errors.join("; ")}`, d.ok ? "ok" : "err");
+      setPreflightNonce((n) => n + 1);
+      await reload();
+    } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); onBusyChange(false); }
+  };
+
   const teardown = () => {
     const nextRouting = cleanRouting({ ...r, mode: "off" }, tunnelIDs);
     void saveRules(nextRouting, "Маршрутизация снята");
@@ -209,6 +223,9 @@ export default function RoutingPane({ st, reload, visible, onBusyChange, externa
       {!preflightLoading && preflight && (
         <Card title="Проверка окружения" sub={preflight.ok ? "все проверки пройдены" : "есть проблемы"}>
           <div className="space-y-1">
+            {preflight.checks.some((c: PreflightCheck) => !c.ok && (c.install === "dnsmasq" || c.install === "nfqws2")) && (
+              <Button size="mini" variant="primary" onClick={installMissing} disabled={blocked}>Установить недостающее</Button>
+            )}
             {preflight.checks.map((check: PreflightCheck) => (
               <div key={check.id} className="flex items-center gap-2 text-xs">
                 <span className={check.ok ? "text-ok" : "text-bad"}>{check.ok ? "✓" : "✗"}</span>

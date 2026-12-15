@@ -1,6 +1,9 @@
 use crate::http::Shared;
 use axum::extract::State;
-use axum::{routing::get, Json, Router};
+use axum::{
+    routing::{get, post},
+    Json, Router,
+};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 
@@ -20,7 +23,9 @@ pub struct PreflightResponse {
 }
 
 pub fn routes() -> Router<Shared> {
-    Router::new().route("/api/system/preflight", get(get_preflight))
+    Router::new()
+        .route("/api/system/preflight", get(get_preflight))
+        .route("/api/system/preflight/install", post(install_missing))
 }
 
 async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
@@ -183,6 +188,51 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
     Json(PreflightResponse { ok: all_ok, checks })
 }
 
+/// package for a preflight check, restricted to what this endpoint may install
+fn package_for(id: &str) -> Option<&'static str> {
+    match id {
+        "dns-server" => Some("dnsmasq"),
+        "nfqws2" => Some("nfqws2"),
+        _ => None,
+    }
+}
+
+async fn install_missing(
+    State(state): State<Shared>,
+    Json(req): Json<serde_json::Value>,
+) -> Json<serde_json::Value> {
+    let only = req["id"].as_str().filter(|id| !id.is_empty());
+    let ids: Vec<&str> = match only {
+        Some(id) => vec![id],
+        None => vec!["dns-server", "nfqws2"],
+    };
+    let mut installed = Vec::new();
+    let mut errors = Vec::new();
+    for id in ids {
+        let Some(pkg) = package_for(id) else {
+            errors.push(format!("{id}: установка не поддерживается"));
+            continue;
+        };
+        let Ok((manager, apk)) = crate::packages::find_manager(true) else {
+            errors.push(format!("{pkg}: пакетный менеджер не найден"));
+            continue;
+        };
+        let update = if apk { "update" } else { "update" };
+        let _ = crate::packages::command(&manager, &[update]).await;
+        let args: Vec<&str> = if apk { vec!["add", pkg] } else { vec!["install", pkg] };
+        match crate::packages::command(&manager, &args).await {
+            Ok((true, _)) => installed.push(pkg.to_string()),
+            Ok((false, output)) => errors.push(format!("{pkg}: {output}")),
+            Err(error) => errors.push(format!("{pkg}: {error}")),
+        }
+    }
+    Json(serde_json::json!({
+        "ok": errors.is_empty(),
+        "installed": installed,
+        "errors": errors,
+    }))
+}
+
 fn find_in_path(cmd: &str) -> bool {
     find_in(std::env::var_os("PATH").as_deref(), cmd)
 }
@@ -241,6 +291,13 @@ mod tests {
         // Present tools still satisfy their family.
         assert_eq!(dump_tools_ok(true, false, true), (true, true));
         assert_eq!(dump_tools_ok(false, true, false), (true, true));
+    }
+
+    #[test]
+    fn only_known_packages_are_installable() {
+        assert_eq!(package_for("dns-server"), Some("dnsmasq"));
+        assert_eq!(package_for("nfqws2"), Some("nfqws2"));
+        assert_eq!(package_for("awg-engine"), None);
     }
 
     #[test]

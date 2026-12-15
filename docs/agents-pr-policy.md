@@ -30,6 +30,7 @@ This document defines the branch conventions, merge rules, and agent ownership m
 For `ci.yml`:
 - `rust` job (fmt, clippy, core tests on self-hosted runner)
 - `frontend` job (npm ci, build:compact)
+- `ci.yml` запускает `rust` и `frontend` на каждом PR в `n2s` (paths-фильтр у `pull_request` убран), поэтому обязательные checks присутствуют и для docs-only PR.
 
 For `release.yml` (tag pushes):
 - All jobs in the release workflow must pass.

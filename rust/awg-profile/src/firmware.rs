@@ -14,7 +14,7 @@ use std::{
 };
 
 /// One firmware WireGuard/AmneziaWG device with its single live server peer.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LiveInterface {
     pub name: String,
     pub public_key: String,
@@ -620,5 +620,87 @@ mod tests {
         for bad in ["awg", "nwg", "awgx", "eth0", "awg12x", "awg1234567890123"] {
             assert!(!is_vpn_iface(bad), "{bad}");
         }
+    }
+}
+
+
+/// Pick the firmware tunnel that carries the same server identity (peer
+/// public key). Addresses and names may differ between firmware versions.
+pub fn matching_interface<'a>(live: &'a [LiveInterface], public_key: &str) -> Option<&'a LiveInterface> {
+    if public_key.is_empty() {
+        return None;
+    }
+    live.iter().find(|iface| iface.public_key == public_key)
+}
+
+/// Move each saved profile to the binding that matches this router without
+/// recreating it: on Keenetic bind the profile whose server key matches a live
+/// firmware tunnel, and off Keenetic return legacy `nwg*` bindings to `awg*`.
+/// Returns true when the document changed.
+pub fn apply_bindings(doc: &mut serde_json::Value, live: &[LiveInterface], keenetic: bool) -> bool {
+    let Some(rows) = doc["servers"].as_array_mut() else {
+        return false;
+    };
+    let mut used = std::collections::HashSet::new();
+    let mut changed = false;
+    for (i, row) in rows.iter_mut().enumerate() {
+        let current = row["config"]["client_iface"].as_str().unwrap_or("").to_string();
+        let public_key = row["config"]["public_key"].as_str().unwrap_or("");
+        let want = if keenetic {
+            matching_interface(live, public_key).map(|iface| iface.name.clone())
+        } else if current.starts_with("nwg") {
+            Some(format!("awg{i}"))
+        } else {
+            None
+        };
+        let Some(want) = want else {
+            if !current.is_empty() {
+                used.insert(current);
+            }
+            continue;
+        };
+        if want == current || used.contains(&want) {
+            if !current.is_empty() {
+                used.insert(current);
+            }
+            continue;
+        }
+        row["config"]["client_iface"] = serde_json::Value::String(want.clone());
+        used.insert(want);
+        changed = true;
+    }
+    changed
+}
+
+#[cfg(test)]
+mod binding_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn live(name: &str, key: &str) -> Vec<LiveInterface> {
+        vec![LiveInterface {
+            name: name.into(),
+            public_key: key.into(),
+            endpoint: "203.0.113.1:443".parse().unwrap(),
+            allowed: vec![],
+            handshake: 0,
+            rx: 0,
+            tx: 0,
+        }]
+    }
+
+    #[test]
+    fn keenetic_binds_by_server_key_without_duplicates() {
+        let mut doc = json!({"servers":[{"config":{"client_iface":"awg2","public_key":"KEY"}}]});
+        assert!(apply_bindings(&mut doc, &live("nwg2", "KEY"), true));
+        assert_eq!(doc["servers"][0]["config"]["client_iface"], "nwg2");
+        assert!(!apply_bindings(&mut doc, &live("nwg2", "KEY"), true));
+    }
+
+    #[test]
+    fn off_keenetic_returns_nwg_binding_to_engine_iface() {
+        let mut doc = json!({"servers":[{"config":{"client_iface":"nwg2","public_key":"KEY"}}]});
+        assert!(apply_bindings(&mut doc, &[], false));
+        assert_eq!(doc["servers"][0]["config"]["client_iface"], "awg0");
     }
 }

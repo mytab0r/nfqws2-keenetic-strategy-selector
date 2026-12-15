@@ -17,6 +17,7 @@ mod tests;
 mod warp;
 
 pub(crate) fn profile_status(s: &Shared) -> std::io::Result<Value> {
+    reconcile_bindings(s)?;
     let mut value = nfqws2_awg_profile::status_with_public_refs(&s.store, &s.awg_runtime, |doc| {
         nfqws2_awg_rules::public_refs(doc)
             .into_iter()
@@ -32,6 +33,23 @@ pub(crate) fn profile_status(s: &Shared) -> std::io::Result<Value> {
     value["platform"] = Value::String(platform.into());
     value["iface_source"] = Value::String(iface_source.into());
     Ok(value)
+}
+
+/// Bind saved profiles to live firmware tunnels (Keenetic) or to engine
+/// interfaces after a move off Keenetic. Writes only when a binding changes.
+fn reconcile_bindings(s: &Shared) -> std::io::Result<()> {
+    let keenetic = nfqws2_config::platform(&s.router_root) == nfqws2_config::Firmware::Keenetic;
+    let (firmware, _) = firmware_interfaces(&s.router_root);
+    let live: Vec<nfqws2_awg_profile::LiveInterface> =
+        serde_json::from_value(firmware).unwrap_or_default();
+    let mut probe = nfqws2_awg_profile::read(&s.store)?;
+    if !nfqws2_awg_profile::apply_bindings(&mut probe, &live, keenetic) {
+        return Ok(());
+    }
+    nfqws2_awg_profile::edit_document(&s.store, |doc| {
+        nfqws2_awg_profile::apply_bindings(doc, &live, keenetic);
+        Ok(())
+    })
 }
 
 /// `(platform, iface_source)` from firmware markers in `root`.
@@ -713,6 +731,10 @@ async fn down(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
 pub async fn restore(state: &Shared) {
     let s = state.clone();
     match blocking(move || {
+        if let Err(error) = reconcile_bindings(&s) {
+            s.logs
+                .append("awg2", "warn", &format!("bindings: {error}"));
+        }
         routes_kernel::change_profile(&s, || {
             s.awg_runtime.restore_clients_with_routing_endpoint_launch(
                 &s.store,

@@ -100,28 +100,47 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
         });
     }
 
-    // Check AWG engine
+    // DNS server and nfqws2 are required for the panel's core features.
+    let dns_ok = state.router_root.join(if is_openwrt { "etc/init.d/dnsmasq" } else { "opt/etc/init.d/S56dnsmasq" }).exists()
+        || find_in_path("dnsmasq");
+    checks.push(PreflightCheck {
+        id: "dns-server".to_string(),
+        title: "DNS-сервер".to_string(),
+        ok: dns_ok,
+        detail: if dns_ok { "dnsmasq найден".to_string() } else { "dnsmasq не найден".to_string() },
+        install: if dns_ok { None } else { Some("dnsmasq".to_string()) },
+    });
+    let nfqws2_bin = state.router_root.join(if is_openwrt { "usr/bin/nfqws2" } else { "opt/usr/bin/nfqws2" });
+    let nfqws2_ok = nfqws2_bin.is_file() || find_in_path("nfqws2");
+    checks.push(PreflightCheck {
+        id: "nfqws2".to_string(),
+        title: "nfqws2".to_string(),
+        ok: nfqws2_ok,
+        detail: if nfqws2_ok { "nfqws2 найден".to_string() } else { "nfqws2 не найден".to_string() },
+        install: if nfqws2_ok { None } else { Some("nfqws2".to_string()) },
+    });
+
+    // Check AWG engine. There is no Rust AWG engine in this build: prefer the
+    // native kernel module, then the bundled Go userspace engine.
     let engine = state.awg_runtime.engine();
     let engine_installed = engine["installed"].as_bool().unwrap_or(false);
+    let kernel_ok = state.router_root.join("sys/module/amneziawg").exists();
+    let awg_ok = kernel_ok || engine_installed;
     checks.push(PreflightCheck {
         id: "awg-engine".to_string(),
         title: "AmneziaWG движок".to_string(),
-        ok: engine_installed,
-        detail: if engine_installed {
+        ok: awg_ok,
+        detail: if kernel_ok {
+            "выбран kmod-amneziawg (ядро); Rust-движка в сборке нет".to_string()
+        } else if engine_installed {
             format!(
-                "установлен: {}",
-                engine["awg_version"]
-                    .as_str()
-                    .unwrap_or("версия неизвестна")
+                "выбран amneziawg-go (Rust-движка в сборке нет): {}",
+                engine["awg_version"].as_str().unwrap_or("версия неизвестна")
             )
         } else {
-            "встроенный amneziawg-go не установлен".to_string()
+            "нет kmod-amneziawg и amneziawg-go; Rust-движка в сборке нет".to_string()
         },
-        install: if engine_installed {
-            None
-        } else {
-            Some("awg-engine".to_string())
-        },
+        install: if awg_ok { None } else { Some("awg-engine".to_string()) },
     });
 
     // Dump tools are family-specific: `wg` on Keenetic firmware (`nwg*`),

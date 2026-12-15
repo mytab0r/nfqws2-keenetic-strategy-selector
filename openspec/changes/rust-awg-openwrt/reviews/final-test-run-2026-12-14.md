@@ -49,3 +49,11 @@ Headless `/usr/bin/chromium` через `puppeteer-core` (уже в `frontend/`)
 - Живой прогон: `GET /api/awg2` → `platform=keenetic`, `iface_source=firmware`, 6 интерфейсов `nwg*`, профиль привязан к `nwg3`; после рестарта панели restore без ошибок, `amneziawg-go -f awg1` поднялся сам (`awg1.sock`). `routing/apply` упирается в существующий профиль `awg1` без свежего handshake — состояние конфига владельца, не регрессия change.
 - Headless Chromium (живой Keenetic через SSH-туннель 18091), 1280×900 и 375×812: видны селектор «Интерфейс прошивки (nwg*)» (`nwg3` выбран, подсказка «уже привязан»), выбор «Интерфейс» в «Параметры интерфейса», 0 console/pageerror, overflow нет; скриншоты `/tmp/live-awg2-{1280,375}.png`.
 - Не проверено: OpenWrt-стенд (изменения платформенные; юнит-тесты `platform=openwrt`/`custom` зелёные), полный `cargo test` всего workspace (пре-существующие падения вне change).
+
+
+## Unified bindings + preflight (2026-12-15, rust36)
+
+- `firmware::apply_bindings` / `matching_interface`: profile is bound to live Keenetic `nwg*` by server public key; off Keenetic stored `nwg*` reverts to `awg{i}`. Wired into `profile_status` and `restore`.
+- Live Keenetic after deploy `2.0.0-ea-1+rust36`: `awg2 -> nwg2`, `awg4 -> nwg4` rewritten in `awg.json`; no `amneziawg-go` duplicates spawned.
+- Preflight (`/api/system/preflight`) adds DNS-server and `nfqws2` checks; engine check reports selected backend: kernel `kmod-amneziawg` preferred, then `amneziawg-go`. There is no Rust AWG engine in this build; the Rust-first request cannot be satisfied without implementing one.
+- Caveat: creating a connection still does not create a firmware `WireguardN` via `ndmc`; firmware-only tunnels without a matching profile are not shown as synthetic list rows.

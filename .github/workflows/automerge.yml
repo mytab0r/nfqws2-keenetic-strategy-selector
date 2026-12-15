@@ -9,19 +9,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: automerge-pr-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 # Watches required CI checks (rust, frontend) on the PR head SHA and squash-merges
 # once they are green and the PR checklist has no unchecked boxes. Never checks
 # out or executes PR code.
 
 jobs:
   automerge:
-    if: >-
-      !github.event.pull_request.draft &&
-      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 70
     env:

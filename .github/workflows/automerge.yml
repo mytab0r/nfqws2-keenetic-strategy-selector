@@ -1,14 +1,116 @@
 name: Auto-merge
+# Must live on the default branch (main): GitHub only triggers pull_request_target for workflow files present here.
+
 on:
-  workflow_dispatch:
   pull_request_target:
+    branches: [n2s]
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
   contents: read
 
+concurrency:
+  group: automerge-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# Watches required CI checks (rust, frontend) on the PR head SHA and squash-merges
+# once they are green and the PR checklist has no unchecked boxes. Never checks
+# out or executes PR code.
+
 jobs:
   automerge:
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-      - run: echo ok
+      - name: Wait for required checks and merge
+        shell: bash
+        env:
+          EVENT_PATH: ${{ github.event_path }}
+        run: |
+          set -euo pipefail
+          summary() { printf '%s\n' "$*" >> "$GITHUB_STEP_SUMMARY"; }
+
+          if [ -z "${GH_TOKEN:-}" ]; then
+            summary "Automerge failed: AUTOMERGE_TOKEN secret is not configured"
+            exit 1
+          fi
+
+          body=$(jq -r '.pull_request.body // ""' "$EVENT_PATH")
+          if printf '%s\n' "$body" | grep -Eq '^[[:space:]]*[-*+][[:space:]]+\[ \]'; then
+            summary "Automerge skipped: PR checklist has unchecked items."
+            exit 0
+          fi
+
+          required="rust frontend"
+          deadline=$(( $(date +%s) + 3600 ))
+
+          while :; do
+            pr=$(gh api "repos/$REPO/pulls/$PR")
+            state=$(jq -r '.state' <<<"$pr")
+            draft=$(jq -r '.draft' <<<"$pr")
+            live_sha=$(jq -r '.head.sha' <<<"$pr")
+            if [ "$state" != "open" ] || [ "$draft" = "true" ] || [ "$live_sha" != "$HEAD_SHA" ]; then
+              summary "Automerge skipped: PR no longer matches this run (state=$state draft=$draft sha_changed=$([ "$live_sha" != "$HEAD_SHA" ] && echo true || echo false))."
+              exit 0
+            fi
+
+            checks=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?filter=latest&per_page=100")
+            pending=""
+            failed=""
+            for name in $required; do
+              result=$(jq -r --arg n "$name" '
+                [.check_runs[] | select(.name == $n)] | sort_by(.started_at // "") | last
+                | if . == null then "missing none" else "\(.status) \(.conclusion // "none")" end
+              ' <<<"$checks")
+              status=${result%% *}
+              conclusion=${result#* }
+              if [ "$status" = "completed" ]; then
+                case "$conclusion" in
+                  success) ;;
+                  *) failed="$failed $name($conclusion)" ;;
+                esac
+              elif [ "$status" = "missing" ] || [ "$status" = "queued" ] || [ "$status" = "in_progress" ] || [ "$status" = "pending" ] || [ "$status" = "requested" ] || [ "$status" = "waiting" ]; then
+                pending="$pending $name($status)"
+              else
+                failed="$failed $name($status/$conclusion)"
+              fi
+            done
+
+            if [ -n "$failed" ]; then
+              summary "Automerge skipped: required checks did not succeed:$failed."
+              exit 0
+            fi
+
+            if [ -z "$pending" ]; then
+              mergeable=$(jq -r '.mergeable // "null"' <<<"$pr")
+              if [ "$mergeable" = "true" ]; then
+                merge_err=""
+                if ! merge_err=$(gh api -X PUT "repos/$REPO/pulls/$PR/merge" \
+                  -f sha="$HEAD_SHA" -f merge_method=squash 2>&1); then
+                  summary "Automerge failed: merge request rejected for PR #$PR ($HEAD_SHA): $merge_err"
+                  exit 1
+                fi
+                summary "Automerge merged PR #$PR ($HEAD_SHA) with squash."
+                exit 0
+              elif [ "$mergeable" = "false" ]; then
+                summary "Automerge skipped: PR is not mergeable (conflict)."
+                exit 0
+              fi
+              pending=" mergeable(computing)"
+            fi
+
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              summary "Automerge skipped: deadline reached while waiting for:$pending."
+              exit 0
+            fi
+            echo "Waiting for:$pending"
+            sleep 25
+          done

@@ -57,3 +57,18 @@ Headless `/usr/bin/chromium` через `puppeteer-core` (уже в `frontend/`)
 - Live Keenetic after deploy `2.0.0-ea-1+rust36`: `awg2 -> nwg2`, `awg4 -> nwg4` rewritten in `awg.json`; no `amneziawg-go` duplicates spawned.
 - Preflight (`/api/system/preflight`) adds DNS-server and `nfqws2` checks; engine check reports selected backend: kernel `kmod-amneziawg` preferred, then `amneziawg-go`. There is no Rust AWG engine in this build; the Rust-first request cannot be satisfied without implementing one.
 - Caveat: creating a connection still does not create a firmware `WireguardN` via `ndmc`; firmware-only tunnels without a matching profile are not shown as synthetic list rows.
+
+## Silent deps + restart bypass fix (2026-12-15, rust39/rust40)
+
+- `packaging/compact/deps.sh` (new, executable) silently reconciles dnsmasq, `nfqws2-keenetic` feed/package and `amneziawg-go` (SHA256-checked GitHub asset); invoked from `compact/postinst`, `openwrt/postinst`, `packaging/install.sh`, shipped in compact feed. Best effort, exits 0 on warnings; download timeout 45s.
+- Emulator (OpenWrt 24.10.8): removed `nfqws2-keenetic` (upstream postrm asks read; removed), ran `deps.sh` -> configured feed, installed `nfqws2-keenetic` (`/usr/bin/nfqws2` + init), engine download failed due blocked GitHub (logged warning, rc=0). Ports after install: dnsmasq :53, uhttpd :80/:443, dropbear :22; no conflicts.
+- Router: `deps.sh` ran rc=0 (dnsmasq, nfqws2, amneziawg-go already present).
+- Bypass fix (`rust/panel/src/engine/bypass.rs`): `refresh_transport` no longer silently returns when helper is missing. It creates `nfqws-strategy-bypass.sh`, persists init/netfilter/uci hook, writes transport manifest and runs the helper for families whose `nfqws_pre/nfqws_post` chains exist. `cargo test -p nfqws2-strategy bypass::` -> 17 passed, 0 failed, 1 ignored (new test `missing_bypass_helper_is_bootstrapped_before_engine_start`).
+- `firmware::apply_bindings`: validates current `nwg*` peer key; foreign firmware binding moves to free `awgN`.
+
+## rust41: Keenetic `iptables -w` и живой bootstrap (2026-12-15)
+
+- `bypass.rs`: проверка `nfqws_post/nfqws_pre` использует `iptables -w` без числового аргумента (обёртка Keenetic отвергает `-w 2`). Тест `missing_bypass_helper_is_bootstrapped_before_engine_start` подтверждает создание helper/hook/manifest и запуск helper для обоих семейств: 17 passed, 0 failed, 1 ignored.
+- Живой Keenetic, `2.0.0-ea-1+rust41`: после `opkg install --force-reinstall` helper и hook созданы автоматически при старте панели, `nfqws2_bypass` содержит ACCEPT для UDP endpoint; `amneziawg-go -f awg1` запущен без ручного «Применить списки».
+- Восстановлен `/opt/etc/init.d/S52nfqws2-strategy` (отсутствовал после удаления/переустановки), панель слушает 8090.
+- Оставшаяся ошибка `awg1: у пира нет свежего рукопожатия` относится к профилю Cloudflare WARP `awg-10ea4ad60a64`: при исходящих UDP-пакетах на `162.159.195.5:2408` и :443 (включая тест без AWG-обфускации) входящих нет; маршрутизация обоснованно ждёт handshake. Рабочий firmware-туннель `nwg4` (`amneziawg_de`) имеет свежий handshake. Это состояние внешнего endpoint/профиля, не ошибка bootstrap.

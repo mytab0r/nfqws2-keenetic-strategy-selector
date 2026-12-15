@@ -167,6 +167,7 @@ def build(args):
                          ROOT / "rust/auth/LICENSE-crypt", 0o644))
         base.extend((f"{LIB}/{script}.sh", ROOT / "packaging" / f"{script}.sh", 0o755)
                     for script in ("install", "uninstall"))
+        base.append((f"{LIB}/deps.sh", ROOT / "packaging/compact/deps.sh", 0o755))
         base_hooks = ("preinst", "postinst", "prerm") if native and not sdk_arch else ("postinst", "prerm")
         records = [package(stage, BASE, args.version, args.arch, "Compact router panel",
                                 base, hooks=base_hooks)]

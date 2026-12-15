@@ -1271,6 +1271,10 @@ if [ "$PLATFORM" = entware ] && [ -x "$BIN" ] &&
 fi
 if [ "$profile" = compact ]; then
   stage_compact "$stage/n2s" || die "compact feed install failed; check the configured feed, architecture and matching module versions"
+  deps_script="${COMPACT_BIN%/*}/deps.sh"
+  if [ -x "$deps_script" ]; then
+    "$deps_script" || say "dependency reconciliation finished with warnings"
+  fi
 elif [ -n "${N2S_BIN_SRC:-}" ]; then
   say "using local binary $N2S_BIN_SRC (skipping download)"
   cp "$N2S_BIN_SRC" "$stage/n2s"

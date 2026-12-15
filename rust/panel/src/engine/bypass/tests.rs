@@ -1,6 +1,8 @@
 use super::*;
 use std::{collections::HashMap, fs, sync::Mutex};
 
+static REFRESH_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 #[derive(Default)]
 struct Mock {
     calls: Mutex<Vec<Vec<String>>>,
@@ -123,6 +125,7 @@ fn refresh_uses_exact_tuples_and_keeps_other_publishers() {
 
 #[test]
 fn manually_stopped_engine_refreshes_only_the_manifest_and_defers_when_store_is_busy() {
+    let _serial = REFRESH_TEST_LOCK.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
     let cfg = Config::from_resolver(&Resolver::new_at(root.path()));
     let dir = conf_dir(&cfg).unwrap();
@@ -167,6 +170,32 @@ fn manually_stopped_engine_refreshes_only_the_manifest_and_defers_when_store_is_
     assert_eq!(fs::read_to_string(dir.join(CACHE)).unwrap(), "192.0.2.1\n");
     assert!(manual_off(&state.store).unwrap());
     assert!(runner.calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn missing_bypass_helper_is_bootstrapped_before_engine_start() {
+    let _serial = REFRESH_TEST_LOCK.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let cfg = Config::from_resolver(&Resolver::new_at(root.path()));
+    let dir = conf_dir(&cfg).unwrap();
+    fs::create_dir_all(&dir).unwrap();
+    let init = PathBuf::from(&cfg.nfqws2_init);
+    fs::create_dir_all(init.parent().unwrap()).unwrap();
+    fs::write(&init, "#!/bin/sh\nsystem_config() { :; }\n  system_config\n").unwrap();
+    let state = crate::http::AppState::open(cfg, root.path(), true).unwrap();
+    let proof = TransportBypassProof {
+        endpoint: "198.51.100.9:990".parse().unwrap(),
+        inherited: &[],
+        deadline: Instant::now() + Duration::from_secs(5),
+    };
+    let runner = Mock::default();
+    refresh_transport(&state, proof, root.path(), &runner).unwrap();
+    assert!(dir.join(HELPER).is_file());
+    assert!(fs::read_to_string(&init).unwrap().contains("nfqws-strategy-bypass.sh"));
+    assert!(fs::read_to_string(dir.join(TRANSPORTS)).unwrap().contains("198.51.100.9 990"));
+    let calls = runner.calls.lock().unwrap();
+    assert!(calls.iter().any(|c| c[0].ends_with(HELPER) && c[1] == "iptables"));
+    assert!(calls.iter().any(|c| c[0].ends_with(HELPER) && c[1] == "ip6tables"));
 }
 
 #[test]

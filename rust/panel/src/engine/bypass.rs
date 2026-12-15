@@ -100,9 +100,6 @@ fn refresh_transport(
     }
     let dir = conf_dir(&s.config)?;
     let helper = dir.join(HELPER);
-    if !helper.try_exists()? {
-        return Ok(());
-    }
     // AWG recovery already holds its operation lock. The engine can be
     // applying lists while it waits for a snapshot from that same manager.
     let _engine = OPERATIONS
@@ -117,6 +114,41 @@ fn refresh_transport(
     let manifest = dir.join(TRANSPORTS);
     let old = files::read(&manifest, TRANSPORT_MANIFEST_LIMIT)?;
     let next = refresh_manifest(old.as_deref().unwrap_or_default(), &saved, proof)?;
+    if !helper.try_exists()? {
+        // A fresh install or restored config has no bypass helper yet. The
+        // nfqws2 firewall queues VPN endpoints, so install the hook and
+        // transport-only exemption now instead of waiting for a manual apply.
+        let init = Path::new(&s.config.nfqws2_init);
+        if !init.try_exists()? {
+            return Ok(());
+        }
+        hooks::helper(&helper)?;
+        hooks::persist(
+            &dir,
+            init,
+            &helper,
+            Resolver::current().platform(),
+            runner,
+            proof.deadline,
+        )?;
+        files::write(&manifest, &next, 0o600, old.as_deref())?;
+        if !off {
+            let helper = helper
+                .to_str()
+                .ok_or_else(|| io::Error::other("некорректный путь NFQUEUE helper"))?;
+            for family in ["iptables", "ip6tables"] {
+                let parents = ["nfqws_post", "nfqws_pre"].iter().all(|chain| {
+                    runner
+                        .run(family, &["-w", "-t", "mangle", "-S", *chain], proof.deadline)
+                        .is_ok()
+                });
+                if parents {
+                    runner.run(helper, &[family], proof.deadline)?;
+                }
+            }
+        }
+        return Ok(());
+    }
     hooks::refresh_transport(
         hooks::TransportRefresh {
             root,

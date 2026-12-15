@@ -20,7 +20,8 @@ This document defines the branch conventions, merge rules, and agent ownership m
 - `allow_auto_merge: true` — enabled on the repository.
 - `delete_branch_on_merge: true` — enabled on the repository.
 - Auto-merge **may only be turned on** for a PR whose required checks are green.
-- Auto-merge is performed by `.github/workflows/automerge.yml` (`pull_request_target` on `n2s`): it waits for `rust` and `frontend` check-runs on the PR head SHA to succeed, requires the PR checklist in the body to have no unchecked boxes, and then squash-merges with the head SHA pinned. Unticked checklists or failed checks are skipped without merging (visible in the step summary). Merge/API operations use the owner's personal token from repo secret `AUTOMERGE_TOKEN` (never the bot `github.token`); if the secret is missing the workflow fails without merging.
+- Auto-merge is performed by `.github/workflows/automerge.yml` (`pull_request` on `n2s`): it waits for `rust` and `frontend` check-runs on the PR head SHA to succeed, requires the PR checklist in the body to have no unchecked boxes, and then squash-merges with the head SHA pinned. Unticked checklists or failed checks are skipped without merging (visible in the step summary). Merge/API operations use the owner's personal token from repo secret `AUTOMERGE_TOKEN` (never the bot `github.token`); if the secret is missing the workflow fails without merging.
+- Триггер — `pull_request` (не `pull_request_target`): в этом форке `pull_request_target` падает со `startup_failure`; job выполняется только для веток этого же репозитория (`head.repo.full_name == github.repository`), форки без секретов.
 - No branch protection or rulesets that could block pushes to `n2s` or `gh-pages`.
 - No merge queue.
 

@@ -1,7 +1,9 @@
 name: Auto-merge
 
+# pull_request, not pull_request_target: the latter fails with startup_failure in this fork.
+# The job runs only for same-repo branches (head.repo.full_name == github.repository); forks lack secrets.
 on:
-  pull_request_target:
+  pull_request:
     branches: [n2s]
     types: [opened, synchronize, reopened, edited, ready_for_review]
 

@@ -124,6 +124,7 @@ pub(super) fn preflight_nested_mtu(
 }
 struct Owner {
     root: PathBuf,
+    warp_endpoint: Option<String>,
     socket: PathBuf,
     tx_packets: PathBuf,
     pid: u32,
@@ -260,6 +261,9 @@ impl Owner {
 impl Tunnel for Owner {
     fn resumed(&self) -> bool {
         self.resumed
+    }
+    fn warp_endpoint(&self) -> Option<String> {
+        self.warp_endpoint.clone()
     }
     fn detach(&mut self) -> io::Result<()> {
         if self.temporary.is_some() {
@@ -1016,6 +1020,7 @@ pub(super) fn resume_after_edit(
         .transpose()?;
     let owner = Owner {
         root: runtime.root.clone(),
+        warp_endpoint: None,
         tx_packets: runtime
             .root
             .join("sys/class/net")
@@ -1414,9 +1419,74 @@ fn start_kernel(
     }
 }
 
+pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::Result<String> {
+    let mut attempts = 0usize;
+    let mut failures: Vec<String> = Vec::new();
+    for candidate in super::warp_endpoint_candidates(&spec.endpoint) {
+        let addr = match resolve_endpoint(&candidate) {
+            Ok(addr) => addr,
+            Err(e) => {
+                failures.push(format!("{candidate}: resolve: {e}"));
+                continue;
+            }
+        };
+        attempts += 1;
+        let message = uapi_message(&spec.conf, addr)?;
+        let since = crate::now();
+        let response = match request(socket, message.as_bytes(), Duration::from_secs(3), Some(pid)) {
+            Ok(response) => response,
+            Err(e) => {
+                failures.push(format!("{addr}: uapi: {e}"));
+                continue;
+            }
+        };
+        if response != b"errno=0\n\n" {
+            failures.push(format!(
+                "{addr}: reject {}",
+                String::from_utf8_lossy(&response).trim()
+            ));
+            continue;
+        }
+        let deadline = Instant::now() + Duration::from_millis(1800);
+        let mut observed = (None, 0u64);
+        loop {
+            thread::sleep(Duration::from_millis(180));
+            if let Ok(response) =
+                request(socket, b"get=1\n\n", Duration::from_millis(700), Some(pid))
+            {
+                let text = String::from_utf8_lossy(&response);
+                let endpoint = text
+                    .lines()
+                    .find_map(|line| line.strip_prefix("endpoint="))
+                    .and_then(|value| value.parse::<SocketAddr>().ok());
+                let handshake = text
+                    .lines()
+                    .find_map(|line| line.strip_prefix("last_handshake_time_sec="))
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(0);
+                observed = (endpoint, handshake);
+                if endpoint == Some(addr) && handshake >= since && handshake > 0 {
+                    eprintln!("WARP endpoint selected: {addr}");
+                    return Ok(addr.to_string());
+                }
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+        }
+        failures.push(format!(
+            "{addr}: no handshake endpoint={:?} hs={} since={since}",
+            observed.0, observed.1
+        ));
+    }
+    let detail = failures.join("; ");
+    Err(invalid(&format!(
+        "WARP endpoint: no fresh handshake after {attempts} probes: {detail}"
+    )))
+}
 pub(super) fn start(
     runtime: &Runtime,
-    spec: Spec,
+    mut spec: Spec,
     wan: &[String],
     temporary: bool,
     require_direct_mark: bool,
@@ -1506,6 +1576,7 @@ pub(super) fn start(
         message.insert_str("set=1\n".len(), &format!("fwmark={mark}\n"));
     }
     let mut marker = marker;
+    let mut warp_endpoint = None;
     // The launcher terminates an unclaimed engine on panel death. Publish the
     // boot-scoped proof before allowing the engine to outlive its launcher.
     let started = (|| {
@@ -1519,6 +1590,14 @@ pub(super) fn start(
             &message,
             &mut marker,
         )?;
+        if spec.warp_probe && spec.outer.is_none() {
+            let selected = probe_warp_endpoint(&spec, &socket, launch.pid())?;
+            if selected != spec.endpoint.trim() {
+                spec.conf = super::set_conf_endpoint(&spec.conf, &selected)?;
+                spec.endpoint = selected.clone();
+            }
+            warp_endpoint = Some(selected);
+        }
         let r = receipt::Receipt::capture(
             runtime,
             &spec,
@@ -1550,6 +1629,7 @@ pub(super) fn start(
     };
     let mut owner = Owner {
         root: runtime.root.clone(),
+        warp_endpoint,
         pid: proof.pid,
         socket,
         tx_packets,
@@ -1647,6 +1727,7 @@ mod tests {
         proof.persist(&socket).unwrap();
         let owner = Owner {
             root: "/".into(),
+            warp_endpoint: None,
             pid: child.id(),
             tx_packets: "/sys/class/net/awg0/statistics/tx_packets".into(),
             peer_hex: keys[1].trim_start_matches("public_key=").into(),
@@ -1733,6 +1814,7 @@ mod tests {
         });
         let mut owner = Owner {
             socket,
+            warp_endpoint: None,
             tx_packets,
             pid: std::process::id(),
             peer_hex: "test-peer".into(),
@@ -1871,6 +1953,7 @@ mod tests {
                 endpoint: "192.0.2.10:443".into(),
                 outer: None,
                 permanent: false,
+                warp_probe: false,
             }
         }
 

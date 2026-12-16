@@ -159,6 +159,172 @@ fn resolve_endpoint(text: &str) -> io::Result<std::net::SocketAddr> {
     crate::endpoint::resolve_client_endpoint(text, Instant::now() + Duration::from_secs(5))
 }
 
+fn normalize_warp_endpoint(text: &str) -> Option<(String, u16)> {
+    let (host, port) = conf::endpoint(text.trim()).ok()?;
+    Some((host.trim_matches(|c| c == '[' || c == ']').to_owned(), port))
+}
+
+fn join_warp_endpoint(host: &str, port: u16) -> String {
+    if host.parse::<std::net::Ipv6Addr>().is_ok() {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+fn warp_port_rank(port: u16) -> u8 {
+    match port {
+        2408 => 0,
+        500 => 1,
+        1701 => 2,
+        4500 => 3,
+        8886 => 4,
+        10 => 5,
+        _ => 6,
+    }
+}
+
+fn warp_endpoint_candidates(current: &str) -> Vec<String> {
+    use std::collections::HashSet;
+    const BOOTSTRAP: [&str; 11] = [
+        "188.114.97.100:2408",
+        "188.114.96.100:2408",
+        "162.159.193.1:2408",
+        "162.159.192.1:2408",
+        "162.159.193.10:2408",
+        "162.159.195.100:2408",
+        "162.159.195.250:2408",
+        "162.159.195.50:2408",
+        "162.159.193.100:2408",
+        "162.159.195.1:2408",
+        "engage.cloudflareclient.com:2408",
+    ];
+    fn add(out: &mut Vec<String>, seen: &mut HashSet<String>, endpoint: String) {
+        if seen.insert(endpoint.to_ascii_lowercase()) {
+            out.push(endpoint);
+        }
+    }
+    let parsed = normalize_warp_endpoint(current);
+    let normalized = parsed
+        .as_ref()
+        .map(|(host, port)| join_warp_endpoint(host, *port));
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    if let Some(current) = &normalized {
+        if !current.ends_with(":2408") {
+            add(&mut out, &mut seen, current.clone());
+        }
+    }
+    for endpoint in BOOTSTRAP {
+        add(&mut out, &mut seen, endpoint.to_owned());
+    }
+    let mut hosts: Vec<String> = Vec::new();
+    let push_host = |host: &str, hosts: &mut Vec<String>| {
+        let host = host.trim().trim_matches(|c| c == '[' || c == ']');
+        if !host.is_empty() && !hosts.iter().any(|h| h.eq_ignore_ascii_case(host)) {
+            hosts.push(host.to_owned());
+        }
+    };
+    if let Some((host, _)) = &parsed {
+        push_host(host, &mut hosts);
+    }
+    push_host("engage.cloudflareclient.com", &mut hosts);
+    const OCTETS: [u8; 21] = [
+        1, 2, 3, 4, 5, 8, 10, 16, 20, 32, 50, 64, 80, 100, 128, 150, 180, 200, 220, 240, 250,
+    ];
+    for prefix in [
+        "162.159.193",
+        "162.159.192",
+        "162.159.195",
+        "188.114.96",
+        "188.114.97",
+    ] {
+        for octet in OCTETS {
+            push_host(&format!("{prefix}.{octet}"), &mut hosts);
+        }
+    }
+    let mut ports: Vec<u16> = Vec::new();
+    let push_port = |port: u16, ports: &mut Vec<u16>| {
+        if port > 0 && !ports.contains(&port) {
+            ports.push(port);
+        }
+    };
+    if let Some((_, port)) = &parsed {
+        push_port(*port, &mut ports);
+    }
+    for port in [2408, 500, 1701, 4500, 8886] {
+        push_port(port, &mut ports);
+    }
+    let mut generated: Vec<(u8, String)> = Vec::new();
+    for host in &hosts {
+        for &port in &ports {
+            let endpoint = join_warp_endpoint(host, port);
+            if conf::endpoint(&endpoint).is_ok() {
+                generated.push((warp_port_rank(port), endpoint));
+            }
+        }
+    }
+    generated.sort_by_key(|(rank, _)| *rank);
+    for (_, endpoint) in generated {
+        add(&mut out, &mut seen, endpoint);
+    }
+    if let Some(current) = normalized {
+        add(&mut out, &mut seen, current);
+    }
+    out.truncate(16);
+    out
+}
+
+pub(super) fn set_conf_endpoint(conf: &str, endpoint: &str) -> io::Result<String> {
+    let mut replaced = false;
+    let lines: Vec<String> = conf
+        .lines()
+        .map(|line| {
+            if !replaced && line.starts_with("Endpoint = ") {
+                replaced = true;
+                format!("Endpoint = {endpoint}")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    if !replaced {
+        return Err(invalid("в конфигурации нет Endpoint"));
+    }
+    let mut out = lines.join("\n");
+    if conf.ends_with('\n') {
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+fn persist_warp_endpoint(
+    db: &Store,
+    id: &str,
+    previous: &str,
+    selected: &str,
+) -> io::Result<()> {
+    edit_document(db, |doc| {
+        let row = doc["servers"]
+            .as_array_mut()
+            .and_then(|rows| rows.iter_mut().find(|row| s(row, "id") == id))
+            .ok_or_else(|| invalid("профиль WARP не найден"))?;
+        let active = if row["applied_config"].is_object() {
+            &row["applied_config"]
+        } else {
+            &row["config"]
+        };
+        if s(active, "endpoint") != previous {
+            return Err(invalid("профиль изменился во время выбора адреса WARP"));
+        }
+        row["config"]["endpoint"] = json!(selected);
+        if row["applied_config"].is_object() {
+            row["applied_config"]["endpoint"] = json!(selected);
+        }
+        Ok(())
+    })
+}
+
 #[derive(Default)]
 pub(crate) struct Clients(
     Mutex<HashMap<String, Managed>>,
@@ -229,6 +395,9 @@ trait Tunnel: Send {
     fn nested_iface(&self) -> Option<&str> {
         None
     }
+    fn warp_endpoint(&self) -> Option<String> {
+        None
+    }
     fn verified_routed_mtu(
         &self,
         _: &Spec,
@@ -281,6 +450,7 @@ struct Spec {
     endpoint: String,
     outer: Option<NestedOuter>,
     permanent: bool,
+    warp_probe: bool,
 }
 #[cfg(any(target_os = "linux", test))]
 fn uapi_message(text: &str, endpoint: std::net::SocketAddr) -> io::Result<String> {
@@ -601,6 +771,12 @@ fn saved_specification_ex(
         endpoint: s(cfg, "endpoint").to_owned(),
         outer: None,
         permanent: cfg["client"]["double_tunnel_mode"] == "permanent",
+        warp_probe: crate::view::warp(cfg)
+            && (cfg["client"]["endpoint_backups"].is_null()
+                || cfg["client"]["endpoint_backups"]
+                    .as_array()
+                    .is_some_and(Vec::is_empty))
+            && cfg["client"]["double_tunnel_mode"] != "permanent",
     })
 }
 /// Validate the independently enabled direct underlay for a permanent native
@@ -1134,16 +1310,27 @@ impl Clients {
         owned.get_mut(id).unwrap().tunnel = tunnel;
         Ok(())
     }
+    #[cfg(test)]
     fn up(
         &self,
         db: &Store,
         id: Option<&str>,
         start: impl FnOnce(Spec) -> io::Result<Box<dyn Tunnel>>,
     ) -> io::Result<()> {
-        self.up_profile(db, id, false, None, false, start)
+        self.up_profile(None, db, id, false, None, false, start)
+    }
+    fn up_runtime(
+        &self,
+        runtime: &Runtime,
+        db: &Store,
+        id: Option<&str>,
+        start: impl FnOnce(Spec) -> io::Result<Box<dyn Tunnel>>,
+    ) -> io::Result<()> {
+        self.up_profile(Some(runtime), db, id, false, None, false, start)
     }
     fn up_profile(
         &self,
+        _runtime: Option<&Runtime>,
         db: &Store,
         id: Option<&str>,
         server: bool,
@@ -1195,7 +1382,7 @@ impl Clients {
         {
             failover::Graph::load(&doc)?;
         }
-        let fingerprint = Sha256::digest(spec.conf.as_bytes()).into();
+        let mut fingerprint: [u8; 32] = Sha256::digest(spec.conf.as_bytes()).into();
         if let Some(running) = owned.get_mut(&spec.id) {
             if running.tunnel.alive() {
                 return if running.iface == spec.iface && running.fingerprint == fingerprint {
@@ -1212,10 +1399,22 @@ impl Clients {
                 };
             }
         }
+        let previous_endpoint = spec.endpoint.clone();
+        let mut spec_before = spec.clone();
+        let mut selected_endpoint = None;
         owned.remove(&spec.id);
         let id = spec.id.clone();
         let iface = spec.iface.clone();
         let mut tunnel = start(spec)?;
+        if let Some(selected) = tunnel.warp_endpoint() {
+            let selected = selected.trim().to_owned();
+            if selected != previous_endpoint.trim() {
+                spec_before.conf = set_conf_endpoint(&spec_before.conf, &selected)?;
+                spec_before.endpoint = selected.clone();
+                fingerprint = Sha256::digest(spec_before.conf.as_bytes()).into();
+                selected_endpoint = Some(selected);
+            }
+        }
         let result = if expected.is_some()
             && !server
             && row["config"]["client"]["rust_managed"] == true
@@ -1238,6 +1437,16 @@ impl Clients {
                 tunnel.stop()?;
             }
             return Err(e);
+        }
+        if let Some(selected) = &selected_endpoint {
+            if let Err(e) = persist_warp_endpoint(db, &id, &previous_endpoint, selected) {
+                if tunnel.resumed() {
+                    tunnel.detach()?;
+                } else {
+                    tunnel.stop()?;
+                }
+                return Err(e);
+            }
         }
         owned.insert(
             id,
@@ -1418,7 +1627,7 @@ impl Runtime {
 
     pub fn client_up(&self, db: &Store, wan: &[String]) -> io::Result<()> {
         self.clients
-            .up(db, None, |spec| self.start_local(spec, wan))
+            .up_runtime(self, db, None, |spec| self.start_local(spec, wan))
     }
     pub fn client_up_with_transport(
         &self,
@@ -1428,7 +1637,7 @@ impl Runtime {
     ) -> io::Result<()> {
         let refresh: &RefreshTransport<'_> = &refresh;
         let inherited = self.collect_transport(db, wan, Some(refresh))?;
-        self.clients.up(db, None, |spec| {
+        self.clients.up_runtime(self, db, None, |spec| {
             self.start_local_prepared(spec, wan, Some(refresh).zip(inherited.as_ref()))
         })
     }
@@ -1522,10 +1731,15 @@ impl Runtime {
         let _deployment = self.deployment_guard()?;
         if enabled {
             let inherited = self.collect_transport(db, wan, refresh)?;
-            self.clients
-                .up_profile(db, Some(id), true, None, false, |spec| {
-                    self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()))
-                })
+            self.clients.up_profile(
+                Some(self),
+                db,
+                Some(id),
+                true,
+                None,
+                false,
+                |spec| self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref())),
+            )
         } else {
             self.clients
                 .down_profile(db, Some(id), true, |iface| self.present(iface))
@@ -1644,6 +1858,7 @@ impl Runtime {
                 }
                 let allow_legacy = self.allow_legacy_keenetic_routed(&doc);
                 if let Err(e) = self.clients.up_profile(
+                    Some(self),
                     db,
                     Some(s(row, "id")),
                     false,
@@ -2654,5 +2869,61 @@ mod tests {
         assert_eq!(saved["config"]["mtu"], new_mtu);
         assert!(pending_routed_mtu(saved).unwrap().is_none());
         assert!(settings::previous_fingerprint(saved).unwrap().is_none());
+    }
+
+    #[test]
+    fn warp_endpoint_candidates_order_and_dedup() {
+        let manual = warp_endpoint_candidates("162.159.193.10:443");
+        assert_eq!(manual.len(), 16);
+        assert_eq!(manual[0], "162.159.193.10:443");
+        assert_eq!(manual[1], "188.114.97.100:2408");
+        assert_eq!(manual[11], "engage.cloudflareclient.com:2408");
+        assert_eq!(manual[12], "162.159.193.2:2408");
+        let mut unique = manual.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), manual.len());
+
+        let default = warp_endpoint_candidates("162.159.193.10:2408");
+        assert_eq!(default.len(), 16);
+        assert_eq!(default[0], "188.114.97.100:2408");
+        assert_eq!(
+            default
+                .iter()
+                .filter(|endpoint| *endpoint == "162.159.193.10:2408")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn warp_conf_endpoint_replacement_is_exact() {
+        let conf = "[Interface]\nPrivateKey = A\n[Peer]\nEndpoint = old.example:2408\nAllowedIPs = 0.0.0.0/0\n";
+        let out = set_conf_endpoint(conf, "192.0.2.5:2408").unwrap();
+        assert!(out.contains("Endpoint = 192.0.2.5:2408\n"));
+        assert!(!out.contains("old.example"));
+        assert_eq!(out.matches("Endpoint = ").count(), 1);
+        assert!(out.ends_with('\n'));
+        assert!(set_conf_endpoint("[Peer]\nAllowedIPs = 0.0.0.0/0\n", "192.0.2.5:2408").is_err());
+    }
+
+    #[test]
+    fn warp_endpoint_persistence_is_guarded() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Store::open(dir.path()).unwrap();
+        crate::import(&db, &crate::tests::input(), "warp").unwrap();
+        let doc = read(&db).unwrap();
+        let row = active(&doc).unwrap();
+        let id = s(row, "id").to_owned();
+        let previous = s(&row["config"], "endpoint").to_owned();
+        persist_warp_endpoint(&db, &id, &previous, "192.0.2.9:2408").unwrap();
+        let doc = read(&db).unwrap();
+        let row = find(&doc, &id).unwrap();
+        assert_eq!(s(&row["config"], "endpoint"), "192.0.2.9:2408");
+        assert!(persist_warp_endpoint(&db, &id, &previous, "192.0.2.10:2408").is_err());
+        assert_eq!(
+            s(&find(&read(&db).unwrap(), &id).unwrap()["config"], "endpoint"),
+            "192.0.2.9:2408"
+        );
     }
 }

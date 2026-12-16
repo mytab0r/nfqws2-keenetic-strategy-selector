@@ -91,6 +91,31 @@ pub fn rejected_arguments(error: &io::Error) -> bool {
         .is_some_and(|exit| exit.status.code() == Some(2))
 }
 
+/// iptables-restore 1.4.21 exits 4 while another xtables user holds the lock.
+pub fn xtables_lock_contention(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .and_then(|source| source.downcast_ref::<CommandExit>())
+        .is_some_and(|exit| exit.status.code() == Some(4))
+}
+
+fn xtables_lock_text(stderr: &str) -> bool {
+    let text = stderr.to_ascii_lowercase();
+    text.contains("xtables lock") || text.contains("another app is currently holding")
+}
+
+const XTABLES_LOCK_RETRIES: usize = 20;
+const XTABLES_LOCK_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+
+fn xtables_retry_delay(attempt: usize, deadline: Instant) -> Option<std::time::Duration> {
+    let now = Instant::now();
+    if attempt + 1 >= XTABLES_LOCK_RETRIES || now >= deadline {
+        return None;
+    }
+    let delay = XTABLES_LOCK_DELAY.min(deadline.saturating_duration_since(now));
+    (!delay.is_zero()).then_some(delay)
+}
+
 #[cfg(target_os = "linux")]
 fn has_keenetic_entware_shell(root: &std::path::Path) -> bool {
     root.join("bin/ndmc").is_file() && root.join("opt/bin/sh").is_file()
@@ -129,10 +154,27 @@ impl Runner for System {
         deadline: Instant,
     ) -> io::Result<String> {
         use std::io::{Seek, Write};
-        let mut file = tempfile::tempfile()?;
-        file.write_all(input)?;
-        file.rewind()?;
-        output_with_file(command(program).args(args), file, deadline, 4 << 20)
+        let mut attempt = 0;
+        let mut lock_error = None;
+        loop {
+            let mut file = tempfile::tempfile()?;
+            file.write_all(input)?;
+            file.rewind()?;
+            match output_with_file(command(program).args(args), file, deadline, 4 << 20) {
+                Err(error) if xtables_lock_contention(&error) => {
+                    let Some(delay) = xtables_retry_delay(attempt, deadline) else {
+                        return Err(lock_error.unwrap_or(error));
+                    };
+                    lock_error = Some(error);
+                    attempt += 1;
+                    std::thread::sleep(delay);
+                }
+                Err(error) if error.kind() == io::ErrorKind::TimedOut && lock_error.is_some() => {
+                    return Err(lock_error.unwrap());
+                }
+                result => return result,
+            }
+        }
     }
     fn run_input_diagnostic(
         &self,
@@ -142,18 +184,63 @@ impl Runner for System {
         deadline: Instant,
     ) -> io::Result<Diagnostic> {
         use std::io::{Seek, Write};
-        let mut file = tempfile::tempfile()?;
-        file.write_all(input)?;
-        file.rewind()?;
-        output_with_file_diagnostic(command(program).args(args), file, deadline, 4 << 20)
+        let mut attempt = 0;
+        let mut lock_output = None;
+        loop {
+            let mut file = tempfile::tempfile()?;
+            file.write_all(input)?;
+            file.rewind()?;
+            let output = match output_with_file_diagnostic(
+                command(program).args(args),
+                file,
+                deadline,
+                4 << 20,
+            ) {
+                Ok(output) => output,
+                Err(error) if error.kind() == io::ErrorKind::TimedOut && lock_output.is_some() => {
+                    return Ok(lock_output.unwrap());
+                }
+                Err(error) => return Err(error),
+            };
+            if !output.success && xtables_lock_text(&output.stderr) {
+                let Some(delay) = xtables_retry_delay(attempt, deadline) else {
+                    return Ok(lock_output.unwrap_or(output));
+                };
+                lock_output = Some(output);
+                attempt += 1;
+                std::thread::sleep(delay);
+            } else {
+                return Ok(output);
+            }
+        }
     }
     fn run(&self, program: &str, args: &[&str], deadline: Instant) -> io::Result<String> {
-        self.run_bounded(
-            program,
-            args,
-            deadline.min(Instant::now() + std::time::Duration::from_secs(8)),
-            4 << 20,
-        )
+        let deadline = deadline.min(Instant::now() + std::time::Duration::from_secs(8));
+        let xtables = matches!(
+            program.rsplit('/').next(),
+            Some("iptables" | "ip6tables" | "iptables-legacy" | "ip6tables-legacy")
+        );
+        if !xtables {
+            return self.run_bounded(program, args, deadline, 4 << 20);
+        }
+        let mut attempt = 0;
+        let mut lock_error = None;
+        loop {
+            match self.run_bounded(program, args, deadline, 4 << 20) {
+                Err(error) if xtables_lock_contention(&error) => {
+                    let Some(delay) = xtables_retry_delay(attempt, deadline) else {
+                        return Err(lock_error.unwrap_or(error));
+                    };
+                    lock_error = Some(error);
+                    attempt += 1;
+                    std::thread::sleep(delay);
+                }
+                Err(error) if error.kind() == io::ErrorKind::TimedOut && lock_error.is_some() => {
+                    return Err(lock_error.unwrap());
+                }
+                result => return result,
+            }
+        }
     }
     fn run_bounded(
         &self,
@@ -447,6 +534,118 @@ mod tests {
         assert!(run(3).is_err());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn input_retries_xtables_lock_contention_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("locked");
+        let script = format!(
+            "if [ ! -f '{}' ]; then touch '{}'; exit 4; fi; cat",
+            marker.display(),
+            marker.display()
+        );
+        let output = System
+            .run_input(
+                "sh",
+                &["-c", &script],
+                b"route input",
+                Instant::now() + Duration::from_secs(3),
+            )
+            .unwrap();
+        assert_eq!(output, "route input");
+        assert!(marker.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn input_retries_respect_the_deadline_and_other_errors_are_immediate() {
+        let started = Instant::now();
+        let err = System
+            .run_input(
+                "sh",
+                &["-c", "exit 4"],
+                b"x",
+                Instant::now() + Duration::from_millis(80),
+            )
+            .unwrap_err();
+        assert!(xtables_lock_contention(&err), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        let started = Instant::now();
+        let err = System
+            .run_input(
+                "sh",
+                &["-c", "exit 3"],
+                b"x",
+                Instant::now() + Duration::from_secs(3),
+            )
+            .unwrap_err();
+        assert!(!xtables_lock_contention(&err), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn diagnostic_retries_xtables_lock_text_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("locked");
+        let script = format!(
+            "if [ ! -f '{}' ]; then touch '{}'; echo 'Another app is currently holding the xtables lock' >&2; exit 4; fi; cat",
+            marker.display(),
+            marker.display()
+        );
+        let output = System
+            .run_input_diagnostic(
+                "sh",
+                &["-c", &script],
+                b"input",
+                Instant::now() + Duration::from_secs(3),
+            )
+            .unwrap();
+        assert!(output.success);
+        assert_eq!(output.stdout, "input");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn run_retries_xtables_lock_only_for_iptables_programs() {
+        use std::os::unix::fs::PermissionsExt;
+        let fake = |name: &str, body: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            (dir, path)
+        };
+        let (_dir, script) = fake(
+            "iptables",
+            "if [ ! -f \"$0.locked\" ]; then touch \"$0.locked\"; exit 4; fi; echo ok",
+        );
+        let output = System
+            .run(
+                script.to_str().unwrap(),
+                &[],
+                Instant::now() + Duration::from_secs(3),
+            )
+            .unwrap();
+        assert_eq!(output.trim(), "ok");
+        assert!(script.parent().unwrap().join("iptables.locked").exists());
+
+        let (_dir, script) = fake("ipset", "echo x >> \"$0.count\"; exit 4");
+        let started = Instant::now();
+        let err = System
+            .run(
+                script.to_str().unwrap(),
+                &[],
+                Instant::now() + Duration::from_secs(3),
+            )
+            .unwrap_err();
+        assert!(xtables_lock_contention(&err), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let attempts =
+            std::fs::read_to_string(script.parent().unwrap().join("ipset.count")).unwrap();
+        assert_eq!(attempts.matches('x').count(), 1, "no retry for {attempts}");
+    }
     #[cfg(target_os = "linux")]
     #[test]
     fn entware_shell_selection_requires_keenetic_and_an_installed_shell() {

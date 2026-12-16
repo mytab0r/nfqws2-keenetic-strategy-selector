@@ -57,7 +57,7 @@ class Recipe:
             # The firmware supplies the appropriate iptables implementation
             # (fw3 legacy or the fw4 nftables compatibility frontend).
             dependencies.extend(("ip-full", "iptables"))
-        exact = [BASE, *pinned] if name != BASE else []
+        exact = list(pinned)
         # The SDK supplies VERSION when it evaluates each package. Use the
         # native revision syntax even on opkg SDKs predating the "-r" prefix.
         self.definitions.append(f"PINNED_{name}=" + ", ".join(f"{pkg} (=$(VERSION))" for pkg in exact))

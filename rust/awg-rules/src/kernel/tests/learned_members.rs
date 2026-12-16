@@ -208,3 +208,54 @@ fn self_resolved_zone_name_becomes_a_route() {
     let forward = |src, dst| f.0.lock().unwrap().forward(src, dst).to_owned();
     assert_eq!(forward("192.168.1.50", "198.51.100.7"), "awg0");
 }
+
+/// A background learned cleanup may expire a member between Apply and Commit.
+/// The temporary route is gone and the journal member is gone too, but Commit
+/// must still confirm the live trial instead of failing on the old snapshot.
+#[test]
+fn commit_after_background_learned_cleanup_succeeds() {
+    let (_tmp, db, f) = fixture();
+    let now = nfqws2_awg_profile::now();
+    action(&db, &f, Operation::Apply, now).unwrap();
+    let learned_ip: IpAddr = "198.51.100.55".parse().unwrap();
+    learn_answer(
+        &db,
+        &f,
+        Answer {
+            revision: observation(&db).unwrap().unwrap().revision,
+            zone: 0,
+            addresses: &[learned_ip],
+            ttl: 300,
+            qtype: 1,
+        },
+        peer,
+        || Ok(()),
+    )
+    .unwrap();
+    assert_eq!(path(&f, "198.51.100.55"), "awg0");
+
+    // Background cleanup: the lease expires, then an empty DNS answer triggers
+    // the same learned rebuild that removes the temporary route.
+    let mut journal = Journal::read(&db).unwrap();
+    journal.installed.learned.as_mut().unwrap().members[0].until = 0;
+    db.transaction(|tx| tx.save_runtime_bounded(RECEIPT, &journal, RECEIPT_LIMIT))
+        .unwrap();
+    learn_answer(
+        &db,
+        &f,
+        Answer {
+            revision: observation(&db).unwrap().unwrap().revision,
+            zone: 0,
+            addresses: &[],
+            ttl: 1,
+            qtype: 1,
+        },
+        peer,
+        || Ok(()),
+    )
+    .unwrap();
+    assert_eq!(path(&f, "198.51.100.55"), "wan0");
+    assert!(Journal::read(&db).unwrap().installed.learned.as_ref().unwrap().members.is_empty());
+
+    action(&db, &f, Operation::Commit, now).unwrap();
+}

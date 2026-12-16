@@ -854,7 +854,7 @@ impl Runtime {
         if need_start {
             let started = (|| {
                 let inherited = self.collect_transport(db, wan, refresh)?;
-                self.clients.up(db, Some(id), |spec| {
+                self.clients.up_runtime(self, db, Some(id), |spec| {
                     self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()))
                 })
             })();

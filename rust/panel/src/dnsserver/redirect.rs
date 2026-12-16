@@ -289,6 +289,76 @@ fn bind(name: &str, index: u32, port: u16) -> io::Result<Bound> {
     }
 }
 impl Listeners {
+    /// Rebind the wanted set of listeners. A rebind keeps the old sockets until
+    /// the new ones bind, because two sockets cannot hold one device port; if
+    /// the first bind loses that race the old sockets are closed and tried once
+    /// more, and a second failure is reported with DNS down for that device.
+    async fn rebind(
+        &mut self,
+        wanted: BTreeSet<&str>,
+        observer: &Arc<Observer>,
+        live: Option<&Arc<RwLock<Arc<Engine>>>>,
+    ) -> io::Result<()> {
+        let mut additions = Vec::new();
+        for name in &wanted {
+            let index = interface(name)?;
+            if !self.0.get(*name).is_some_and(|l| {
+                l.ifindex == index && l.routed == live.is_some() && !l.job.is_finished()
+            }) {
+                additions.push((*name, index));
+            }
+        }
+        let mut retired = Vec::new();
+        for (name, index) in additions {
+            let sockets = match bind(name, index, 5354) {
+                Ok(sockets) => sockets,
+                Err(_) if self.0.contains_key(name) => {
+                    let mut previous = self.0.remove(name).unwrap();
+                    previous.job.abort();
+                    let _ = (&mut previous.job).await;
+                    bind(name, index, 5354)?
+                }
+                Err(error) => return Err(error),
+            };
+            let bridge = (name != "lo").then(|| Arc::from(name));
+            let job = tokio::spawn(sockets.serve(match live {
+                Some(live) => Handler::Bridge {
+                    live: live.to_owned(),
+                    firmware: FIRMWARE_RESOLVER,
+                    observer: observer.clone(),
+                },
+                None => Handler::Intercept {
+                    upstream: FIRMWARE_RESOLVER,
+                    observer: observer.clone(),
+                    bridge,
+                },
+            }));
+            if let Some(previous) = self.0.insert(name.to_string(), Listener {
+                ifindex: index,
+                routed: live.is_some(),
+                job,
+            }) {
+                retired.push(previous);
+            }
+        }
+        let removed: Vec<_> = self
+            .0
+            .keys()
+            .filter(|name| !wanted.contains(name.as_str()))
+            .cloned()
+            .collect();
+        for name in removed {
+            if let Some(previous) = self.0.remove(&name) {
+                retired.push(previous);
+            }
+        }
+        for mut previous in retired {
+            previous.job.abort();
+            let _ = (&mut previous.job).await;
+        }
+        Ok(())
+    }
+
     pub(super) fn active(&self) -> bool {
         self.0
             .iter()
@@ -314,54 +384,7 @@ impl Listeners {
         if !wanted.is_empty() {
             wanted.insert("lo");
         }
-        let mut additions = Vec::new();
-        for name in &wanted {
-            let index = interface(name)?;
-            if !self.0.get(*name).is_some_and(|l| {
-                l.ifindex == index && l.routed == live.is_some() && !l.job.is_finished()
-            }) {
-                additions.push((name.to_string(), index, bind(name, index, 5354)?));
-            }
-        }
-        // Keep serving the old set of bridges until every new socket is bound.
-        let mut retired = Vec::new();
-        for (name, ifindex, sockets) in additions {
-            let bridge = (name != "lo").then(|| Arc::from(name.as_str()));
-            let job = tokio::spawn(sockets.serve(match &live {
-                Some(live) => Handler::Bridge {
-                    live: live.clone(),
-                    firmware: FIRMWARE_RESOLVER,
-                    observer: observer.clone(),
-                },
-                None => Handler::Intercept {
-                    upstream: FIRMWARE_RESOLVER,
-                    observer: observer.clone(),
-                    bridge,
-                },
-            }));
-            let routed = live.is_some();
-            if let Some(previous) = self
-                .0
-                .insert(name, Listener { ifindex, routed, job })
-            {
-                retired.push(previous);
-            }
-        }
-        let removed: Vec<_> = self
-            .0
-            .keys()
-            .filter(|name| !wanted.contains(name.as_str()))
-            .cloned()
-            .collect();
-        for name in removed {
-            if let Some(previous) = self.0.remove(&name) {
-                retired.push(previous);
-            }
-        }
-        for mut previous in retired {
-            previous.job.abort();
-            let _ = (&mut previous.job).await;
-        }
+        self.rebind(wanted, observer, live.as_ref()).await?;
         let bridges = bridges.to_vec();
         tokio::task::spawn_blocking(move || {
             reconcile_dns_redirect(&nfqws2_router_command::System, &bridges)
@@ -494,6 +517,34 @@ mod tests {
         }
         assert!(dns.routing_nameserver().is_err());
         assert!(dns.archive_resolver().is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn reconcile_rebinds_a_device_without_losing_its_port() {
+        use crate::dnsserver::{config, runtime::Diagnostics, shadow, vpn};
+        let mut raw = config::defaults();
+        raw["scheduler_enabled"] = serde_json::json!(false);
+        raw["awg_fallback"] = serde_json::json!("off");
+        let observers = Arc::new(Observer::default());
+        let mut listeners = Listeners::default();
+        let mut wanted = BTreeSet::new();
+        wanted.insert("lo");
+        listeners.rebind(wanted.clone(), &observers, None).await.unwrap();
+        // The engine handle replaces every listener on the same device port.
+        let engine = Engine::new(
+            config::Config::from_value(&raw).unwrap(),
+            Arc::new(std::sync::Mutex::new(Diagnostics::new(false))),
+            Default::default(),
+            shadow::Environment::unavailable(),
+            Arc::new(vpn::Source::with(|| Ok(Vec::new()))),
+            observers.clone(),
+        );
+        listeners
+            .rebind(wanted, &observers, Some(&Arc::new(RwLock::new(engine))))
+            .await
+            .unwrap();
+        assert!(listeners.0["lo"].routed);
     }
 
     #[cfg(target_os = "linux")]

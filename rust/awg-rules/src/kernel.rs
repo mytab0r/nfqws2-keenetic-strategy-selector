@@ -205,8 +205,42 @@ use std::{
 };
 
 const RECEIPT: &str = "awg-static-ipv4.json";
+const ROUTING_WARNING: &str = "awg-routing-warning.json";
 const LEGACY_PREPARATIONS: usize = 4;
 const TRIAL: u64 = 90;
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+struct RoutingWarning {
+    tunnels: Vec<String>,
+}
+
+fn persist_routing_warning(tx: &Transaction<'_>, tunnels: &[String]) -> io::Result<()> {
+    if tunnels.is_empty() {
+        match tx.delete_runtime(ROUTING_WARNING) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    } else {
+        tx.save_runtime_bounded(
+            ROUTING_WARNING,
+            &RoutingWarning {
+                tunnels: tunnels.to_vec(),
+            },
+            4096,
+        )
+    }
+}
+
+fn routing_warning(db: &Store) -> Option<String> {
+    let warning = db.read_runtime::<RoutingWarning>(ROUTING_WARNING, 4096).ok()?;
+    (!warning.tunnels.is_empty()).then(|| {
+        format!(
+            "пропущены зоны с недоступным туннелем: {}",
+            warning.tunnels.join(", ")
+        )
+    })
+}
 impl Journal {
     fn read(db: &Store) -> io::Result<Self> {
         let journal: Self = match db.read_runtime(RECEIPT, RECEIPT_LIMIT) {
@@ -316,15 +350,17 @@ fn boot_id(k: &Kernel<'_>) -> io::Result<String> {
     }
     Ok(id.trim().into())
 }
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Status {
     pub active: bool,
     pub ready: bool,
     pub pending_commit: bool,
     pub revision: u64,
+    pub warning: Option<String>,
 }
 pub fn inspect(db: &Store, run: &dyn Runner) -> io::Result<Status> {
     let j = Journal::read(db)?;
+    let warning = routing_warning(db);
     if j.idle() {
         if active_replacement::confirmed_disabled_empty(db, &j)?
             && kernel_for_transition(run, db, &j, &j.installed)?
@@ -334,15 +370,20 @@ pub fn inspect(db: &Store, run: &dyn Runner) -> io::Result<Status> {
             return Ok(Status {
                 revision: j.committed.revision,
                 ready: true,
+                warning: warning.clone(),
                 ..Status::default()
             });
         }
-        return Ok(Status::default());
+        return Ok(Status {
+            warning,
+            ..Status::default()
+        });
     }
     let pending = j.expires != 0;
     let mut status = Status {
         revision: j.installed.revision,
         pending_commit: pending,
+        warning,
         ..Status::default()
     };
     let k = kernel_for_transition(run, db, &j, &j.installed)?;
@@ -1433,11 +1474,11 @@ fn operate_with_inputs(
             candidate = Some(if let Some((retry, _)) = static_retry {
                 let intent = dns::recheck_static_dns_retry(db, &doc, &j, retry)?;
                 let resolved = plan::resolve_on(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
-                (resolved.plan, resolved.endpoints)
+                (resolved.plan, resolved.endpoints, Vec::new())
             } else if let Some((proposal, _)) = managed {
                 let intent = proposal.intent(db, &doc, &j)?;
                 let resolved = plan::resolve_on(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
-                (resolved.plan, resolved.endpoints)
+                (resolved.plan, resolved.endpoints, Vec::new())
             } else if reload {
                 let config = crate::sources::current(db, &doc)?;
                 let members = learning::saved_members(db, &config)?;
@@ -1450,19 +1491,19 @@ fn operate_with_inputs(
                 if resolved.plan.empty() || !resolved.plan.fully_live() {
                     return Err(err("новая политика источников ещё не готова"));
                 }
-                (resolved.plan, resolved.endpoints)
+                (resolved.plan, resolved.endpoints, Vec::new())
             } else if j.idle() && go_active {
                 match handoff::candidate(db, tx, run, &doc, now, snapshot, &mut peer)? {
-                    Some(plan) => plan,
-                    None => plan::build(db, &doc, snapshot, false, &preflight, &mut peer)?,
+                    Some((plan, endpoints)) => (plan, endpoints, Vec::new()),
+                    None => plan::build_applying(db, &doc, snapshot, false, &preflight, &mut peer)?,
                 }
             } else if j.idle() && !go_active {
-                plan::build_initial(db, &doc, snapshot, &preflight, &mut peer)?
+                plan::build_initial_applying(db, &doc, snapshot, &preflight, &mut peer)?
             } else {
-                plan::build(db, &doc, snapshot, false, &preflight, &mut peer)?
+                plan::build_applying(db, &doc, snapshot, false, &preflight, &mut peer)?
             });
         }
-        if j.idle() && candidate.as_ref().is_some_and(|(p, _)| p.empty()) {
+        if j.idle() && candidate.as_ref().is_some_and(|(p, _, _)| p.empty()) {
             if go_active {
                 return Err(err(
                     "нет поддерживаемых зон для пробного переноса с прежней панели",
@@ -1473,7 +1514,7 @@ fn operate_with_inputs(
         let mut k = kernel(run);
         k.track_sockets(&doc, &j.installed);
         k.track_sockets(&doc, &j.committed);
-        if let Some((plan, _)) = &candidate {
+        if let Some((plan, _, _)) = &candidate {
             k.track_sockets(&doc, plan);
         }
         if op == Operation::Apply && go_active
@@ -1493,7 +1534,7 @@ fn operate_with_inputs(
         if let Some(armed) = &armed {
             if op == Operation::Apply {
                 if !j.idle() || !go_active
-                    || candidate.as_ref().is_none_or(|(plan, _)| plan != &armed.plan)
+                    || candidate.as_ref().is_none_or(|(plan, _, _)| plan != &armed.plan)
                 {
                     return Err(err("временная защита не относится к подготовленной политике AWG"));
                 }
@@ -1522,7 +1563,7 @@ fn operate_with_inputs(
             // A cold Go AWG2_MULTI start does not replay a FORWARD rule
             // left behind by the original legacy full hook.
             j.committed.go_multi_v6_reject = None;
-            if let Some((plan, _)) = &mut candidate {
+            if let Some((plan, _, _)) = &mut candidate {
                 plan.go_multi_v6_reject = None;
             }
         }
@@ -1655,6 +1696,7 @@ fn operate_with_inputs(
         let mut expiry_result = Ok(());
         let mut go_primary_used = None;
         let mut mtu_verified = false;
+        let mut routing_warning = Vec::new();
         new.preparing.clear();
         match op {
             Operation::FirewallReload | Operation::LegacyWatchdog => unreachable!("handled before choosing the transaction"),
@@ -1664,7 +1706,8 @@ fn operate_with_inputs(
                         "срок подтверждения истёк, ожидается автоматический откат",
                     ));
                 }
-                let (mut plan, endpoints) = candidate.unwrap();
+                let (mut plan, endpoints, skipped) = candidate.unwrap();
+                routing_warning = skipped;
                 if !plan.marks.is_empty() {plan.assign_marks(&j.installed.marks)?;}
                 k.select_firewall(&mut plan)?;
                 if !plan.dns_bridges.is_empty() && bridges != Some(plan.dns_bridges.as_slice()) {
@@ -1714,8 +1757,12 @@ fn operate_with_inputs(
                 } else {
                     None
                 };
-                let (mut draft, ends) = if let Some(trial) = &parked {
-                    (trial.offline.clone(), trial.endpoints.clone())
+                let (mut draft, ends, skipped) = if let Some(trial) = &parked {
+                    (
+                        trial.offline.clone(),
+                        trial.endpoints.clone(),
+                        Vec::new(),
+                    )
                 } else if let Some(learned) = &j.installed.learned {
                     let legacy = j.installed.legacy_full.is_some();
                     let mut routing = if legacy { learning::legacy_policy(db, &doc)? }
@@ -1730,21 +1777,22 @@ fn operate_with_inputs(
                         j.installed.layout(),
                     )?;
                     let resolved = if legacy {
-                        plan::resolve_on(&doc, draft, false, None, Some(plan::Verification::Read(&k)), peer)?
-                    } else { plan::restore(&doc, &draft, None, Some(&k), peer)? };
+                        plan::resolve_on_applying(&doc, draft, false, None, Some(plan::Verification::Read(&k)), peer)?
+                    } else { plan::restore_applying(&doc, &draft, None, Some(&k), peer)? };
                     if !resolved.plan.fully_live() {
                         return Err(err("не все динамические маршруты доступны"));
                     }
-                    (resolved.plan, resolved.endpoints)
+                    (resolved.plan, resolved.endpoints, resolved.skipped)
                 } else if j.installed.go_ipv4 || j.installed.legacy_full.is_some() {
                     let config = crate::sources::current(db, &doc)?;
                     let members = learning::saved_members(db, &config)?;
                     let intent = plan::compile_effective(&doc, config, saved, true, &members, j.installed.layout())?;
-                    let live = plan::resolve_on(&doc, intent, false, None, Some(plan::Verification::Read(&k)), peer)?;
-                    (live.plan, live.endpoints)
+                    let live = plan::resolve_on_applying(&doc, intent, false, None, Some(plan::Verification::Read(&k)), peer)?;
+                    (live.plan, live.endpoints, live.skipped)
                 } else {
-                    plan::build(db, &doc, saved, true, &k, peer)?
+                    plan::build_applying(db, &doc, saved, true, &k, peer)?
                 };
+                routing_warning = skipped;
                 if !draft.marks.is_empty() {draft.assign_marks(&j.installed.marks)?;}
                 k.select_firewall(&mut draft)?;
                 draft.set_dns_bridges(bridges.unwrap_or(&j.installed.dns_bridges))?;
@@ -2011,6 +2059,15 @@ fn operate_with_inputs(
         } else if op == Operation::Teardown {
             active_replacement::clear_established_name(tx)?;
             mtu_edit::clear(tx)?;
+        }
+        if matches!(
+            op,
+            Operation::Apply
+                | Operation::ReloadSources
+                | Operation::Commit
+                | Operation::Teardown
+        ) {
+            persist_routing_warning(tx, &routing_warning)?;
         }
         expiry_result
     })

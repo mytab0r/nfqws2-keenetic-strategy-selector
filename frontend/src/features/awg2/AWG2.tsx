@@ -122,12 +122,13 @@ export default function AWG2() {
   const [reconnectRevision, setReconnectRevision] = useState(0);
   const [ifacePick, setIfacePick] = useState("");
   const [ifaceBusy, setIfaceBusy] = useState(false);
+  const [applyBusy, setApplyBusy] = useState(false);
   const initialRoutingRevision = useRef<number | null>(null);
   const lastConfirmedRoutingRevision = useRef(0);
   const [speedServer, setSpeedServer] = useState<Awg2ServerSummary | null>(null);
   const statusEpoch = useRef(0);
   const statusRequest = useRef(0);
-  const otherMutationBusy = creating || renaming || !!selectingID || !!deletingID || !!batch || formatBusy || serverBusy || failoverBusy || generalBusy || routingBusy ||
+  const otherMutationBusy = creating || renaming || !!selectingID || !!deletingID || !!batch || formatBusy || serverBusy || failoverBusy || generalBusy || routingBusy || ifaceBusy || applyBusy ||
     Object.values(deploying).some(Boolean) || Object.values(toggling).some(Boolean);
   const mutationBusy = otherMutationBusy || traceBusy;
 
@@ -485,8 +486,9 @@ export default function AWG2() {
     <>
       {deleteWarning && <Card><p className="text-xs text-warn" role="alert">Подключение удалено, изменения сохранены. {deleteWarning}</p><Button mini className="mt-2" onClick={() => setDeleteWarning("")}>Скрыть предупреждение</Button></Card>}
       {statusError && <Card><p className="text-xs text-warn" role="status">Статус временно недоступен: {statusError} Показаны последние полученные данные.</p><Button mini className="mt-2" disabled={mutationBusy} onClick={() => { void reload(); }}>Обновить статус</Button></Card>}
-      {(routingState?.applying || routingState?.error || (routingState && routingState.revision > 0 && !routingState.ready) || reconnectRevision > 0) && (
+      {(routingState?.applying || routingState?.error || routingState?.warning || (routingState && routingState.revision > 0 && !routingState.ready) || reconnectRevision > 0) && (
         <Card title="Состояние маршрутизации">
+          {routingState?.warning && <p className="text-xs text-warn" role="status">{routingState.warning}</p>}
           {routingState?.applying
             ? <p className="text-xs text-muted" role="status"><MiniSpinner /> Настройки применяются: подготавливаем DNS и маршруты.</p>
             : routingState?.error
@@ -528,18 +530,22 @@ export default function AWG2() {
               <>
                 <p className="text-xs text-warn" role="status">Сохранённая ревизия маршрутов {(routingState as any).revision} не применена — на роутере действует {(routingState as any).applied_revision ?? "—"}.</p>
                 <Button mini className="mt-2" onClick={async () => {
+                  if (applyBusy || mutationBusy) return;
+                  setApplyBusy(true);
                   try {
                     // A bare apply is a 90-second trial that rolls itself back.
                     // The operator asked for these routes, so confirm them too.
                     await api("POST", "/api/awg2/routing/apply", {});
                     await api("POST", "/api/awg2/routing/commit", {});
                     toast("Маршруты применены", "ok");
-                    void reload();
+                    await reload();
                   } catch (e) {
                     toast((e as Error).message, "err");
+                  } finally {
+                    setApplyBusy(false);
                   }
-                }} disabled={mutationBusy}>
-                  Применить маршруты
+                }} disabled={mutationBusy || applyBusy}>
+                  {applyBusy ? <><MiniSpinner /> Применяем…</> : "Применить маршруты"}
                 </Button>
               </>
             )

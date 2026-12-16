@@ -1033,9 +1033,11 @@ fn inspect(db: &nfqws2_store::Store) -> io::Result<Value> {
     let saved = nfqws2_awg_profile::read(db)
         .map(|doc| doc["routing_revision"].as_u64().unwrap_or(0))
         .unwrap_or(0);
-    Ok(
-        serde_json::json!({"ready":s.ready,"active":s.active,"pending_commit":s.pending_commit,"revision":s.revision,"applied_revision":s.revision,"saved_revision":saved}),
-    )
+    let mut value = serde_json::json!({"ready":s.ready,"active":s.active,"pending_commit":s.pending_commit,"revision":s.revision,"applied_revision":s.revision,"saved_revision":saved});
+    if let Some(warning) = s.warning {
+        value["warning"] = serde_json::json!(warning);
+    }
+    Ok(value)
 }
 /// The router's own DNS path may never hand a zone answer to the panel, and
 /// an unlearned domain leaves its zone without destinations. Resolve the zone

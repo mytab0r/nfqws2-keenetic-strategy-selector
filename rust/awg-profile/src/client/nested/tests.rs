@@ -236,6 +236,7 @@ fn outer_peer_source_mtu_and_profile_identity() {
         endpoint: String::new(),
         outer: None,
         permanent: false,
+        warp_probe: false,
     })
     .unwrap();
     assert_eq!(outer.iface, r.outer);

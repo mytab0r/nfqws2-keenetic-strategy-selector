@@ -441,7 +441,6 @@ printf 'src/gz n2s %s\n' "$FEED_URL" > /etc/opkg/n2s.conf
 opkg update
 opkg install nfqws2-strategy-compact
 N2S_PROFILE=compact sh /usr/lib/nfqws2-strategy/install.sh
-opkg install nfqws2-strategy-geo
 ```
 
 **OpenWrt с apk** (25.12 и образы с тем же менеджером)
@@ -452,10 +451,9 @@ printf '%s/packages.adb\n' "${FEED_URL%/}" > /etc/apk/repositories.d/n2s.list
 apk update
 apk add nfqws2-strategy-compact
 N2S_PROFILE=compact sh /usr/lib/nfqws2-strategy/install.sh
-apk add nfqws2-strategy-geo
 ```
 
-Последняя команда каждого примера устанавливает необязательный раздел Geo. Его также можно добавить из панели. Бинарники модулей и сжатые страницы лежат в `/usr/lib/nfqws2-strategy/modules`, данные панели — в `/etc/nfqws2-strategy`. Службой управляет procd через `/etc/init.d/nfqws2-strategy`. Повторный запуск пакетного `install.sh` обновляет установленные разделы и сохраняет выбранный порт. При перепрошивке с переходом с opkg на apk сохраните данные панели, подключите репозиторий для новой прошивки и установите выбранные пакеты заново.
+Базовый пакет зависит от всех модульных пакетов своей точной версии, поэтому установка и обновление панели обновляют и их. Бинарники модулей и сжатые страницы лежат в `/usr/lib/nfqws2-strategy/modules`, данные панели — в `/etc/nfqws2-strategy`. Службой управляет procd через `/etc/init.d/nfqws2-strategy`. Повторный запуск пакетного `install.sh` обновляет установленные разделы и сохраняет выбранный порт. При перепрошивке с переходом с opkg на apk сохраните данные панели, подключите репозиторий для новой прошивки и установите пакеты заново.
 
 Для маршрутов AWG используется действующий firewall. В fw3 панель применяет правила в зоне LAN через iptables, в fw4 — через nftables в таблице `inet fw4`. При отсутствии явно заданного WAN клиент запрашивает у netifd интерфейс маршрута к конечной точке соответствующего семейства IP. Для установки маршрутов нужен `ip-full`.
 

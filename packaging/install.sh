@@ -322,8 +322,8 @@ compact_inventory() {
 }
 
 compact_packages() {
-  # Only upgrade previously selected modules. Exact dependencies in the feed
-  # tie their hashed UI imports and optional helper to the core build.
+  # Compact depends on every module package of its exact version. This list
+  # feeds snapshot/repair and the installer's post-install version check.
   compact_installed=$(compact_inventory installed) || return 1
   printf '%s\n' "$compact_installed" |
     awk '$1 ~ /^nfqws2-strategy-(runs|blockcheck|strategies|geo|trace|tgws|tools)$/ {print $1}'
@@ -603,7 +603,11 @@ ensure_bypass_init_hook() {
   marker='# nfqws2-strategy: reapply NFQUEUE bypass'
   if [ ! -f "$bypass" ] && [ ! -f "$fw4_hook" ] && [ ! -f "$ndm_hook" ] &&
      ! grep -Fq "$marker" "$ENGINE_INIT"; then
-    return 0
+    template="${COMPACT_BIN%/*}/nfqws-strategy-bypass.sh"
+    [ -f "$template" ] || return 0
+    mkdir -p "$ENGINE_CONF" || return 1
+    cp "$template" "$bypass" || return 1
+    chmod +x "$bypass" || return 1
   fi
   tmp=$(mktemp "$ENGINE_INIT.n2s-new.XXXXXX") || return 1
   if ! awk -v marker="$marker" -v helper="$bypass" '
@@ -685,6 +689,102 @@ EOF
   "$bypass" iptables >/dev/null 2>&1 || true
   "$bypass" ip6tables >/dev/null 2>&1 || true
 }
+
+write_openwrt_init() {
+  cat > "$INIT" <<EOF
+#!/bin/sh /etc/rc.common
+START=99
+STOP=10
+USE_PROCD=1
+
+BIN="$BIN"
+LOGFILE="$LOG_DIR/nfqws2-strategy.log"
+PORT="$PORT"
+
+start_service() {
+  procd_open_instance
+  procd_set_param command "\$BIN" serve -l ":\$PORT" -log "\$LOGFILE"
+  procd_set_param env N2S_DATA="$DATA" N2S_INIT="$INIT" N2S_MODULE_DIR="${COMPACT_BIN%/*}/modules" N2S_NFQWS2_CONF="/etc/nfqws2/nfqws2.conf" N2S_NFQWS_BIN="/usr/bin/nfqws2" N2S_NFQWS2_INIT="/etc/init.d/nfqws2-keenetic"
+  procd_set_param respawn 3600 5 5
+  procd_close_instance
+}
+EOF
+  chmod +x "$INIT"
+}
+
+write_entware_init() {
+  cat > "$INIT" <<EOF
+#!/bin/sh
+BIN=$BIN
+PIDFILE=$RUN_DIR/nfqws2-strategy.pid
+LOGFILE=$LOG_DIR/nfqws2-strategy.log
+PORT=$PORT
+BIND_HOST='$bind_host'
+EOF
+  if [ "$selective_accel" = 1 ]; then printf '%s\n' 'export N2S_AWG_SELECTIVE_ACCEL=1' >> "$INIT"; fi
+  cat >> "$INIT" <<'EOF'
+# Verify the PID is really our binary; a stale PID can be reused after reboot.
+is_running() {
+  [ -f "$PIDFILE" ] || return 1
+  _pid="$(cat "$PIDFILE" 2>/dev/null)"
+  case "$_pid" in ''|0|1|*[!0-9]*) return 1 ;; esac
+  kill -0 "$_pid" 2>/dev/null || return 1
+  if [ ! "/proc/$_pid/exe" -ef "$BIN" ]; then
+    [ "$(readlink "/proc/$_pid/exe" 2>/dev/null)" = "$(readlink -f "$BIN") (deleted)" ] || return 1
+  fi
+  tr '\000' '\n' < "/proc/$_pid/cmdline" 2>/dev/null | awk -v path="$PIDFILE" '
+    NR==2 && $0=="serve" {service=1} prev=="-pid" && $0==path {pidfile=1}
+    {prev=$0} END {exit !(service && pidfile)}'
+}
+start() {
+  if is_running; then echo "nfqws2-strategy already running"; return 0; fi
+  rm -f "$PIDFILE"
+  "$BIN" serve -d -l "$BIND_HOST:$PORT" -log "$LOGFILE" -pid "$PIDFILE"
+  sleep 1
+  if is_running; then echo "nfqws2-strategy started on :$PORT"; else echo "start failed; see $LOGFILE"; return 1; fi
+}
+stop() {
+  if is_running; then
+    PID="$(cat "$PIDFILE")"
+    kill "$PID" 2>/dev/null
+    i=0
+    while is_running && [ "$i" -lt 60 ]; do sleep 1; i=$((i+1)); done
+    if is_running; then echo "panel cleanup is still running"; return 1; fi
+  fi
+  rm -f "$PIDFILE"; echo "nfqws2-strategy stopped"
+}
+case "$1" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop && start ;;
+  status) is_running && echo running || echo stopped ;;
+  *) echo "usage: $0 {start|stop|restart|status}" ;;
+esac
+EOF
+  chmod +x "$INIT"
+}
+
+write_init() {
+  if [ "$PLATFORM" = openwrt ]; then write_openwrt_init; else write_entware_init; fi
+}
+
+# Package hooks call this after opkg/apk extracted the files. It restores the
+# live service without reinstalling packages or running the full installer.
+if [ "${N2S_SERVICE_ONLY:-0}" = 1 ]; then
+  mkdir -p "$BIN_DIR" "$LOG_DIR" "$RUN_DIR" || die "cannot create service directories"
+  ln -sf "$COMPACT_BIN" "$BIN" || die "cannot link $BIN"
+  deps="${COMPACT_BIN%/*}/deps.sh"
+  [ ! -x "$deps" ] || "$deps" >/dev/null 2>&1 || say "warning: dependency reconciliation failed"
+  [ -x "$INIT" ] || write_init
+  ensure_bypass_init_hook || say "warning: cannot restore NFQWS2 bypass hook"
+  if [ "$PLATFORM" = openwrt ]; then
+    "$INIT" enable 2>/dev/null || true
+    if "$INIT" running >/dev/null 2>&1; then "$INIT" restart || die "service restart failed"; else "$INIT" start || die "service failed to start"; fi
+  else
+    if [ "$("$INIT" status 2>/dev/null)" = running ]; then "$INIT" restart || die "service restart failed"; else "$INIT" start || die "service failed to start"; fi
+  fi
+  exit 0
+fi
 
 panel_inode() {
   # The Entware BusyBox stat omits -c. In POSIX-style terse output the
@@ -1275,6 +1375,7 @@ if [ "$profile" = compact ]; then
   if [ -x "$deps_script" ]; then
     "$deps_script" || say "dependency reconciliation finished with warnings"
   fi
+  ensure_bypass_init_hook || say "warning: cannot restore NFQWS2 bypass hook"
 elif [ -n "${N2S_BIN_SRC:-}" ]; then
   say "using local binary $N2S_BIN_SRC (skipping download)"
   cp "$N2S_BIN_SRC" "$stage/n2s"
@@ -1347,80 +1448,13 @@ mv -f "$stage/n2s" "$BIN"
 if [ "$PLATFORM" = openwrt ]; then
   # procd must supervise the foreground process. Do not use serve -d here:
   # daemonising behind procd makes crashes invisible and prevents respawn.
-  cat > "$INIT" <<EOF
-#!/bin/sh /etc/rc.common
-START=99
-STOP=10
-USE_PROCD=1
-
-BIN="$BIN"
-LOGFILE="$LOG_DIR/nfqws2-strategy.log"
-PORT="$PORT"
-
-start_service() {
-  procd_open_instance
-  procd_set_param command "\$BIN" serve -l ":\$PORT" -log "\$LOGFILE"
-  procd_set_param env N2S_DATA="$DATA" N2S_INIT="$INIT" N2S_MODULE_DIR="${COMPACT_BIN%/*}/modules" N2S_NFQWS2_CONF="/etc/nfqws2/nfqws2.conf" N2S_NFQWS_BIN="/usr/bin/nfqws2" N2S_NFQWS2_INIT="/etc/init.d/nfqws2-keenetic"
-  procd_set_param respawn 3600 5 5
-  procd_close_instance
-}
-EOF
-  chmod +x "$INIT"
+  write_init
   "$INIT" enable 2>/dev/null || true
   "$INIT" start || die "service failed to start"
 else
-  cat > "$INIT" <<EOF
-#!/bin/sh
-BIN=$BIN
-PIDFILE=$RUN_DIR/nfqws2-strategy.pid
-LOGFILE=$LOG_DIR/nfqws2-strategy.log
-PORT=$PORT
-BIND_HOST='$bind_host'
-EOF
-  if [ "$selective_accel" = 1 ]; then printf '%s\n' 'export N2S_AWG_SELECTIVE_ACCEL=1' >> "$INIT"; fi
-  cat >> "$INIT" <<'EOF'
-# Verify the PID is really our binary; a stale PID can be reused after reboot.
-is_running() {
-  [ -f "$PIDFILE" ] || return 1
-  _pid="$(cat "$PIDFILE" 2>/dev/null)"
-  case "$_pid" in ''|0|1|*[!0-9]*) return 1 ;; esac
-  kill -0 "$_pid" 2>/dev/null || return 1
-  if [ ! "/proc/$_pid/exe" -ef "$BIN" ]; then
-    [ "$(readlink "/proc/$_pid/exe" 2>/dev/null)" = "$(readlink -f "$BIN") (deleted)" ] || return 1
-  fi
-  tr '\000' '\n' < "/proc/$_pid/cmdline" 2>/dev/null | awk -v path="$PIDFILE" '
-    NR==2 && $0=="serve" {service=1} prev=="-pid" && $0==path {pidfile=1}
-    {prev=$0} END {exit !(service && pidfile)}'
-}
-start() {
-  if is_running; then echo "nfqws2-strategy already running"; return 0; fi
-  rm -f "$PIDFILE"
-  "$BIN" serve -d -l "$BIND_HOST:$PORT" -log "$LOGFILE" -pid "$PIDFILE"
-  sleep 1
-  if is_running; then echo "nfqws2-strategy started on :$PORT"; else echo "start failed; see $LOGFILE"; return 1; fi
-}
-stop() {
-  if is_running; then
-    PID="$(cat "$PIDFILE")"
-    kill "$PID" 2>/dev/null
-    i=0
-    while is_running && [ "$i" -lt 60 ]; do sleep 1; i=$((i+1)); done
-    if is_running; then echo "panel cleanup is still running"; return 1; fi
-  fi
-  rm -f "$PIDFILE"; echo "nfqws2-strategy stopped"
-}
-case "$1" in
-  start) start ;;
-  stop) stop ;;
-  restart) stop && start ;;
-  status) is_running && echo running || echo stopped ;;
-  *) echo "usage: $0 {start|stop|restart|status}" ;;
-esac
-EOF
-  chmod +x "$INIT"
+  write_init
   "$INIT" start || die "service failed to start"
 fi
-
 handoff_endpoint=$handoff_port
 if [ "${handoff_local:-0}" = 1 ]; then
   handoff_endpoint=$(target_panel_endpoint) || die "could not verify the new local panel listener"

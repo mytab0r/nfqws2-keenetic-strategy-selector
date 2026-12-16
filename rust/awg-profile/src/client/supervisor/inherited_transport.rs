@@ -325,6 +325,7 @@ mod tests {
             endpoint: "Host.Test:2408".into(),
             permanent: false,
             outer: None,
+            warp_probe: false,
         };
         let mark = crate::DIRECT_SOCKET_MARK;
         let fingerprint = Sha256::digest(spec.conf.as_bytes()).into();

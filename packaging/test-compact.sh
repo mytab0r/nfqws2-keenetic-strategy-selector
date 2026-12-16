@@ -439,3 +439,84 @@ start_service
 grep -qx 'N2S_MODULE_DIR=/usr/lib/nfqws2-strategy/modules' "$tmp/procd-env"
 grep -qx 'N2S_DATA=/etc/nfqws2-strategy' "$tmp/procd-env"
 echo 'OpenWrt procd foreground command, selected port and module directory: passed'
+
+# A direct opkg reinstall must restore the service without an uninstall.
+grep -Fq 'N2S_SERVICE_ONLY=1 sh /opt/lib/nfqws2-strategy/install.sh' "$script_dir/compact/postinst"
+grep -Fq '/opt/etc/init.d/S52nfqws2-strategy stop' "$script_dir/compact/prerm"
+if grep -Fq uninstall.sh "$script_dir/compact/prerm" "$script_dir/compact/postinst"; then
+  echo 'compact package hooks invoke the destructive uninstaller' >&2
+  exit 1
+fi
+grep -Fq 'N2S_SERVICE_ONLY=1 sh /usr/lib/nfqws2-strategy/install.sh' "$script_dir/openwrt/postinst"
+if grep -Fq uninstall.sh "$script_dir/openwrt/prerm"; then
+  echo 'OpenWrt package prerm invokes the destructive uninstaller' >&2
+  exit 1
+fi
+
+# Service-only mode is the hook entrypoint: link, reconcile dependencies,
+# recreate a missing init script, restore the bypass hook and start the panel.
+sed -n '/^if \[ "\${N2S_SERVICE_ONLY:-0}" = 1 \]; then$/,/^fi$/p' "$script_dir/install.sh" > "$tmp/service-only"
+grep -q 'N2S_SERVICE_ONLY' "$tmp/service-only"
+for state in stopped running; do
+  root=$tmp/service-$state
+  mkdir -p "$root/lib" "$root/bin" "$root/log" "$root/run" "$root/init"
+  cp "$(command -v sh)" "$root/lib/n2s-compact"
+  cat > "$root/lib/deps.sh" <<SH
+#!/bin/sh
+printf 'deps\n' >> "$root/actions"
+SH
+  chmod +x "$root/lib/deps.sh"
+  cat > "$tmp/service-run" <<SH
+PLATFORM=entware
+N2S_SERVICE_ONLY=1
+COMPACT_BIN=$root/lib/n2s-compact
+BIN_DIR=$root/bin
+BIN=$root/bin/n2s
+INIT=$root/init/S52nfqws2-strategy
+LOG_DIR=$root/log
+RUN_DIR=$root/run
+say() { :; }
+die() { echo "\$*" >&2; exit 1; }
+write_init() {
+  printf '#!/bin/sh\ncase "\$1" in\n' > "\$INIT"
+  [ '$state' = running ] && printf '  status) echo running ;;\n' >> "\$INIT" ||
+    printf '  status) echo stopped ;;\n' >> "\$INIT"
+  printf '  start|restart) echo "\$1" >> '"$root"'/actions ;;\nesac\n' >> "\$INIT"
+  chmod +x "\$INIT"
+}
+ensure_bypass_init_hook() { printf 'bypass\n' >> "$root/actions"; }
+. "$tmp/service-only"
+SH
+  (
+    set -eu
+    unset -f ln
+    . "$tmp/service-run"
+  )
+  if [ "$state" = running ]; then action=restart; else action=start; fi
+  printf 'deps\nbypass\n%s\n' "$action" > "$root/expected"
+  cmp "$root/actions" "$root/expected" ||
+    { echo "service-only mode did not reconcile and start $state service" >&2; exit 1; }
+  [ "$(readlink "$root/bin/n2s")" = "$root/lib/n2s-compact" ]
+done
+echo 'compact package hooks and service-only restoration: passed'
+
+# A reinstall must recreate the NFQWS2 bypass helper from the packaged copy
+# and put the managed hook back into the engine init script.
+sed -n '/^ensure_bypass_init_hook() {$/,/^}$/p' "$script_dir/install.sh" > "$tmp/bypass-hook"
+. "$tmp/bypass-hook"
+root=$tmp/bypass
+PLATFORM=entware
+ENGINE_CONF=$root/etc/nfqws2
+ENGINE_INIT=$root/etc/init.d/nfqws2
+COMPACT_BIN=$root/lib/n2s-compact
+mkdir -p "$ENGINE_CONF" "${ENGINE_INIT%/*}" "$root/lib"
+printf '#!/bin/sh\nsystem_config() { :; }\nstart_service() {\n  system_config\n}\n' > "$ENGINE_INIT"
+printf '#!/bin/sh\nprintf "x\\n" >> "%s/helper-calls"\n' "$root" > "$root/lib/nfqws-strategy-bypass.sh"
+chmod +x "$root/lib/nfqws-strategy-bypass.sh"
+say() { :; }
+ensure_bypass_init_hook
+[ -x "$ENGINE_CONF/nfqws-strategy-bypass.sh" ]
+grep -Fxq '# nfqws2-strategy: reapply NFQUEUE bypass' "$ENGINE_INIT"
+[ -x "$root/etc/ndm/netfilter.d/101-nfqws2-bypass.sh" ]
+[ "$(cat "$root/helper-calls")" = "$(printf 'x\nx')" ]
+echo 'compact bypass helper restoration: passed'

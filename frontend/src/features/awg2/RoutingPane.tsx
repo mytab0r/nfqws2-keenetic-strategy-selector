@@ -274,7 +274,7 @@ export default function RoutingPane({ st, reload, visible, onBusyChange, externa
           {r.mode === "off" ? (
             <Button variant="primary" onClick={teardown} disabled={blocked}>Снять маршрутизацию</Button>
           ) : (
-            <Button variant="primary" onClick={() => { const nextRouting = cleanRouting(r, tunnelIDs); void saveRules(nextRouting, "Сохранено и применено"); }} disabled={blocked}>Сохранить и применить</Button>
+            <Button variant="primary" onClick={() => { const nextRouting = cleanRouting(r, tunnelIDs); void saveRules(nextRouting, "Сохранено и применено"); }} disabled={blocked}>{busy ? "Применяем…" : "Сохранить и применить"}</Button>
           )}
           {busy && <span className="text-xs text-muted" role="status">Обрабатываем запрос…</span>}
           {!busy && dirty && <span className="text-xs text-warn">Есть несохранённые изменения</span>}

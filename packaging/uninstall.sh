@@ -35,26 +35,24 @@ remove_compact=0
 active_compact=0
 if [ "$(readlink "$BIN" 2>/dev/null)" = "$compact_dir/n2s-compact" ]; then
   active_compact=1
-  if [ "${N2S_COMPACT_PRERM:-0}" != 1 ]; then
-    remove_compact=1
-    PM=opkg
-    if [ "$PLATFORM" = openwrt ]; then
-      if PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v apk >/dev/null 2>&1; then
-        PM=apk
-      elif ! PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v opkg >/dev/null 2>&1; then
-        say "native OpenWrt package manager is missing"
-        exit 1
-      fi
+  remove_compact=1
+  PM=opkg
+  if [ "$PLATFORM" = openwrt ]; then
+    if PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v apk >/dev/null 2>&1; then
+      PM=apk
+    elif ! PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v opkg >/dev/null 2>&1; then
+      say "native OpenWrt package manager is missing"
+      exit 1
     fi
-    if [ "$PM" = apk ]; then
-      rows=$(apk list --installed 'nfqws2-strategy-*') || { say "cannot list compact packages"; exit 1; }
-      compact_installed=$(printf '%s\n' "$rows" | awk '{sub(/-[0-9].*$/, "", $1); print $1}')
-    else
-      compact_installed=$(opkg list-installed 'nfqws2-strategy-*') || { say "cannot list compact packages"; exit 1; }
-    fi
-    compact_modules=$(printf '%s\n' "$compact_installed" |
-      awk '$1 ~ /^nfqws2-strategy-(runs|blockcheck|strategies|geo|trace|tgws)$/ {print $1}')
   fi
+  if [ "$PM" = apk ]; then
+    rows=$(apk list --installed 'nfqws2-strategy-*') || { say "cannot list compact packages"; exit 1; }
+    compact_installed=$(printf '%s\n' "$rows" | awk '{sub(/-[0-9].*$/, "", $1); print $1}')
+  else
+    compact_installed=$(opkg list-installed 'nfqws2-strategy-*') || { say "cannot list compact packages"; exit 1; }
+  fi
+  compact_modules=$(printf '%s\n' "$compact_installed" |
+    awk '$1 ~ /^nfqws2-strategy-(runs|blockcheck|strategies|geo|trace|tgws)$/ {print $1}')
 fi
 
 compact_apk() (

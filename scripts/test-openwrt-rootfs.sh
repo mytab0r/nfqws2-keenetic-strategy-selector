@@ -31,7 +31,7 @@ else
 fi
 add "$base"
 test -x "$panel"
-test ! -e "$modules/strategies/nfqws2-strategies"
+test -x "$modules/strategies/nfqws2-strategies"
 "$panel" version
 "$panel" config | grep -q '"/etc/nfqws2-strategy"'
 if "$panel" checkupdate >/fixture/checkupdate.log 2>&1; then
@@ -68,9 +68,6 @@ case "$1" in
     separate) test ! -L "$modules/strategies/nfqws2-strategies" ;;
     *) exit 2 ;;
 esac
-remove "$module"
-test ! -e "$modules/strategies/nfqws2-strategies"
-test ! -e "$modules/tools/nfqws2-tools"
 test -x "$panel"
 if command -v apk >/dev/null; then
     # Check the hooks with a live-looking service in this unbooted image.
@@ -98,4 +95,4 @@ fi
 remove "$base"
 test ! -e "$panel"
 test "$(cat /etc/nfqws2-strategy/test-data)" = keep
-echo "OpenWrt $DISTRIB_RELEASE ($DISTRIB_ARCH), $1: signed feed, install, optional module and removal passed"
+echo "OpenWrt $DISTRIB_RELEASE ($DISTRIB_ARCH), $1: signed feed, module install and removal passed"

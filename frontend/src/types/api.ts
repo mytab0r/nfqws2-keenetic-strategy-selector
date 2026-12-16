@@ -664,6 +664,7 @@ export interface AwgRoutingState {
   applying: boolean;
   ready: boolean;
   error?: string;
+  warning?: string;
   applied_revision?: number;
 }
 /** Runtime observations are read-only and never become editable rule entries. */

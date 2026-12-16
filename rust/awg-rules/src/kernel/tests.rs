@@ -648,6 +648,55 @@ fn exclusive_replacement_and_ambiguous_failure_never_open_the_common_range() {
 }
 
 #[test]
+fn apply_keeps_live_zones_and_warns_when_one_tunnel_is_down() {
+    let (_tmp, db, f) = setup();
+    nfqws2_awg_profile::edit_document(&db, |doc| {
+        doc["routing_revision"] = json!(2);
+        let rows = doc["servers"].as_array_mut().unwrap();
+        let mut branch = rows[0].clone();
+        branch["id"] = json!("branch");
+        branch["config"]["client_iface"] = json!("awg1");
+        branch["config"]["routing"]["zones"] =
+            json!([{"name":"office","enabled":true,"ips":["198.51.100.0/24"]}]);
+        rows.push(branch);
+        Ok(())
+    })
+    .unwrap();
+    let peers = |_: &Value, iface: &str| {
+        if iface == "awg1" {
+            Err(io::Error::other(
+                "интерфейс awg1 не запущен (нет UAPI-сокета)",
+            ))
+        } else {
+            peer(&Value::Null, "awg0")
+        }
+    };
+    for op in [Operation::Apply, Operation::Commit] {
+        operate_at(&db, &f, op, 10, peers).unwrap();
+    }
+    let status = inspect(&db, &f).unwrap();
+    assert!(status.active && status.ready);
+    assert_eq!(
+        status.warning.as_deref(),
+        Some("пропущены зоны с недоступным туннелем: awg1")
+    );
+    let fw = f.0.lock().unwrap();
+    assert_eq!(fw.forward("192.168.1.42", "203.0.113.7"), "awg0");
+    assert_eq!(fw.forward("192.168.1.42", "198.51.100.1"), "wan0");
+}
+
+#[test]
+fn apply_still_rejects_a_policy_with_no_live_zone() {
+    let (_tmp, db, f) = setup();
+    assert!(operate_at(&db, &f, Operation::Apply, 10, |_, _| {
+        Err(io::ErrorKind::NotConnected.into())
+    })
+    .is_err());
+    assert!(Journal::read(&db).unwrap().idle());
+    assert!(inspect(&db, &f).unwrap().warning.is_none());
+}
+
+#[test]
 fn exclusive_policy_checks_for_earlier_bypass_rules_and_foreign_stop_rules() {
     let (_tmp, db, f) = setup();
     protect(&db);
@@ -2152,4 +2201,61 @@ fn reserve_guard_ignores_resolved_prefixes_and_empty_learner() {
     assert!(super::failover_order::committed_matches_installation(
         &journal
     ));
+}
+
+#[test]
+fn apply_warns_for_a_domain_only_zone_with_no_learned_members() {
+    let (_tmp, db, f) = setup();
+    nfqws2_awg_profile::edit_document(&db, |doc| {
+        doc["routing_revision"] = json!(2);
+        doc["routing"] = json!({"mode":"zones","domain_source":"dnsproxy"});
+        let rows = doc["servers"].as_array_mut().unwrap();
+        let mut primary = rows[0].clone();
+        primary["id"] = json!("branch");
+        primary["config"]["client_iface"] = json!("awg1");
+        primary["config"]["routing"]["zones"] = json!([
+            {"name":"dev","enabled":true,"domains":["dev.example"],
+             "fallback_tunnel_ids":["reserve-a","reserve-b"]}
+        ]);
+        let mut reserve_a = rows[0].clone();
+        reserve_a["id"] = json!("reserve-a");
+        reserve_a["config"]["client_iface"] = json!("awg2");
+        reserve_a["config"]["enabled"] = json!(false);
+        reserve_a["config"]["routing"]["zones"] = json!([]);
+        let mut reserve_b = rows[0].clone();
+        reserve_b["id"] = json!("reserve-b");
+        reserve_b["config"]["client_iface"] = json!("awg3");
+        reserve_b["config"]["enabled"] = json!(false);
+        reserve_b["config"]["routing"]["zones"] = json!([]);
+        rows.push(primary);
+        rows.push(reserve_a);
+        rows.push(reserve_b);
+        Ok(())
+    })
+    .unwrap();
+    let peers = |_: &Value, iface: &str| {
+        if iface == "awg1" {
+            Err(io::Error::other(
+                "интерфейс awg1 не запущен (нет UAPI-сокета)",
+            ))
+        } else {
+            peer(&Value::Null, iface)
+        }
+    };
+    for op in [Operation::Apply, Operation::Commit] {
+        operate_at(&db, &f, op, 10, peers).unwrap();
+    }
+    let status = inspect(&db, &f).unwrap();
+    assert!(status.active && status.ready);
+    assert_eq!(
+        status.warning.as_deref(),
+        Some("пропущены зоны с недоступным туннелем: awg1")
+    );
+    let journal = Journal::read(&db).unwrap();
+    assert!(journal.installed.learned.as_ref().unwrap().members.is_empty());
+    assert!(!journal.installed.targets.contains_key("awg1"));
+    assert_eq!(
+        f.0.lock().unwrap().forward("192.168.1.42", "203.0.113.7"),
+        "awg0"
+    );
 }

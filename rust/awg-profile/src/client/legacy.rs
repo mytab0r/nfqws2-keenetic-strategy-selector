@@ -358,6 +358,7 @@ impl Runtime {
                         let mut launch_failed = false;
                         let allow_legacy = self.allow_legacy_keenetic_routed(doc);
                         let result = self.clients.up_profile(
+                            Some(self),
                             db,
                             Some(id),
                             false,

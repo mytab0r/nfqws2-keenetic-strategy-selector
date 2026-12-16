@@ -167,7 +167,7 @@ class CompactFeedTest(unittest.TestCase):
             output = subprocess.check_output([make, "-s", f"TOPDIR={sdk.as_posix()}", "all"],
                                              cwd=stage, text=True)
             version = f"1.8.7{revision}4"
-            self.assertIn(f"{builder.BASE} (={version}), {builder.TOOLS} (={version})", output)
+            self.assertIn(f"{builder.TOOLS} (={version})", output)
 
     def test_openwrt_sdk_recipe_matches_both_layouts(self):
         self.args.native_rust = True
@@ -196,10 +196,15 @@ class CompactFeedTest(unittest.TestCase):
                 for module in workers:
                     pkg = "nfqws2-strategy-" + module
                     deps = next(line for line in metadata.splitlines() if line.startswith(f"PINNED_{pkg}="))
-                    self.assertEqual("nfqws2-strategy-compact (=$(VERSION))" in deps,
-                                     module != "compact")
-                    self.assertEqual("nfqws2-strategy-tools (=$(VERSION))" in deps,
-                                     shared and module in builder.MODULES)
+                    expected_pinned = deps.split("=", 1)[1]
+                    if module == "compact":
+                        expected = ", ".join(
+                            f"nfqws2-strategy-{name} (=$(VERSION))"
+                            for name in [*builder.MODULES, "trace", "tgws"])
+                    else:
+                        expected = (f"nfqws2-strategy-tools (=$(VERSION))"
+                                    if shared and module in builder.MODULES else "")
+                    self.assertEqual(expected_pinned, expected)
                     with tarfile.open(stage / "payload" / f"{pkg}.tar.gz") as archive:
                         members = {p.name.removeprefix("./"): p for p in archive if not p.isdir()}
                         self.assertTrue(all(p.startswith("usr/") for p in members))
@@ -259,22 +264,28 @@ class CompactFeedTest(unittest.TestCase):
                              int(fields["Installed-Size"]))
             if package == builder.BASE:
                 self.assertEqual(fields["Architecture"], self.args.arch)
-                self.assertNotIn("Depends", fields)
+                self.assertEqual(fields["Depends"].split(", "),
+                                 [f"nfqws2-strategy-{module} (= {self.args.version})" for module in builder.MODULES])
                 self.assertEqual(control["prerm"][1], 0o755)
                 self.assertEqual(control["postinst"][1], 0o755)
             else:
                 module = package.removeprefix("nfqws2-strategy-")
-                expected_deps = [f"{builder.BASE} (= {self.args.version})"]
+                expected_deps = []
                 if module == "runs":
                     expected_deps.append(f"nfqws2-strategy-strategies (= {self.args.version})")
-                self.assertEqual(fields["Depends"].split(", "), expected_deps)
+                if expected_deps:
+                    self.assertEqual(fields["Depends"].split(", "), expected_deps)
+                else:
+                    self.assertNotIn("Depends", fields)
                 self.assertEqual(fields["Architecture"], self.args.arch if module == "geo" else "all")
                 js = f"{builder.LIB}/modules/{module}/{module}-abCD_123.js.gz"
                 self.assertEqual(payloads[package][js], ((self.args.ui / module / Path(js).name).read_bytes(), 0o644))
                 self.assertEqual(len(payloads[package]), 2 if module in ("geo", "strategies") else 1)
-        self.assertEqual(len(payloads[builder.BASE]), 3)
+        self.assertEqual(len(payloads[builder.BASE]), 5)
         self.assertEqual(payloads[builder.BASE][f"{builder.LIB}/n2s-compact"],
                          (self.args.panel.read_bytes(), 0o755))
+        self.assertEqual(payloads[builder.BASE][f"{builder.LIB}/nfqws-strategy-bypass.sh"],
+                         ((builder.ROOT / "internal/services/nfqws2/scripts/nfqueue-bypass.sh").read_bytes(), 0o755))
         self.assertEqual(payloads["nfqws2-strategy-geo"][f"{builder.LIB}/modules/geo/nfqws2-geo"],
                          (self.args.geo.read_bytes(), 0o755))
         self.assertEqual(payloads["nfqws2-strategy-strategies"][f"{builder.LIB}/modules/strategies/catalog.json"],
@@ -403,6 +414,9 @@ class CompactFeedTest(unittest.TestCase):
         self.assertEqual(data["opt/share/licenses/nfqws2-strategy/RUST-THIRD-PARTY-NOTICES.tar.gz"][0],
                          (self.args.out / "RUST-THIRD-PARTY-NOTICES.tar.gz").read_bytes())
         self.assertFalse(any("/modules/" in path for path in data))
+        expected = ", ".join(f"nfqws2-strategy-{name} (= {self.args.version})"
+                             for name in [*builder.MODULES, "trace", "tgws"])
+        self.assertIn(f"Depends: {expected}\n", control["control"][0].decode())
         for name in ("blockcheck", "runs", "geo", "strategies", "trace", "tgws"):
             package = next(self.args.out.glob(f"nfqws2-strategy-{name}_*.ipk"))
             archive = contents(package.read_bytes())
@@ -412,16 +426,16 @@ class CompactFeedTest(unittest.TestCase):
             helper = f"opt/lib/nfqws2-strategy/modules/{name}/nfqws2-{name}"
             self.assertEqual(files[helper], (self.args.geo.read_bytes(), 0o755))
             if name in ("blockcheck", "geo"):
-                self.assertIn(", curl\n", control)
+                self.assertIn("Depends: curl\n", control)
             if name == "runs":
-                self.assertIn(", curl, ca-certificates\n", control)
+                self.assertIn("Depends: curl, ca-certificates\n", control)
                 self.assertNotIn("nfqws2-strategy-strategies (=", control)
             if name == "strategies":
                 self.assertEqual(files[f"{builder.LIB}/modules/strategies/catalog.json"][0],
                                  builder.CATALOG.read_bytes())
             if name in ("trace", "tgws"):
                 dependency = "tcpdump" if name == "trace" else "ca-certificates"
-                self.assertIn(f", {dependency}\n", control)
+                self.assertIn(f"Depends: {dependency}\n", control)
                 paths = {helper}
                 if name == "tgws":
                     notice = "opt/share/licenses/nfqws2-strategy/TGWS-LICENSE.txt"

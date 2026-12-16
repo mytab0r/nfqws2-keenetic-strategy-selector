@@ -1812,6 +1812,7 @@ mod tests {
             endpoint: primary.to_string(),
             outer: None,
             permanent: false,
+            warp_probe: false,
         };
         let fingerprint: [u8; 32] = Sha256::digest(spec.conf.as_bytes()).into();
         let live = Arc::new(Mutex::new(

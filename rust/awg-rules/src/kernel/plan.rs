@@ -1363,6 +1363,7 @@ pub(super) fn verify_nested_socket_path(
     }
     Ok(())
 }
+#[cfg(test)]
 pub(super) fn build(
     db: &nfqws2_store::Store,
     doc: &Value,
@@ -1371,17 +1372,29 @@ pub(super) fn build(
     k: &super::Kernel<'_>,
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
 ) -> io::Result<(Plan, BTreeSet<IpAddr>)> {
-    build_live(db, doc, snapshot, approved, false, k, peer)
+    build_live(db, doc, snapshot, approved, false, false, k, peer)
+        .map(|(plan, endpoints, _)| (plan, endpoints))
 }
 
-pub(super) fn build_initial(
+pub(super) fn build_applying(
+    db: &nfqws2_store::Store,
+    doc: &Value,
+    snapshot: Option<&DnsSnapshot>,
+    approved: bool,
+    k: &super::Kernel<'_>,
+    peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
+) -> io::Result<(Plan, BTreeSet<IpAddr>, Vec<String>)> {
+    build_live(db, doc, snapshot, approved, false, true, k, peer)
+}
+
+pub(super) fn build_initial_applying(
     db: &nfqws2_store::Store,
     doc: &Value,
     snapshot: Option<&DnsSnapshot>,
     k: &super::Kernel<'_>,
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
-) -> io::Result<(Plan, BTreeSet<IpAddr>)> {
-    build_live(db, doc, snapshot, false, true, k, peer)
+) -> io::Result<(Plan, BTreeSet<IpAddr>, Vec<String>)> {
+    build_live(db, doc, snapshot, false, true, true, k, peer)
 }
 
 fn build_live(
@@ -1390,9 +1403,10 @@ fn build_live(
     snapshot: Option<&DnsSnapshot>,
     approved: bool,
     initial: bool,
+    skip_dead: bool,
     k: &super::Kernel<'_>,
     mut peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
-) -> io::Result<(Plan, BTreeSet<IpAddr>)> {
+) -> io::Result<(Plan, BTreeSet<IpAddr>, Vec<String>)> {
     let mut routing = crate::sources::current(db, doc)?;
     let mut samples = BTreeMap::new();
     let mut layout = Layout::default();
@@ -1434,17 +1448,18 @@ fn build_live(
     let members = super::learning::saved_members(db, &routing)?;
     let plan = compile_effective(doc, routing, snapshot, approved, &members, layout)?;
     if plan.empty() {
-        return Ok((plan, BTreeSet::new()));
+        return Ok((plan, BTreeSet::new(), Vec::new()));
     }
-    let live = resolve_on(
+    let live = resolve_on_mode(
         doc,
         plan,
         false,
         None,
         Some(Verification::Read(k)),
+        skip_dead,
         |cfg, iface| samples.remove(iface).unwrap_or_else(|| peer(cfg, iface)),
     )?;
-    Ok((live.plan, live.endpoints))
+    Ok((live.plan, live.endpoints, live.skipped))
 }
 
 enum NativeFullFamilies {
@@ -2473,6 +2488,15 @@ pub(super) struct Resolution {
     pub unsafe_previous: Vec<Selector>,
     pub mtu_verified: bool,
     pub predecessor_verified: bool,
+    /// Tunnels whose zones were omitted on apply because their peer was down.
+    pub skipped: Vec<String>,
+}
+
+fn unavailable_tunnel(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotConnected || {
+        let message = error.to_string();
+        message.contains("не запущен") || message.contains("нет UAPI-сокета")
+    }
 }
 
 struct VerifiedPeer {
@@ -2498,6 +2522,24 @@ pub(super) fn restore(
         true,
         previous,
         kernel.map(Verification::Read),
+        peer,
+    )
+}
+
+pub(super) fn restore_applying(
+    doc: &Value,
+    intent: &Plan,
+    previous: Option<&Plan>,
+    kernel: Option<&super::Kernel<'_>>,
+    peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
+) -> io::Result<Resolution> {
+    resolve_on_mode(
+        doc,
+        intent.clone(),
+        true,
+        previous,
+        kernel.map(Verification::Read),
+        true,
         peer,
     )
 }
@@ -2545,13 +2587,37 @@ pub(super) fn resolve_on(
     monitor: Option<Verification<'_, '_>>,
     peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
 ) -> io::Result<Resolution> {
-    resolve_with_mtu_edit(
+    resolve_on_mode(doc, plan, recovering, previous, monitor, false, peer)
+}
+
+pub(super) fn resolve_on_applying(
+    doc: &Value,
+    plan: Plan,
+    recovering: bool,
+    previous: Option<&Plan>,
+    monitor: Option<Verification<'_, '_>>,
+    peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
+) -> io::Result<Resolution> {
+    resolve_on_mode(doc, plan, recovering, previous, monitor, true, peer)
+}
+
+fn resolve_on_mode(
+    doc: &Value,
+    plan: Plan,
+    recovering: bool,
+    previous: Option<&Plan>,
+    monitor: Option<Verification<'_, '_>>,
+    skip_dead: bool,
+    peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
+) -> io::Result<Resolution> {
+    resolve_with_mtu_edit_mode(
         doc,
         plan,
         recovering,
         previous,
         monitor,
         EditContext::None,
+        skip_dead,
         peer,
     )
 }
@@ -2573,11 +2639,24 @@ pub(super) enum EditContext<'a, 'p> {
 
 pub(super) fn resolve_with_mtu_edit(
     doc: &Value,
+    plan: Plan,
+    recovering: bool,
+    previous: Option<&Plan>,
+    monitor: Option<Verification<'_, '_>>,
+    edit: EditContext<'_, '_>,
+    peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
+) -> io::Result<Resolution> {
+    resolve_with_mtu_edit_mode(doc, plan, recovering, previous, monitor, edit, false, peer)
+}
+
+fn resolve_with_mtu_edit_mode(
+    doc: &Value,
     mut plan: Plan,
     recovering: bool,
     previous: Option<&Plan>,
     monitor: Option<Verification<'_, '_>>,
     edit: EditContext<'_, '_>,
+    skip_dead: bool,
     mut peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
 ) -> io::Result<Resolution> {
     let named_replacement = match &edit {
@@ -2639,6 +2718,7 @@ pub(super) fn resolve_with_mtu_edit(
             unsafe_previous: Vec::new(),
             mtu_verified: false,
             predecessor_verified: false,
+            skipped: Vec::new(),
         });
     }
     let rows = doc["servers"]
@@ -3029,6 +3109,11 @@ pub(super) fn resolve_with_mtu_edit(
     }
     let mut selected = Vec::new();
     let mut uncarried = Vec::new();
+    let original_flows = plan.flows().count();
+    let plain_policy =
+        plan.legacy_full.is_none() && plan.full_endpoints.is_none() && permanent_inner.is_none();
+    let mut skipped = Vec::new();
+    let mut first_skip_error = None;
     for (s, primary) in plan.flows() {
         let primary_ready = eligible(primary, s.dest);
         if primary_ready && !verified[primary].as_ref().is_ok_and(|p| p.prefer_ordinary) {
@@ -3091,6 +3176,21 @@ pub(super) fn resolve_with_mtu_edit(
         let waiting_for_rearm = rearming.is_some_and(|prior| {
             !prior.targets.contains_key(primary) || prior.effective(s, primary).is_none()
         });
+        let dead = verified[primary].as_ref().is_err_and(unavailable_tunnel);
+        if skip_dead && plain_policy && dead && reserve.is_none() {
+            let message = format!(
+                "{}: {}",
+                primary,
+                verified[primary].as_ref().err().map_or_else(
+                    || "нет действующего пира с подходящими AllowedIPs".into(),
+                    ToString::to_string
+                )
+            );
+            first_skip_error.get_or_insert(message);
+            skipped.push(primary.to_owned());
+            uncarried.push((s, primary.to_owned()));
+            continue;
+        }
         if !full_outage
             && !waiting_for_rearm
             && reserve.is_none()
@@ -3120,9 +3220,61 @@ pub(super) fn resolve_with_mtu_edit(
         plan.scoped
             .retain(|(selector, owner)| !(*selector == s && owner == &iface));
     }
+    if !skipped.is_empty() && plan.flows().next().is_none() && original_flows > 0 {
+        return Err(err(first_skip_error.unwrap_or_else(|| {
+            "нет действующих туннелей для маршрутизации".into()
+        })));
+    }
+    if skip_dead && plain_policy {
+        // A dynamic zone with no learned/static destinations never enters
+        // `plan.flows()`, so it vanishes from `targets` before resolution.
+        // Still report its unavailable primary instead of dropping it silently.
+        let policy = match &plan.learned {
+            Some(saved) => Some(saved.routing()?),
+            None => crate::policy::current(doc).ok(),
+        };
+        if let Some(policy) = policy {
+            for zone in policy.zones.iter().filter(|z| {
+                z.enabled && !z.waiting_for_connection && z.direction() == "tunnel"
+            }) {
+                let covered = std::iter::once(&zone.tunnel_id)
+                    .chain(zone.fallback_tunnel_ids.iter())
+                    .filter(|id| !id.is_empty())
+                    .any(|id| {
+                        profile(doc, rows, id)
+                            .is_ok_and(|(_, iface, _)| plan.targets.contains_key(&iface))
+                    });
+                if !covered {
+                    if let Ok((_, iface, _)) = profile(doc, rows, &zone.tunnel_id) {
+                        skipped.push(iface);
+                    }
+                }
+            }
+        }
+    }
+    skipped.sort_unstable();
+    skipped.dedup();
     selected.sort_unstable_by_key(|(s, _)| *s);
     plan.selected = selected;
     plan.prune_unrouted();
+    if !skipped.is_empty() {
+        // A skipped tunnel no longer owns any flow or reserve.
+        let mut used: BTreeSet<String> = plan.flows().map(|(_, i)| i.to_owned()).collect();
+        for (_, reserves) in &plan.reserves {
+            used.extend(reserves.iter().cloned());
+        }
+        plan.targets
+            .retain(|iface, _| used.contains(iface.as_str()));
+        plan.marks.retain(|iface, _| used.contains(iface.as_str()));
+        plan.scoped_slots
+            .retain(|iface, _| used.contains(iface.as_str()));
+        plan.permanent_fences
+            .retain(|iface| used.contains(iface.as_str()));
+        plan.mss.retain(|iface, _| used.contains(iface.as_str()));
+        let routed: BTreeSet<_> = plan.flows().map(|(selector, _)| selector).collect();
+        plan.temporary_stops
+            .retain(|selector| routed.contains(selector));
+    }
     // A selector compiled twice would leave a duplicate reserve row while `flows()`
     // (a map) keeps one entry, tripping the one-to-one sanity check in validate().
     plan.reserves.dedup_by(|a, b| a.0 == b.0);
@@ -3228,6 +3380,7 @@ pub(super) fn resolve_with_mtu_edit(
         unsafe_previous,
         mtu_verified,
         predecessor_verified,
+        skipped,
     })
 }
 
@@ -3242,6 +3395,88 @@ mod tests {
         assert!(!LegacyFull::valid_wan("awg0"));
         assert!(LegacyFull::valid_wan("eth0"));
         assert!(LegacyFull::valid_wan("wan.1"));
+    }
+
+    fn apply_peer(_iface: &str, endpoint: &str, allowed: Vec<&str>) -> LivePeer {
+        LivePeer {
+            ipv6_reachable: true,
+            nested_mtu: None,
+            prefer_ordinary: false,
+            nested_transport: None,
+            direct_backup: None,
+            endpoint_predecessor: None,
+            fresh_bound_ipv6_probe: None,
+            active_replacement_peer: None,
+            socket_mark: 0,
+            endpoint: endpoint.parse().unwrap(),
+            allowed: allowed.into_iter().map(str::to_owned).collect(),
+        }
+    }
+
+    fn skip_policy() -> Value {
+        serde_json::json!({
+            "routing": {"mode": "zones"},
+            "servers": [
+                {"id":"primary","config":{"enabled":true,"client":{"enabled":true},"client_iface":"awg1",
+                    "public_key":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=","endpoint":"198.51.100.10:443",
+                    "routing":{"mode":"zones","zones":[{"enabled":true,"ips":["203.0.113.0/24"]}]} }},
+                {"id":"reserve","config":{"enabled":true,"client":{"enabled":true},"client_iface":"awg2",
+                    "public_key":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=","endpoint":"198.51.100.11:443",
+                    "routing":{"mode":"zones","zones":[]}}},
+            ]
+        })
+    }
+
+    #[test]
+    fn apply_skips_dead_zone_and_keeps_live_tunnel() {
+        let mut doc = skip_policy();
+        doc["servers"][1]["config"]["routing"]["zones"] = serde_json::json!([
+            {"enabled": true, "ips": ["198.18.0.0/24"]}
+        ]);
+        let policy = crate::policy::current(&doc).unwrap();
+        let plan = compile_effective(&doc, policy, None, false, &[], Layout::default()).unwrap();
+        let resolved = resolve_on_applying(&doc, plan, false, None, None, |_, iface| {
+            if iface == "awg1" {
+                Err(io::ErrorKind::NotConnected.into())
+            } else {
+                Ok(apply_peer(
+                    iface,
+                    "198.51.100.11:443",
+                    vec!["198.18.0.0/24"],
+                ))
+            }
+        })
+        .unwrap();
+        assert_eq!(resolved.skipped, ["awg1"]);
+        assert!(resolved.plan.targets.contains_key("awg2"));
+        assert!(!resolved.plan.targets.contains_key("awg1"));
+        assert!(resolved.plan.flows().all(|(_, iface)| iface == "awg2"));
+    }
+
+    #[test]
+    fn apply_prefers_live_fallback_before_skipping_zone() {
+        let mut doc = skip_policy();
+        doc["servers"][0]["config"]["routing"]["zones"][0]["fallback_tunnel_ids"] =
+            serde_json::json!(["reserve"]);
+        let policy = crate::policy::current(&doc).unwrap();
+        let plan = compile_effective(&doc, policy, None, false, &[], Layout::default()).unwrap();
+        let resolved = resolve_on_applying(&doc, plan, false, None, None, |_, iface| {
+            if iface == "awg1" {
+                Err(io::Error::other(
+                    "интерфейс awg1 не запущен (нет UAPI-сокета)",
+                ))
+            } else {
+                Ok(apply_peer(
+                    iface,
+                    "198.51.100.11:443",
+                    vec!["203.0.113.0/24"],
+                ))
+            }
+        })
+        .unwrap();
+        assert!(resolved.skipped.is_empty());
+        assert_eq!(resolved.plan.selected.len(), 1);
+        assert_eq!(resolved.plan.selected[0].1.as_deref(), Some("awg2"));
     }
 
     #[test]

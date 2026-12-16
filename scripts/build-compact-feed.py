@@ -67,8 +67,8 @@ def make_package(out, name, version, arch, description, files, hooks=(), require
     control = (f"Package: {name}\nVersion: {version}\nArchitecture: {arch}\n"
                "Maintainer: NFQWS2 Strategy\nSection: net\nPriority: optional\n"
                f"Installed-Size: {size}\nDescription: {description}\n")
-    if name != BASE:
-        dependencies = [BASE, *pinned]
+    dependencies = [*pinned]
+    if dependencies or requires:
         control += "Depends: " + ", ".join([f"{dep} (= {version})" for dep in dependencies] + list(requires)) + "\n"
     metadata = [("control", control.encode(), 0o644)]
     metadata.extend((hook, ROOT / "packaging/compact" / hook, 0o755) for hook in hooks)
@@ -168,9 +168,14 @@ def build(args):
         base.extend((f"{LIB}/{script}.sh", ROOT / "packaging" / f"{script}.sh", 0o755)
                     for script in ("install", "uninstall"))
         base.append((f"{LIB}/deps.sh", ROOT / "packaging/compact/deps.sh", 0o755))
+        base.append((f"{LIB}/nfqws-strategy-bypass.sh",
+                     ROOT / "internal/services/nfqws2/scripts/nfqueue-bypass.sh", 0o755))
         base_hooks = ("preinst", "postinst", "prerm") if native and not sdk_arch else ("postinst", "prerm")
+        base_modules = [f"nfqws2-strategy-{module}" for module in chunks]
+        if native:
+            base_modules += ["nfqws2-strategy-trace", "nfqws2-strategy-tgws"]
         records = [package(stage, BASE, args.version, args.arch, "Compact router panel",
-                                base, hooks=base_hooks)]
+                                base, hooks=base_hooks, pinned=base_modules)]
         if shared:
             records.append(package(stage, TOOLS, args.version, args.arch,
                                         "Shared executable for optional panel commands",

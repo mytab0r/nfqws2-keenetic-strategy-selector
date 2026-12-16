@@ -524,6 +524,9 @@ fn go_table(value: &str) -> bool {
         .is_ok_and(|t| matches!(t, 900..=964 | 998))
 }
 pub(super) fn go_firewall(listing: &str) -> bool {
+    let go_iface = |value: &str| {
+        super::plan::iface_ok(value) && !nfqws2_awg_profile::firmware_name(value)
+    };
     listing.lines().any(|line| {
         if line.contains("AWG2_") || line.contains("nfqws2-awg2") {
             return true;
@@ -546,15 +549,17 @@ pub(super) fn go_firewall(listing: &str) -> bool {
         // Go's multi-tunnel hooks also install untagged DNS redirects and
         // unscoped forward, NAT and MSS rules for their physical interfaces.
         (!line.contains(TAG)
+            && !line.contains(DNS_REDIRECT_TAG)
             && after(&words, "--dport") == Some("53")
             && after(&words, "--to-ports") == Some("5354"))
             || (!line.contains(TAG)
+                && !line.contains(DNS_REDIRECT_TAG)
                 && after(&words, "dport") == Some("53")
                 && line.contains("redirect to :5354"))
             || (!line.contains(TAG)
                 && ["-i", "-o"]
                     .iter()
-                    .any(|k| after(&words, k).is_some_and(super::plan::iface_ok))
+                    .any(|k| after(&words, k).is_some_and(go_iface))
                 && matches!(
                     after(&words, "-j"),
                     Some("ACCEPT" | "MASQUERADE" | "TCPMSS")
@@ -562,7 +567,7 @@ pub(super) fn go_firewall(listing: &str) -> bool {
             || (!line.contains(TAG)
                 && ["iifname", "oifname"].iter().any(|k| {
                     after(&words, k)
-                        .is_some_and(|iface| super::plan::iface_ok(iface.trim_matches('"')))
+                        .is_some_and(|iface| go_iface(iface.trim_matches('"')))
                 })
                 && (words.contains(&"accept")
                     || words.contains(&"masquerade")
@@ -1945,7 +1950,28 @@ fi"#;
 }
 #[cfg(test)]
 mod tests {
-    use super::router_policy_mark;
+    use super::{go_firewall, router_policy_mark};
+
+    #[test]
+    fn firmware_rules_for_native_tunnels_are_not_legacy_panel_rules() {
+        for line in [
+            "-A PREROUTING -i br0 -p tcp -m comment --comment n2s-dns-5354 --dport 53 -j REDIRECT --to-ports 5354",
+            "-A _NDM_SL_PRIVATE -i nwg1 -m state --state NEW -j ACCEPT",
+            "-A _NDM_L2TPIPSECSRVVPN_FWD -i nwg+ -o l2tp+ -m set --match-set _NDM_SRV_L2TPIPSECSRVVPN src --return-nomatch ! --update-counters ! --update-subcounters -j ACCEPT",
+            "-A FORWARD -i nwg4 -p tcp -m tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu",
+            "-A FORWARD -o nwg4 -p tcp -m tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu",
+        ] {
+            assert!(!go_firewall(line), "{line}");
+        }
+        for line in [
+            "-A FORWARD -i awg0 -j ACCEPT",
+            "-A POSTROUTING -o awg0 -j MASQUERADE",
+            "-A FORWARD -i awg1 -p tcp -m tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1380",
+            "-A PREROUTING -i br0 -p tcp --dport 53 -j REDIRECT --to-ports 5354",
+        ] {
+            assert!(go_firewall(line), "{line}");
+        }
+    }
 
     #[test]
     fn keenetic_own_marks_do_not_count_as_a_legacy_bypass() {

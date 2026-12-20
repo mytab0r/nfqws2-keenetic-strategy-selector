@@ -38,7 +38,11 @@ WORKTREES = Path(os.environ.get("N2S_WORKTREES", "/mnt/data/n2s-lab/worktrees"))
 LOG = Path(os.environ.get("N2S_LOG", "/var/log/n2s-agent-runner.log"))
 SLOTS = int(os.environ.get("N2S_SLOTS", "2"))
 ACTIVE_MIN = int(os.environ.get("N2S_ACTIVE_MIN", "15"))
-STALE_MIN = int(os.environ.get("N2S_STALE_MIN", "180"))
+# Висяк = незакоммиченные файлы БЕЗ живой сессии. Пока сессия жива, её правки
+# не трогаем (см. live_sessions) — поэтому здесь короткий порог, а не 3 часа:
+# долгое ожидание просто держит пул в простое (тик 2026-12-20 18:24: «жду до
+# 180 мин», слоты не заполнены, issue #18 стояла в очереди).
+STALE_MIN = int(os.environ.get("N2S_STALE_MIN", "30"))
 DAILY_BUDGET = float(os.environ.get("N2S_DAILY_BUDGET", "15"))
 MIN_FREE_GB = float(os.environ.get("N2S_MIN_FREE_GB", "5"))
 MODEL = os.environ.get("N2S_AGENT_MODEL", "sonnet")

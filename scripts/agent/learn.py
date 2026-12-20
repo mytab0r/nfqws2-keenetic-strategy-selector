@@ -186,6 +186,77 @@ def open_lesson_pr(reason: str, n: int, dry: bool) -> str:
         sh(["git", "worktree", "prune"])
 
 
+SKILLS_USED = STATE / "skills-used.jsonl"
+SKILLS_MD = "agents/memory/skills.md"
+
+
+def open_skills_pr(dry: bool) -> str:
+    """Переносит накопленные скилы (STATE/skills-used.jsonl) в agents/memory/skills.md.
+
+    Зачем: агент помечает `SKILL: <имя>` в ответе, когда скил реально помог.
+    Без этого шага знание «какие скилы у нас работают» живёт только в STATE и
+    очередной агент снова ищет то же самое в сети.
+    """
+    if not SKILLS_USED.is_file():
+        return ""
+    counts: Counter[str] = Counter()
+    for line in SKILLS_USED.read_text(errors="ignore").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("skill"):
+            counts[row["skill"]] += 1
+    if not counts:
+        return ""
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    branch = f"learn/{ts}-skills"
+    wt = WORKTREES / f"learn-skills-{ts}"
+    print(f"накопленные скилы ({len(counts)}) → ветка {branch}")
+    if dry:
+        return ""
+    sh(["git", "fetch", "-q", "origin", "n2s"], timeout=240)
+    WORKTREES.mkdir(parents=True, exist_ok=True)
+    r = sh(["git", "worktree", "add", "--detach", str(wt), "origin/n2s"], timeout=300)
+    if r.returncode != 0:
+        print(f"learn: не удалось создать worktree: {(r.stderr or '').strip()[:200]}", file=sys.stderr)
+        return ""
+    try:
+        sh(["git", "switch", "-q", "-c", branch], cwd=wt)
+        f = wt / SKILLS_MD
+        known = f.read_text(errors="ignore") if f.is_file() else "# Скилы, проверенные в работе\n"
+        known_names = set(re.findall(r"^- `([a-z0-9_-]+)`", known, re.M))
+        new = [(n, c) for n, c in counts.most_common() if n not in known_names]
+        if not new:
+            print("learn: новых скилов нет")
+            return ""
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(known.rstrip() + "\n" + "\n".join(
+            f"- `{n}` — использован {c} раз, помог" for n, c in new) + "\n")
+        sh(["git", "add", "--", SKILLS_MD], cwd=wt)
+        c = sh(["git", *IDENTITY, "commit", "-q", "-m",
+                f"agents: накопленная экспертиза — {len(new)} скилов в работе"], cwd=wt)
+        if c.returncode != 0:
+            print(f"learn: коммит не создан: {(c.stderr or '').strip()[:200]}", file=sys.stderr)
+            return ""
+        p = sh(["git", "push", "-q", "-u", "origin", branch], cwd=wt, timeout=240)
+        if p.returncode != 0:
+            print(f"learn: push не прошёл: {(p.stderr or '').strip()[:200]}", file=sys.stderr)
+            return ""
+        body = ("Авто-накопление экспертизы: скилы, которыми агенты реально воспользовались.\n\n"
+                + "\n".join(f"- `{n}` — {c} раз" for n, c in new)
+                + "\n\n## Tests\n- [ ] All required CI checks pass\n"
+                  "## Security\n- [ ] No secrets, tokens, or credentials in the diff\n")
+        pr = sh(["gh", "pr", "create", "--base", "n2s", "--head", branch,
+                 "--title", f"agents: накопленная экспертиза — {len(new)} скилов",
+                 "--body", body, "--label", "agent:learn"], timeout=180)
+        url = (pr.stdout or pr.stderr or "").strip().splitlines()[-1] if (pr.stdout or pr.stderr) else ""
+        print(f"learn: PR {url}")
+        return url
+    finally:
+        sh(["git", "worktree", "remove", "--force", str(wt)])
+        sh(["git", "worktree", "prune"])
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true", help="оформлять уроки PR-ом")
@@ -203,6 +274,10 @@ def main() -> int:
           f"(средняя ${stats['cost_avg_usd']})")
     if stats["failures"]:
         print("отказы: " + ", ".join(f"{k}={v}" for k, v in stats["failures"].items()))
+
+    # накопление экспертизы: скилы, которые реально помогли (см. remember_skill)
+    if args.apply:
+        open_skills_pr(args.dry_run)
 
     applied = applied_map()
     todo = [r for r, n in stats["failures"].items()

@@ -78,6 +78,45 @@ def context_rows(finding: dict) -> list[tuple[str, str, str]]:
     return rows
 
 
+SKILL_DIRS = (Path.home() / ".agents" / "skills", Path.home() / ".claude" / "skills")
+
+
+def installed_skills(finding: dict, limit: int = 8) -> list[str]:
+    """Установленные скилы, релевантные находке.
+
+    Скоринг по СЛОВАМ ИЗ ЗАГОЛОВКА скила (name + первая строка description),
+    а не по всему тексту: иначе «ok»/«metric» из id находки совпадают со
+    случайными словами описания и в пакет попадает мусор (проверено: находка
+    tests.ignored.ок подтягивала durable-objects, web-perf).
+    """
+    src = finding.get("where") or finding.get("id") or ""
+    path_words = {w for w in re.split(r"[^a-z0-9]+", src.lower()) if len(w) > 2}
+    kind_words = set((finding.get("kind") or "").split())
+    words = (path_words | kind_words) - {"src", "rs", "py", "md", "test", "tests"}
+    if not words:
+        return []
+    found: list[tuple[int, str]] = []
+    for d in SKILL_DIRS:
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*/SKILL.md")):
+            try:
+                lines = f.read_text(errors="ignore")[:800].splitlines()
+            except OSError:
+                continue
+            name = f.parent.name.lower()
+            desc = next((l for l in lines if l.startswith("description:")), "").lower()
+            head = name + " " + desc
+            hits = sum(1 for w in words if w in head)
+            if hits:
+                found.append((hits, name))
+    found.sort(key=lambda x: (-x[0], x[1]))
+    out: list[str] = []
+    for _, n in found:
+        if n not in out:
+            out.append(n)
+    return out[:limit]
+
 def slug_of(fid: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", fid.lower()).strip("-")[:48]
 
@@ -103,6 +142,11 @@ def build(finding: dict) -> str:
     out += ["", f"**Что именно не так:** {finding['hint']}", ""]
     if lessons:
         out += ["## Релевантные уроки", ""] + lessons + [""]
+    sk = installed_skills(finding)
+    out += ["## Доступные скилы (загрузить через `Skill` до начала работы)", ""]
+    out += ([f"- `{n}`" for n in sk] if sk else
+            ["- подходящих нет: если тема незнакома — `Skill find-skills` и `npx skills find \"<тема>\"`"])
+    out += [""]
     out += ["## Что сделать (Definition of Done)", "",
             "- [ ] Тест воспроизводит проблему и **падает** на базе (без фикса)",
             "- [ ] Фикс минимальный, одна причина изменения",

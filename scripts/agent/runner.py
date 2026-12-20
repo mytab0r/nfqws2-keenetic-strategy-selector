@@ -67,6 +67,24 @@ def packet_text(issue: dict) -> tuple[str, str]:
     return r.stdout, fid
 
 
+def remember_skill(raw: str, slug: str, issue: int) -> None:
+    """Скил, которым агент реально воспользовался, — в копилку экспертизы.
+
+    Пишем в STATE, а не в репозиторий: файл в дереве пачкал бы следующий тик
+    (см. docs/agent-autonomy.md). `learn.py --apply` переносит накопленное в
+    agents/memory/skills.md отдельным PR — как уроки.
+    """
+    names = {m.group(1).lower() for m in SKILL_RE.finditer(raw or "")}
+    if not names:
+        return
+    f = STATE / "skills-used.jsonl"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with f.open("a") as fh:
+        for n in sorted(names):
+            fh.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                 "skill": n, "slug": slug, "issue": issue}) + "\n")
+    print(f"скилы в работе: {', '.join(sorted(names))}")
+
 def build_prompt(packet: str) -> str:
     parts = [(ROOT / "agents" / "PROMPT.md").read_text(errors="ignore"),
              (ROOT / "agents" / "roles" / "implementer.md").read_text(errors="ignore"),
@@ -106,7 +124,12 @@ def spend_today() -> float:
 
 
 def claude_cmd(prompt: str, model: str) -> list[str]:
-    tools = "Read Edit Write Grep Glob Bash(git *) Bash(cargo *) Bash(npm *) Bash(python3 *) Bash(scripts/agent/*)"
+    # Skill — инструмент вызова установленных скилов (~/.claude/skills, скилы
+    # проекта). Без него headless-агент физически не мог ничего подгрузить, а
+    # значит и «наращивать экспертизу». npx skills — поиск/установка из сети.
+    tools = ("Read Edit Write Grep Glob Skill "
+             "Bash(git *) Bash(cargo *) Bash(npm *) Bash(python3 *) Bash(scripts/agent/*) "
+             "Bash(npx skills *)")
     # --max-budget-usd: жёсткий предел траты на один запуск (иначе агент может
     # уйти в цикл и сжечь бюджет). Значение — из N2S_AGENT_BUDGET.
     return [os.environ.get("N2S_CLAUDE_BIN", "claude"), "-p", prompt, "--output-format", "json",
@@ -115,6 +138,7 @@ def claude_cmd(prompt: str, model: str) -> list[str]:
 
 
 TEST_CMD_RE = re.compile(r"^\s*TEST_CMD:\s*(\S.+?)\s*$", re.M)
+SKILL_RE = re.compile(r"^\s*SKILL:\s*([a-z0-9][a-z0-9_-]{2,40})\s*$", re.M|re.I)
 
 
 def extract_test_cmd(*texts: str) -> str:
@@ -383,6 +407,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "red→green подтверждён, полный гейт зелёный; пункт про CI отметит автомерж."])
     record_outcome(slug=slug, issue=issue["number"], ok=True, reason="pr_created", cost=cost,
                    test_cmd=test_cmd, files=diff_files[:40])
+    remember_skill(res.stdout, slug, issue["number"])
     return 0
 
 

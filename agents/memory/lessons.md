@@ -96,3 +96,26 @@
   тест-скрипт; живого агента звать только когда механика уже проверена.
 - **Проверка:** `N2S_CLAUDE_BIN=/tmp/fakebin/fakeclaude` и `N2S_SKIP_FULL_GATE=1`
   проходят ветку, коммит и запись исхода без расхода токенов.
+## L-010 `Closes #N` не закрывает issue, если PR целится не в default-ветку
+- **Область:** agents,github,pipeline
+- **Наблюдение:** 2026-12-20 PR #19 (`Closes #17`) смержился в `n2s`, но issue
+  #17 осталась OPEN: default-ветка репозитория — `main`, а GitHub закрывает
+  issue по ключевому слову только при мерже в default-ветку.
+- **Правило:** после мержа issue закрывает сам конвейер: шаг `close-merged`
+  в `scripts/agent/autonomy.py` (раз в тик, по смерженным PR в `n2s`).
+  Ручная проверка после PR: `gh issue view N --json state`.
+- **Проверка:** `python3 scripts/agent/autonomy.py close-merged` печатает
+  `PR #… смержен (sha) -> закрываю issue #N`, issue переходит в `CLOSED`.
+
+## L-011 Красные job'ы `mips`/`openwrt` и флейк `test` — не про диффы задач
+- **Область:** agents,ci
+- **Наблюдение:** 2026-12-20 на PR только с `design.md` упали job'ы `mips`/`openwrt`
+  (`CHANGELOG.md: нет раздела «## [0.1.0-rust.6]» — запишите изменения перед сборкой`,
+  то есть проблема ветки, а не PR) и `test` — флейк
+  `routing_http_off_noop_legacy_refusal_and_idle_shutdown`
+  (`assertion failed: {"error":"iptables exit status: 4"}`) при 430 зелёных.
+- **Правило:** автомержу нужны только `rust` и `frontend` (см. `automerge.yml`,
+  `required="rust frontend"`). Красные `mips`/`openwrt`/`test` не блокируют
+  мерж — не гнать их «починку» в PR задачи, а считать отдельной задачей.
+- **Проверка:** `gh pr checks N` — `rust`/`frontend` success → PR мержится
+  (`gh pr view N --json state` → `MERGED`).

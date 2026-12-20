@@ -146,13 +146,44 @@ async fn start(State(s): State<Shared>) -> Result<(StatusCode, Json<Job>), ApiEr
             };
             #[cfg(not(feature = "compact"))]
             tokio::spawn(release::update(s.clone()));
+            // The compact installer stops the panel service, so it cannot run
+            // inside this process: the task would kill its own runtime. Hand
+            // the job to a detached `n2s update` and let install.sh restart us.
             #[cfg(feature = "compact")]
-            tokio::spawn(compact::update(s.clone()));
+            if let Err(e) = spawn_update_cli() {
+                st.running = false;
+                st.stage = "error".into();
+                st.error = e.to_string();
+                st.finished_at = now();
+            }
         }
         Ok((StatusCode::ACCEPTED, Json(st.clone())))
     }
 }
 
+#[cfg(all(target_os = "linux", feature = "compact"))]
+fn spawn_update_cli() -> io::Result<()> {
+    use std::{
+        os::unix::process::CommandExt,
+        process::{Command, Stdio},
+    };
+    let mut cmd = Command::new(std::env::current_exe()?);
+    cmd.arg("update")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() < 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        });
+    }
+    cmd.spawn()?;
+    Ok(())
+}
 #[cfg(target_os = "linux")]
 fn now() -> u64 {
     std::time::SystemTime::now()

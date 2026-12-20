@@ -1,12 +1,11 @@
 use super::{now, update_help, Job, Shared};
 use crate::constants::{
-    COMPACT_BASE_PKG, FEED_BASE_URL, FEED_DEV_PATH, FEED_STABLE_PATH, KEENETIC_ARCH,
-    MODULE_PACKAGES, SETTINGS_CHANNEL_KEY, UPDATE_CHANNELS, UPDATE_MARKER_FILE,
+    FEED_BASE_URL, FEED_DEV_PATH, FEED_STABLE_PATH, KEENETIC_ARCH, SETTINGS_CHANNEL_KEY,
+    UPDATE_CHANNELS,
 };
 use crate::packages;
 use nfqws2_config::{Config, Key, Resolver};
 use nfqws2_store::Store;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     fs::{self, File, OpenOptions},
@@ -14,13 +13,12 @@ use std::{
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::Stdio,
-    time::{Duration, Instant},
+    time::Duration,
 };
-use tokio::{process::Command, sync::Mutex, time::timeout};
+use tokio::{process::Command, time::timeout};
 
 use super::compact_version::{candidate, Target, BASE};
 const RECEIPT: &str = "compact-update.json";
-static REFRESHED: Mutex<Option<Instant>> = Mutex::const_new(None);
 
 // A diagnostic sidecar can run the same build with its own data directory.
 // Only the executable behind the active compact service may run its installer.
@@ -45,17 +43,6 @@ fn installer(config: &Config) -> io::Result<PathBuf> {
     Ok(script)
 }
 
-/// Marker for resumable update state
-#[derive(Serialize, Deserialize, Debug, Clone, Default)]
-struct UpdateMarker {
-    stage: String, // "stopped", "compact_installed", "modules_installed", "done"
-    current_version: String,
-    target_version: String,
-    installed_modules: Vec<String>,
-    failed_module: Option<String>,
-    error: Option<String>,
-}
-
 fn feed_base_url(channel: &str) -> String {
     let path = if channel == "dev" {
         FEED_DEV_PATH
@@ -78,78 +65,12 @@ fn read_channel(config: &Config) -> String {
         .to_string()
 }
 
-fn load_marker(store: &Store) -> io::Result<UpdateMarker> {
-    store.read(UPDATE_MARKER_FILE)
-}
-
-fn save_marker(store: &Store, marker: &UpdateMarker) -> io::Result<()> {
-    store.transaction(|tx| tx.save(UPDATE_MARKER_FILE, marker))
-}
-
-fn clear_marker(store: &Store, config: &Config) {
-    let _ = fs::remove_file(Path::new(&config.data_dir).join(UPDATE_MARKER_FILE));
-}
-
-async fn run_opkg(args: &[&str]) -> io::Result<(bool, String)> {
-    let (manager, apk) = packages::find_manager(false)?;
-    let _package_lock = packages::INSTALL.lock().await;
-    let cmd_args = if apk {
-        let mut v = vec!["add"];
-        v.extend_from_slice(args);
-        v
-    } else {
-        let mut v = vec!["install"];
-        v.extend_from_slice(args);
-        v
-    };
-    packages::command(&manager, &cmd_args).await
-}
-
 async fn run_opkg_update() -> io::Result<()> {
-    let (manager, apk) = packages::find_manager(false)?;
+    let (manager, _) = packages::find_manager(false)?;
     let _package_lock = packages::INSTALL.lock().await;
-    let args = if apk { &["update"] } else { &["update"] };
-    let (success, output) = packages::command(&manager, args).await?;
+    let (success, output) = packages::command(&manager, &["update"]).await?;
     if !success {
         return Err(io::Error::other(format!("opkg update failed: {}", output)));
-    }
-    Ok(())
-}
-
-/// Stop the panel service
-async fn stop_service(config: &Config) -> io::Result<()> {
-    let init_path = Path::new(&config.init_script);
-    if init_path.exists() {
-        let status = Command::new("/bin/sh")
-            .arg(init_path)
-            .arg("stop")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await?;
-        if !status.success() {
-            return Err(io::Error::other("failed to stop panel service"));
-        }
-    }
-    Ok(())
-}
-
-/// Start the panel service
-async fn start_service(config: &Config) -> io::Result<()> {
-    let init_path = Path::new(&config.init_script);
-    if init_path.exists() {
-        let status = Command::new("/bin/sh")
-            .arg(init_path)
-            .arg("start")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await?;
-        if !status.success() {
-            return Err(io::Error::other("failed to start panel service"));
-        }
     }
     Ok(())
 }
@@ -245,7 +166,7 @@ pub(super) async fn check(config: &Config) -> io::Result<Value> {
     let next = query_available_version(config).await?;
     let available = next
         .as_ref()
-        .map_or(false, |t| is_newer_version(&config.version, &t.build));
+        .is_some_and(|t| is_newer_version(&config.version, &t.build));
     Ok(
         json!({"current":config.version, "latest":next.as_ref().map_or(config.version.as_str(), |t| &t.build), "available":available}),
     )
@@ -351,180 +272,6 @@ pub(super) async fn install_cli(config: &Config) -> io::Result<String> {
     }
     save(&job)?;
     result
-}
-
-pub(super) async fn update(s: Shared) {
-    let config = s.config.clone();
-    let store = Store::open(&config.data_dir).expect("store");
-
-    // Load or create marker
-    let mut marker = load_marker(&store).unwrap_or_default();
-
-    // If we have a completed marker for this version, clear it
-    if marker.stage == "done" && marker.target_version == config.version {
-        clear_marker(&store, &config);
-        marker = UpdateMarker::default();
-    }
-
-    let run = async {
-        // Get target version
-        let target = query_available_version(&config).await?;
-        let target = target.ok_or_else(|| io::Error::other("No update available"))?;
-
-        // Never downgrade
-        if !is_newer_version(&config.version, &target.build) {
-            return Err(io::Error::other(
-                "Available version is not newer than current",
-            ));
-        }
-
-        // If we're resuming, use the stored target version
-        let target_version = if !marker.target_version.is_empty() {
-            marker.target_version.clone()
-        } else {
-            target.build.clone()
-        };
-
-        // Stage: stop service
-        if marker.stage.is_empty() || marker.stage == "stopping" {
-            marker.stage = "stopping".into();
-            marker.current_version = config.version.clone();
-            marker.target_version = target_version.clone();
-            save_marker(&store, &marker)?;
-
-            s.logs.append(
-                "update",
-                "info",
-                &format!("Stopping service for update to {}", target_version),
-            );
-            stop_service(&config).await?;
-
-            marker.stage = "stopped".into();
-            save_marker(&store, &marker)?;
-        }
-
-        // Stage: install compact package
-        if marker.stage == "stopped" || marker.stage == "installing_compact" {
-            marker.stage = "installing_compact".into();
-            save_marker(&store, &marker)?;
-
-            s.logs.append(
-                "update",
-                "info",
-                &format!("Installing compact package {}", target_version),
-            );
-
-            let channel = read_channel(&config);
-            let feed_url = feed_base_url(&channel);
-            let pkg_name = format!("{}-{}", COMPACT_BASE_PKG, target.package);
-            let pkg_url = format!("{}/{}", feed_url, pkg_name);
-
-            // Install using opkg directly with the package URL
-            let (manager, apk) = packages::find_manager(false)?;
-            let _package_lock = packages::INSTALL.lock().await;
-            let args = if apk {
-                vec!["add", &pkg_url]
-            } else {
-                vec!["install", &pkg_url]
-            };
-            let (success, output) = packages::command(&manager, &args).await?;
-            if !success {
-                marker.error = Some(format!("Compact package install failed: {}", output));
-                marker.stage = "error".into();
-                save_marker(&store, &marker)?;
-                return Err(io::Error::other(marker.error.clone().unwrap()));
-            }
-
-            marker.stage = "compact_installed".into();
-            save_marker(&store, &marker)?;
-        }
-
-        // Stage: install modules one by one
-        if marker.stage == "compact_installed" || marker.stage.starts_with("installing_module_") {
-            let modules_to_install: Vec<String> = MODULE_PACKAGES
-                .iter()
-                .filter(|m| !marker.installed_modules.contains(&m.to_string()))
-                .map(|m| m.to_string())
-                .collect();
-
-            for module in modules_to_install {
-                marker.stage = format!("installing_module_{}", module);
-                marker.failed_module = Some(module.clone());
-                save_marker(&store, &marker)?;
-
-                s.logs
-                    .append("update", "info", &format!("Installing module {}", module));
-
-                let channel = read_channel(&config);
-                let feed_url = feed_base_url(&channel);
-                let pkg_name = format!("{}-{}", module, target.package);
-                let pkg_url = format!("{}/{}", feed_url, pkg_name);
-
-                let (manager, apk) = packages::find_manager(false)?;
-                let _package_lock = packages::INSTALL.lock().await;
-                let args = if apk {
-                    vec!["add", &pkg_url]
-                } else {
-                    vec!["install", &pkg_url]
-                };
-                let (success, output) = packages::command(&manager, &args).await?;
-                if !success {
-                    marker.error = Some(format!("Module {} install failed: {}", module, output));
-                    marker.stage = "error".into();
-                    save_marker(&store, &marker)?;
-                    return Err(io::Error::other(marker.error.clone().unwrap()));
-                }
-
-                marker.installed_modules.push(module);
-                marker.failed_module = None;
-                save_marker(&store, &marker)?;
-            }
-
-            marker.stage = "modules_installed".into();
-            save_marker(&store, &marker)?;
-        }
-
-        // Stage: start service
-        if marker.stage == "modules_installed" || marker.stage == "starting" {
-            marker.stage = "starting".into();
-            save_marker(&store, &marker)?;
-
-            s.logs.append(
-                "update",
-                "info",
-                &format!("Starting service after update to {}", target_version),
-            );
-            start_service(&config).await?;
-
-            marker.stage = "done".into();
-            save_marker(&store, &marker)?;
-        }
-
-        Ok(())
-    }
-    .await;
-
-    let mut local = s.update.state.lock().unwrap();
-    local.running = false;
-    local.finished_at = now();
-    if let Err(err) = run {
-        local.stage = "error".into();
-        local.error = err.to_string();
-        marker.error = Some(err.to_string());
-        marker.stage = "error".into();
-        save_marker(&store, &marker).ok();
-        s.logs.append("update", "error", &err.to_string());
-    } else {
-        local.stage = "done".into();
-        local.latest = marker.target_version.clone();
-        s.logs.append(
-            "update",
-            "info",
-            &format!("Update to {} completed successfully", marker.target_version),
-        );
-        // Clear marker on success
-        clear_marker(&store, &config);
-    }
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use serde_json::json;
 
 fn store() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
-    let db = Store::open(&dir.path().join("data")).unwrap();
+    let db = Store::open(dir.path().join("data")).unwrap();
     (dir, db)
 }
 fn config(root: &std::path::Path) -> Config {

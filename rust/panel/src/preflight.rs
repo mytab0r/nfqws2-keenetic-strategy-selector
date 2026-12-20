@@ -250,8 +250,7 @@ async fn install_missing(
             errors.push(format!("{pkg}: пакетный менеджер не найден"));
             continue;
         };
-        let update = if apk { "update" } else { "update" };
-        let _ = crate::packages::command(&manager, &[update]).await;
+        let _ = crate::packages::command(&manager, &["update"]).await;
         let args: Vec<&str> = if apk {
             vec!["add", pkg]
         } else {

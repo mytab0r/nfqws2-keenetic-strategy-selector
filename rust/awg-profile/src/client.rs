@@ -1337,6 +1337,7 @@ impl Clients {
     ) -> io::Result<()> {
         self.up_profile(Some(runtime), db, id, false, None, false, start)
     }
+    #[allow(clippy::too_many_arguments)]
     fn up_profile(
         &self,
         _runtime: Option<&Runtime>,

@@ -1397,6 +1397,7 @@ pub(super) fn build_initial_applying(
     build_live(db, doc, snapshot, false, true, true, k, peer)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_live(
     db: &nfqws2_store::Store,
     doc: &Value,
@@ -2649,6 +2650,7 @@ pub(super) fn resolve_with_mtu_edit(
     resolve_with_mtu_edit_mode(doc, plan, recovering, previous, monitor, edit, false, peer)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_with_mtu_edit_mode(
     doc: &Value,
     mut plan: Plan,

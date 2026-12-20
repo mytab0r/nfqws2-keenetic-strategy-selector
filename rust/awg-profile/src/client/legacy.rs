@@ -298,8 +298,7 @@ impl Runtime {
             #[allow(unused_mut)]
             let mut identity = None;
             let result = (|| {
-                let spec =
-                    restore_specification(doc, row, self.allow_legacy_keenetic_routed(doc))?;
+                let spec = restore_specification(doc, row, self.allow_legacy_keenetic_routed(doc))?;
                 if counts.get(&spec.iface) != Some(&1) {
                     return Err(invalid("несколько профилей назначены одному интерфейсу"));
                 }

@@ -180,7 +180,10 @@ mod tests {
         // An awg* name passes validation and fails later on the inherited channel,
         // proving the refusal above is the interface family, not the engine path.
         let passed_validation = run_launcher(engine, "awg9").unwrap_err();
-        assert_ne!(passed_validation.to_string(), "неверный движок или интерфейс AWG");
+        assert_ne!(
+            passed_validation.to_string(),
+            "неверный движок или интерфейс AWG"
+        );
     }
 
     #[test]

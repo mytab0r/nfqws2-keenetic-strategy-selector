@@ -148,7 +148,10 @@ pub(crate) fn read_document(cfg: &Config) -> io::Result<(Document, String)> {
             Some(bytes) => serde_json::from_slice(&bytes)?,
             None => Document::default(),
         },
-        revision(read(cfg, SERVICE)?.as_deref().unwrap_or_default(), conf.as_bytes()),
+        revision(
+            read(cfg, SERVICE)?.as_deref().unwrap_or_default(),
+            conf.as_bytes(),
+        ),
     ))
 }
 pub(crate) fn execute(cfg: &Config, op: Operation) -> io::Result<Value> {

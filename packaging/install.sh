@@ -63,7 +63,19 @@ valid_bind_host() {
 '*) return 1 ;; esac
   [ -z "$1" ] || printf '%s\n' "$1" | grep -Eq '^(\[[0-9a-fA-F:.]+\]|[0-9.]+)$'
 }
-active_profile=full
+detect_active_profile() {
+  [ "$1" = entware ] || { printf '%s\n' full; return; }
+  if [ "$(readlink "$2" 2>/dev/null)" = "$3" ]; then
+    printf '%s\n' compact
+  elif [ -x "$2" ] && [ "$("$2" prepare-go-routing --supported 2>/dev/null || true)" = go-routing-v1 ]; then
+    printf '%s\n' full
+  else
+    # Fresh Entware and legacy Go installs migrate to the Rust compact feed.
+    printf '%s\n' compact
+  fi
+}
+active_profile=$(detect_active_profile "$PLATFORM" "$BIN" "$COMPACT_BIN")
+
 bind_host=
 if [ "$PLATFORM" = entware ] && [ -f "$INIT" ]; then
   bind_host=$(awk -F"'" '/^BIND_HOST=/ {
@@ -75,9 +87,6 @@ fi
 selective_accel=${N2S_AWG_SELECTIVE_ACCEL:-}
 if [ -z "$selective_accel" ] && [ -f "$INIT" ]; then
   selective_accel=$(read_selective_init "$INIT")
-fi
-if [ "$(readlink "$BIN" 2>/dev/null)" = "$COMPACT_BIN" ]; then
-  active_profile=compact
 fi
 profile=${N2S_PROFILE:-$active_profile}
 case "$profile" in
@@ -105,7 +114,6 @@ else
   arch_raw=$(opkg print-architecture 2>/dev/null | awk '$2 != "all" && $2 != "noarch" {if ($3+0 >= p) {p=$3+0; a=$2}} END {print a}')
 fi
 [ -n "$arch_raw" ] || arch_raw=$(uname -m)
-if [ "$profile" = full ]; then
 case "$arch_raw" in
   *aarch64*|*arm64*) GOARCH=arm64 ;;
   *armv5*|*armv6*|*arm_arm1176*) die "ARMv7 or newer is required: $arch_raw" ;;
@@ -120,7 +128,8 @@ case "$arch_raw" in
   *)                 die "unsupported architecture: $arch_raw" ;;
 esac
 ASSET="nfqws2-strategy-linux-$GOARCH"
-URL="https://github.com/$REPO/releases/latest/download/$ASSET"
+if [ "$profile" = full ]; then
+  URL="https://github.com/$REPO/releases/latest/download/$ASSET"
 fi
 say "arch=$arch_raw profile=$profile"
 
@@ -434,6 +443,37 @@ restore_compact() {
         ln "$file" "$pending" 2>/dev/null || cp -p "$file" "$pending" || return 1
       fi
       mv -f "$pending" "$target" || return 1
+    done
+  done
+}
+
+ensure_compact_feed() {
+  [ "$PLATFORM" = entware ] && [ "$PM" = opkg ] || return 0
+  feed_dir=${1:-/opt/etc/opkg}
+  if grep -Eq '^[[:space:]]*src/gz[[:space:]]+n2s-panel([[:space:]]|$)'       "$feed_dir/../opkg.conf" "$feed_dir"/*.conf 2>/dev/null; then
+    return 0
+  fi
+  mkdir -p "$feed_dir" || return 1
+  feed_tmp="$feed_dir/.n2s-panel.conf.tmp"
+  printf '%s\n' "src/gz n2s-panel https://raw.githubusercontent.com/$REPO/gh-pages/stable/mipsel-3.4_kn mipsel-3.4_kn" > "$feed_tmp" &&
+    mv -f "$feed_tmp" "$feed_dir/n2s-panel.conf" || { rm -f "$feed_tmp"; return 1; }
+  opkg update || return 1
+}
+
+cleanup_go_hooks() {
+  root=${1:-}
+  for dir in "$root/opt/etc/ndm/netfilter.d" "$root/etc/nfqws2-strategy"; do
+    for file in "$dir/90-awg2.sh" "$dir/91-awg2-multi.sh" "$dir/92-awg2-fw4.sh" "$dir/93-nfqws-dns.sh"; do
+      [ -f "$file" ] && [ ! -L "$file" ] || continue
+      case "${file##*/}" in
+        90-awg2.sh) sig='# AWG2 split-routing firewall hook — managed by nfqws2-strategy. DO NOT EDIT.' ;;
+        91-awg2-multi.sh) sig='# AWG2 multi-tunnel policy routing hook - managed by nfqws2-strategy.' ;;
+        92-awg2-fw4.sh) sig='# OpenWrt firewall4 forward accepts for AWG2 (managed).' ;;
+        93-nfqws-dns.sh) sig='# NFQWS DNS Server: managed private socket routes' ;;
+      esac
+      if grep -Fq "$sig" "$file" 2>/dev/null; then
+        rm -f "$file" || return 1
+      fi
     done
   done
 }
@@ -1370,6 +1410,7 @@ if [ "$PLATFORM" = entware ] && [ -x "$BIN" ] &&
   if capture_go_source; then go_source_saved=1; fi
 fi
 if [ "$profile" = compact ]; then
+  ensure_compact_feed || die "cannot configure the n2s-panel opkg feed"
   stage_compact "$stage/n2s" || die "compact feed install failed; check the configured feed, architecture and matching module versions"
   deps_script="${COMPACT_BIN%/*}/deps.sh"
   if [ -x "$deps_script" ]; then
@@ -1470,6 +1511,7 @@ fi
 # leave old files for cleanup, but must never reactivate the old package set.
 rollback_go=0 go_preparing=0 rollback_compact=0 snapshot_started=0 accepted_cleanup=1
 cleanup_accepted_install || cleanup_accepted_install || die "new service confirmed but cleanup failed"
+cleanup_go_hooks || say "warning: some obsolete Go hooks could not be removed"
 if [ "$active_profile" = compact ] && [ "$profile" = full ]; then
   selected=$(compact_packages) || die "cannot list compact packages for removal"
   # compact_packages emits names from a fixed allowlist. The base prerm

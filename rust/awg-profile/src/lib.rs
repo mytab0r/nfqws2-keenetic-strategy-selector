@@ -34,8 +34,8 @@ mod conf;
 pub use conf::effective_protocol_version;
 mod firmware;
 pub use firmware::{
-    apply_bindings, firmware_name, is_vpn_iface, live_interfaces, matching_interface, vpn_prefix,
-    LiveInterface, missing_iface_warnings,
+    apply_bindings, firmware_name, is_vpn_iface, live_interfaces, matching_interface,
+    missing_iface_warnings, vpn_prefix, LiveInterface,
 };
 mod deploy;
 mod endpoint;

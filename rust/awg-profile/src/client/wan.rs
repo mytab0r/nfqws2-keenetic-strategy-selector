@@ -147,9 +147,6 @@ mod tests {
             inspect_physical_wan("192.0.2.16 dev nwg3", ip, &nwg, None).unwrap(),
             None
         );
-        assert_eq!(
-            physical_wan("192.0.2.16 dev nwg3", ip, &nwg, None),
-            None
-        );
+        assert_eq!(physical_wan("192.0.2.16 dev nwg3", ip, &nwg, None), None);
     }
 }

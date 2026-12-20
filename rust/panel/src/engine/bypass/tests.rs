@@ -181,7 +181,11 @@ fn missing_bypass_helper_is_bootstrapped_before_engine_start() {
     fs::create_dir_all(&dir).unwrap();
     let init = PathBuf::from(&cfg.nfqws2_init);
     fs::create_dir_all(init.parent().unwrap()).unwrap();
-    fs::write(&init, "#!/bin/sh\nsystem_config() { :; }\n  system_config\n").unwrap();
+    fs::write(
+        &init,
+        "#!/bin/sh\nsystem_config() { :; }\n  system_config\n",
+    )
+    .unwrap();
     let state = crate::http::AppState::open(cfg, root.path(), true).unwrap();
     let proof = TransportBypassProof {
         endpoint: "198.51.100.9:990".parse().unwrap(),
@@ -191,11 +195,19 @@ fn missing_bypass_helper_is_bootstrapped_before_engine_start() {
     let runner = Mock::default();
     refresh_transport(&state, proof, root.path(), &runner).unwrap();
     assert!(dir.join(HELPER).is_file());
-    assert!(fs::read_to_string(&init).unwrap().contains("nfqws-strategy-bypass.sh"));
-    assert!(fs::read_to_string(dir.join(TRANSPORTS)).unwrap().contains("198.51.100.9 990"));
+    assert!(fs::read_to_string(&init)
+        .unwrap()
+        .contains("nfqws-strategy-bypass.sh"));
+    assert!(fs::read_to_string(dir.join(TRANSPORTS))
+        .unwrap()
+        .contains("198.51.100.9 990"));
     let calls = runner.calls.lock().unwrap();
-    assert!(calls.iter().any(|c| c[0].ends_with(HELPER) && c[1] == "iptables"));
-    assert!(calls.iter().any(|c| c[0].ends_with(HELPER) && c[1] == "ip6tables"));
+    assert!(calls
+        .iter()
+        .any(|c| c[0].ends_with(HELPER) && c[1] == "iptables"));
+    assert!(calls
+        .iter()
+        .any(|c| c[0].ends_with(HELPER) && c[1] == "ip6tables"));
 }
 
 #[test]

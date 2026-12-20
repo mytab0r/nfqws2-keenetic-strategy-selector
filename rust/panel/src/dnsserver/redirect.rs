@@ -348,11 +348,14 @@ impl Listeners {
                     bridge,
                 },
             }));
-            if let Some(previous) = self.0.insert(name.to_string(), Listener {
-                ifindex: index,
-                routed: live.is_some(),
-                job,
-            }) {
+            if let Some(previous) = self.0.insert(
+                name.to_string(),
+                Listener {
+                    ifindex: index,
+                    routed: live.is_some(),
+                    job,
+                },
+            ) {
                 retired.push(previous);
             }
         }
@@ -399,7 +402,7 @@ impl Listeners {
         if !wanted.is_empty() {
             wanted.insert("lo");
         }
-self.rebind(wanted, observer, live.as_ref()).await?;
+        self.rebind(wanted, observer, live.as_ref()).await?;
         let bridges = bridges.to_vec();
         tokio::task::spawn_blocking(move || {
             reconcile_dns_redirect(&nfqws2_router_command::System, &bridges)
@@ -545,7 +548,10 @@ mod tests {
         let mut listeners = Listeners::default();
         let mut wanted = BTreeSet::new();
         wanted.insert("lo");
-        listeners.rebind(wanted.clone(), &observers, None).await.unwrap();
+        listeners
+            .rebind(wanted.clone(), &observers, None)
+            .await
+            .unwrap();
         // The engine handle replaces every listener on the same device port.
         let engine = Engine::new(
             config::Config::from_value(&raw).unwrap(),

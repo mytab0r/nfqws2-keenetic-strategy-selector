@@ -8,8 +8,8 @@ use std::{io, path::Path, time::Duration};
 use tokio::{sync::oneshot, task::JoinHandle};
 pub(super) const FILE: &str = "automation.json";
 pub(crate) mod candidates;
-mod picker;
 mod lists_scanner;
+mod picker;
 pub(super) use picker::pick_now;
 pub(crate) use picker::{shutdown, Picker};
 #[derive(Default)]

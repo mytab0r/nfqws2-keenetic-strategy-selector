@@ -277,7 +277,8 @@ fn a_lost_firewall_rule_retests_the_same_candidate_once() {
         row["error"]
     );
     // Any other cause belongs to the next candidate: one attempt only.
-    for message in ["движок не привязал очередь", "очередь не привязана"] {
+    for message in ["движок не привязал очередь", "очередь не привязана"]
+    {
         let (slot, row) = run_candidate(
             vec![Outcome::Other(message.into()), Outcome::Started],
             &control,

@@ -341,9 +341,8 @@ fn test_strategy(
                             ProbeLane::Candidate(None),
                             Some(hop),
                         )?;
-                        Ok(output.map(|output| {
-                            redirect::attest(output, host, before, slot.packets())
-                        }))
+                        Ok(output
+                            .map(|output| redirect::attest(output, host, before, slot.packets())))
                     },
                 );
             }

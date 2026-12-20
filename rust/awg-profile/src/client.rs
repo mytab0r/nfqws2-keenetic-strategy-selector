@@ -298,12 +298,7 @@ pub(super) fn set_conf_endpoint(conf: &str, endpoint: &str) -> io::Result<String
     Ok(out)
 }
 
-fn persist_warp_endpoint(
-    db: &Store,
-    id: &str,
-    previous: &str,
-    selected: &str,
-) -> io::Result<()> {
+fn persist_warp_endpoint(db: &Store, id: &str, previous: &str, selected: &str) -> io::Result<()> {
     edit_document(db, |doc| {
         let row = doc["servers"]
             .as_array_mut()
@@ -1752,15 +1747,10 @@ impl Runtime {
         let _deployment = self.deployment_guard()?;
         if enabled {
             let inherited = self.collect_transport(db, wan, refresh)?;
-            self.clients.up_profile(
-                Some(self),
-                db,
-                Some(id),
-                true,
-                None,
-                false,
-                |spec| self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref())),
-            )
+            self.clients
+                .up_profile(Some(self), db, Some(id), true, None, false, |spec| {
+                    self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()))
+                })
         } else {
             self.clients
                 .down_profile(db, Some(id), true, |iface| self.present(iface))
@@ -2399,7 +2389,8 @@ mod tests {
 
     #[test]
     fn standalone_accepts_firmware_nwg_interface() {
-        let mut cfg = json!({"client_iface":"nwg9","routing":{"mode":"zones","active":false,"zones":[]}});
+        let mut cfg =
+            json!({"client_iface":"nwg9","routing":{"mode":"zones","active":false,"zones":[]}});
         let doc = json!({"servers":[{"id":"p","config":cfg.clone()}]});
         assert!(standalone(&doc, &cfg).is_ok());
         cfg["routing"]["mode"] = json!("full");
@@ -2946,7 +2937,10 @@ mod tests {
         assert_eq!(s(&row["config"], "endpoint"), "192.0.2.9:2408");
         assert!(persist_warp_endpoint(&db, &id, &previous, "192.0.2.10:2408").is_err());
         assert_eq!(
-            s(&find(&read(&db).unwrap(), &id).unwrap()["config"], "endpoint"),
+            s(
+                &find(&read(&db).unwrap(), &id).unwrap()["config"],
+                "endpoint"
+            ),
             "192.0.2.9:2408"
         );
     }

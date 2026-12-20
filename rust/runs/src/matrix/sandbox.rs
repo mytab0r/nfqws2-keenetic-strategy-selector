@@ -377,12 +377,8 @@ impl Sandbox {
         let mut refs = Vec::with_capacity(args.len() + 1);
         refs.push("-w");
         refs.extend(args.iter().map(String::as_str));
-        self.runner.run_input_diagnostic(
-            "iptables",
-            &refs,
-            &[],
-            self.call_deadline(),
-        )
+        self.runner
+            .run_input_diagnostic("iptables", &refs, &[], self.call_deadline())
     }
 
     pub(super) fn check(&mut self) -> io::Result<()> {

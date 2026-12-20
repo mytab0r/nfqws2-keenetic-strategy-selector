@@ -1,0 +1,62 @@
+name: Ошибка или проблема
+description: Сообщить о сбое панели, маршрутизации, обновления или прогонов
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Один дефект — одна issue. Приложите отчёт `Отчёт для issue` со страницы «Логи» (JSON уже очищен от секретов).
+  - type: input
+    id: version
+    attributes:
+      label: Версия панели
+      placeholder: "2.0.0-ea-1+rust48"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Платформа
+      options:
+        - Keenetic / Entware compact
+        - Keenetic / Entware full
+        - OpenWrt full
+        - Локальный стенд
+    validations:
+      required: true
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Подсистема
+      options:
+        - routing
+        - awg
+        - dnsserver
+        - runs
+        - blockcheck
+        - strategies
+        - update
+        - web-ui
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: signature
+    attributes:
+      label: Сигнатура ошибки
+      description: Первая строка ошибки или код. По ней вычисляется отпечаток для дедупликации.
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: Что произошло
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Диагностический отчёт (JSON)
+      render: json
+    validations:
+      required: false

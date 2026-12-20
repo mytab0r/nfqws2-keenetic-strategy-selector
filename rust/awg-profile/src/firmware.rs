@@ -296,7 +296,10 @@ mod tests {
             name: "wg",
             output: Some(DUMP),
         };
-        assert_eq!(show_dump(&run, "nwg0", Duration::from_secs(1)).unwrap(), DUMP);
+        assert_eq!(
+            show_dump(&run, "nwg0", Duration::from_secs(1)).unwrap(),
+            DUMP
+        );
     }
 
     #[test]
@@ -305,7 +308,10 @@ mod tests {
             name: "awg",
             output: Some(DUMP),
         };
-        assert_eq!(show_dump(&run, "awg0", Duration::from_secs(1)).unwrap(), DUMP);
+        assert_eq!(
+            show_dump(&run, "awg0", Duration::from_secs(1)).unwrap(),
+            DUMP
+        );
     }
 
     #[test]
@@ -347,7 +353,9 @@ mod tests {
     fn live_interfaces_missing_net_is_empty() {
         let root = tempfile::tempdir().unwrap();
         let run = PerIface { served: &[] };
-        assert!(live_interfaces(root.path(), &run, "nwg").unwrap().is_empty());
+        assert!(live_interfaces(root.path(), &run, "nwg")
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -422,7 +430,10 @@ mod tests {
         );
         let entry = parse_dump("nwg0", &text).unwrap();
         assert_eq!(entry.name, "nwg0");
-        assert_eq!(entry.public_key, "rknJWCAf9VzCbhiP3bS1IRoOOIHvP7cBH/mUU4oyAxE=");
+        assert_eq!(
+            entry.public_key,
+            "rknJWCAf9VzCbhiP3bS1IRoOOIHvP7cBH/mUU4oyAxE="
+        );
         assert_eq!(entry.endpoint, "94.183.206.88:443".parse().unwrap());
         assert_eq!(entry.allowed, ["0.0.0.0/0", "::/0"]);
         assert_eq!(entry.handshake, 1_700_000_000);
@@ -444,7 +455,10 @@ mod tests {
 
         let peers: Vec<_> = dump_peers(KERNEL_DUMP).collect();
         assert_eq!(peers.len(), 1);
-        assert_eq!(peers[0].public_key, "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=");
+        assert_eq!(
+            peers[0].public_key,
+            "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs="
+        );
         assert_eq!(peers[0].endpoint, "192.0.2.10:443");
         assert_eq!(peers[0].allowed, "0.0.0.0/0,::/0");
         assert_eq!(peers[0].handshake, 1_700_000_100);
@@ -550,7 +564,11 @@ mod tests {
 
     #[test]
     fn dump_peer_without_endpoint_is_not_live() {
-        let text = format!("{}\n{}\n", header("aaaa", "42968"), peer("cccc", "(none)", "0"));
+        let text = format!(
+            "{}\n{}\n",
+            header("aaaa", "42968"),
+            peer("cccc", "(none)", "0")
+        );
         assert!(parse_dump("nwg0", &text).is_none());
         let peers: Vec<_> = dump_peers(&text).collect();
         assert_eq!(peers.len(), 1);
@@ -595,7 +613,15 @@ mod tests {
         for ok in ["nwg0", "nwg9"] {
             assert!(firmware_name(ok), "{ok}");
         }
-        for bad in ["nwg", "eth0", "awg", "awg12", "nwgX", "br0", "nwg1234567890123"] {
+        for bad in [
+            "nwg",
+            "eth0",
+            "awg",
+            "awg12",
+            "nwgX",
+            "br0",
+            "nwg1234567890123",
+        ] {
             assert!(!firmware_name(bad), "{bad}");
         }
     }
@@ -623,10 +649,12 @@ mod tests {
     }
 }
 
-
 /// Pick the firmware tunnel that carries the same server identity (peer
 /// public key). Addresses and names may differ between firmware versions.
-pub fn matching_interface<'a>(live: &'a [LiveInterface], public_key: &str) -> Option<&'a LiveInterface> {
+pub fn matching_interface<'a>(
+    live: &'a [LiveInterface],
+    public_key: &str,
+) -> Option<&'a LiveInterface> {
     if public_key.is_empty() {
         return None;
     }
@@ -652,15 +680,17 @@ pub fn missing_iface_error(root: &Path, iface: &str) -> Option<String> {
     if !has_firmware_tunnel {
         return None;
     }
-    Some(if nfqws2_config::platform(root) == nfqws2_config::Firmware::Keenetic {
-        format!(
+    Some(
+        if nfqws2_config::platform(root) == nfqws2_config::Firmware::Keenetic {
+            format!(
             "Профиль привязан к пользовательскому интерфейсу {iface}, но он отсутствует в ядре, а на Keenetic используются интерфейсы прошивки (nwg*). Привяжите профиль к nwg*-интерфейсу в «Параметры интерфейса»."
         )
-    } else {
-        format!(
+        } else {
+            format!(
             "Профиль привязан к интерфейсу {iface}, которого нет в ядре, хотя в системе есть firmware-туннели nwg*. Привяжите профиль к nwg*-интерфейсу."
         )
-    })
+        },
+    )
 }
 
 /// Warnings for every saved binding that is dead in this kernel, so a profile
@@ -674,7 +704,10 @@ pub fn missing_iface_warnings(root: &Path, doc: &serde_json::Value) -> Vec<Strin
             .map(str::to_owned)
             .unwrap_or_else(|| format!("awg{index}"));
         if let Some(error) = missing_iface_error(root, &iface) {
-            warnings.push(format!("{}: {error}", row["name"].as_str().unwrap_or(&iface)));
+            warnings.push(format!(
+                "{}: {error}",
+                row["name"].as_str().unwrap_or(&iface)
+            ));
         }
     }
     warnings
@@ -697,7 +730,10 @@ pub fn apply_bindings(doc: &mut serde_json::Value, live: &[LiveInterface], keene
         .collect();
     let mut changed = false;
     for (i, row) in rows.iter_mut().enumerate() {
-        let current = row["config"]["client_iface"].as_str().unwrap_or("").to_string();
+        let current = row["config"]["client_iface"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         let public_key = row["config"]["public_key"].as_str().unwrap_or("");
         let current_valid = live
             .iter()

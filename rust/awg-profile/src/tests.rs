@@ -561,7 +561,10 @@ fn status_explains_default_iface_when_only_firmware_tunnels_exist() {
     fs::create_dir_all(dir.path().join("sys/class/net/nwg9")).unwrap();
     let v = status(&db, &runtime(dir.path())).unwrap();
     let error = v["routing_state"]["error"].as_str().unwrap();
-    assert!(error.contains("nwg") && error.contains("firmware"), "{error}");
+    assert!(
+        error.contains("nwg") && error.contains("firmware"),
+        "{error}"
+    );
 }
 
 #[test]

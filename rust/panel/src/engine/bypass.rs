@@ -139,7 +139,11 @@ fn refresh_transport(
             for family in ["iptables", "ip6tables"] {
                 let parents = ["nfqws_post", "nfqws_pre"].iter().all(|chain| {
                     runner
-                        .run(family, &["-w", "-t", "mangle", "-S", *chain], proof.deadline)
+                        .run(
+                            family,
+                            &["-w", "-t", "mangle", "-S", *chain],
+                            proof.deadline,
+                        )
                         .is_ok()
                 });
                 if parents {

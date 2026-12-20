@@ -392,8 +392,7 @@ impl Runtime {
         require_ipv6_address: bool,
         budget: Duration,
     ) -> io::Result<(std::net::SocketAddr, Vec<String>, u32)> {
-        let (endpoint, mut allowed) =
-            dump_peer(&*self.runner, config, iface, budget)?;
+        let (endpoint, mut allowed) = dump_peer(&*self.runner, config, iface, budget)?;
         if require_ipv6_address
             && allowed.iter().any(|net| net.contains(':'))
             && !self.has_usable_ipv6(iface)
@@ -642,10 +641,12 @@ pub(crate) fn firmware_detail_from(
     };
     let handshake = peer.handshake;
     v["running"] = json!(true);
-    v["connected"] = json!(handshake > 0
-        && now
-            .checked_sub(handshake)
-            .is_some_and(|age| age < super::firmware::HANDSHAKE_FRESH));
+    v["connected"] = json!(
+        handshake > 0
+            && now
+                .checked_sub(handshake)
+                .is_some_and(|age| age < super::firmware::HANDSHAKE_FRESH)
+    );
     v["last_handshake"] = json!(handshake);
     v["rx_bytes"] = json!(peer.rx);
     v["tx_bytes"] = json!(peer.tx);
@@ -900,12 +901,15 @@ mod tests {
             ))
         };
         let peer = |reply: io::Result<String>| {
-            dump_peer(&Dump::new(vec![reply]), &cfg, "awg3", Duration::from_secs(1))
+            dump_peer(
+                &Dump::new(vec![reply]),
+                &cfg,
+                "awg3",
+                Duration::from_secs(1),
+            )
         };
 
-        let missing = peer(dump(OTHER, now, "0.0.0.0/0"))
-            .unwrap_err()
-            .to_string();
+        let missing = peer(dump(OTHER, now, "0.0.0.0/0")).unwrap_err().to_string();
         assert!(missing.contains("не найден"), "{missing}");
         assert!(peer(dump(OWN, 0, "0.0.0.0/0"))
             .unwrap_err()
@@ -944,13 +948,8 @@ mod tests {
             io::ErrorKind::NotFound,
             "No such file or directory",
         ))]));
-        let (v, verified) = rt.client_detail(
-            1420,
-            "10.0.0.2/24",
-            "",
-            "awg3",
-            Duration::from_secs(1),
-        );
+        let (v, verified) =
+            rt.client_detail(1420, "10.0.0.2/24", "", "awg3", Duration::from_secs(1));
         assert!(!verified);
         assert_eq!(v["iface_present"], true);
         assert_eq!(v["status_unavailable"], true);
@@ -973,13 +972,7 @@ mod tests {
         rt.runner = Box::new(Dump::new(vec![Ok(dump)]));
         let cfg = json!({"public_key": OWN});
         let (endpoint, allowed, mark) = rt
-            .marked_routing_peer_inner(
-                &cfg,
-                "awg3",
-                Duration::from_secs(1),
-                true,
-                false,
-            )
+            .marked_routing_peer_inner(&cfg, "awg3", Duration::from_secs(1), true, false)
             .unwrap();
         assert_eq!(endpoint.to_string(), "192.0.2.10:443");
         assert_eq!(allowed, ["10.9.0.0/24"]);
@@ -1104,7 +1097,10 @@ mod tests {
         assert_eq!(v["connected"], true);
         assert_eq!(v["last_handshake"], 400);
         assert_eq!(v["endpoint"], "192.0.2.10:443");
-        assert_eq!((v["rx_bytes"].as_u64(), v["tx_bytes"].as_u64()), (Some(5), Some(6)));
+        assert_eq!(
+            (v["rx_bytes"].as_u64(), v["tx_bytes"].as_u64()),
+            (Some(5), Some(6))
+        );
 
         let only_foreign = format!(
             "priv\tdevpub\t0\n\

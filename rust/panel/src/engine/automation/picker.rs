@@ -46,8 +46,10 @@ fn pick_request(state: &Shared) -> io::Result<Value> {
             },
         )?;
     }
-    Ok(json!({"targets":TARGETS,"threads":PICK_THREADS,"auto":true,"list_id":PICK_LIST,
-        "list_name":PICK_LIST_NAME,"strategies":candidates::load(state)?,"config":config}))
+    Ok(
+        json!({"targets":TARGETS,"threads":PICK_THREADS,"auto":true,"list_id":PICK_LIST,
+        "list_name":PICK_LIST_NAME,"strategies":candidates::load(state)?,"config":config}),
+    )
 }
 
 #[derive(Default)]

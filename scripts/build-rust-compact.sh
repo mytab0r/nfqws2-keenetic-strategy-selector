@@ -35,6 +35,8 @@ export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER=rust-lld
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 arch=$2
+# Honor CARGO_TARGET_DIR so CI can keep build output off the root disk
+target_dir=${CARGO_TARGET_DIR:-target}
 case "$target" in
     mips*)
         # Tier-3 musl targets need rust-src and the target's C linker, compiler
@@ -59,10 +61,10 @@ if [ "$layout" = shared ]; then
 else
     set -- "$@" -p nfqws2-geo -p nfqws2-blockcheck -p nfqws2-runs -p nfqws2-strategies
 fi
-cargo "$@" --release --locked --target "$target" --target-dir target \
+cargo "$@" --release --locked --target "$target" --target-dir "$target_dir" \
     --no-default-features --features nfqws2-strategy/compact \
     -p nfqws2-strategy -p nfqws2-trace -p nfqws2-tgws
-bin="target/$target/release"
+bin="$target_dir/$target/release"
 if [ "$layout" = shared ]; then
     set -- --shared-tools "$bin/nfqws2-tools"
 else

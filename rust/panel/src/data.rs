@@ -97,12 +97,23 @@ pub fn merge_list(
         let mut merged: Vec<String> = old.domains.unwrap_or_default();
         let mut known: HashSet<String> = merged.iter().cloned().collect();
         merged.extend(entries.into_iter().filter(|d| known.insert(d.clone())));
-        return write_list(db, transaction, List { domains: Some(merged), ..old });
+        return write_list(
+            db,
+            transaction,
+            List {
+                domains: Some(merged),
+                ..old
+            },
+        );
     }
     write_list(
         db,
         transaction,
-        List { name: name.into(), domains: Some(entries), ..Default::default() },
+        List {
+            name: name.into(),
+            domains: Some(entries),
+            ..Default::default()
+        },
     )
 }
 pub(crate) fn write_list(

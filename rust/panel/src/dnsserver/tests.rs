@@ -55,6 +55,17 @@ async fn downloaded_filter_restores_blocks_and_survives_failed_manual_update() {
     let shared = state(&dir);
     let app = crate::http::router(shared.clone());
     request(&app, "/api/dnsserver/start", Some(json!({})), 200).await;
+    shared
+        .dnsserver
+        .state
+        .lock()
+        .await
+        .active
+        .as_ref()
+        .unwrap()
+        .engine()
+        .transport
+        .bootstrap_fixture(vec![format!("https://{upstream}/dns-query")]);
     let query = nfqws2_dns::build_query("child.cached17.example", 1, 93).unwrap();
     let engine = shared
         .dnsserver

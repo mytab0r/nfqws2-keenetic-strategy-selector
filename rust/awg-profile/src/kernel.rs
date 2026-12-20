@@ -232,8 +232,13 @@ mod tests {
         ] {
             let run = rejection(stderr);
             assert!(
-                !apply(&run, "awg3", "[Interface]\nPrivateKey = secret\n", Duration::from_secs(1))
-                    .unwrap(),
+                !apply(
+                    &run,
+                    "awg3",
+                    "[Interface]\nPrivateKey = secret\n",
+                    Duration::from_secs(1)
+                )
+                .unwrap(),
                 "{stderr}"
             );
         }
@@ -249,7 +254,8 @@ mod tests {
             .to_string();
         assert!(message.contains("интерфейс не найден"), "{message}");
 
-        let run = rejection("Unable to modify interface: Not supported\nHeaderProtectionKey=SECRET");
+        let run =
+            rejection("Unable to modify interface: Not supported\nHeaderProtectionKey=SECRET");
         let message = apply(&run, "awg3", "[Interface]\n", Duration::from_secs(1))
             .unwrap_err()
             .to_string();
@@ -257,7 +263,6 @@ mod tests {
         assert!(!message.contains("SECRET"), "{message}");
         assert!(!message.contains("Not supported"), "{message}");
     }
-
 
     #[test]
     fn kernel_version_reads_modinfo_and_apk() {

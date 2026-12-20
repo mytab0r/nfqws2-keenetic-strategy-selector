@@ -74,6 +74,22 @@ export default function Logs() {
     }
   };
 
+  const onDiagnostics = async () => {
+    try {
+      const report = await api<Record<string, unknown>>("GET", "/api/diagnostics/report");
+      const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `n2s-diagnostics-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("Отчёт сохранён — приложите его к issue", "ok");
+    } catch (e) {
+      toast((e as Error).message, "err");
+    }
+  };
+
   const onSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     else { setSortKey(key); setSortDir(key === "t" ? "desc" : "asc"); }
@@ -126,6 +142,7 @@ export default function Logs() {
 
       <div className="flex flex-wrap items-center gap-3 py-3">
         <Button mini variant="ghost" onClick={onClear}>Очистить</Button>
+        <Button mini variant="primary" onClick={() => void onDiagnostics()}>Отчёт для issue</Button>
         <span className="ml-2 text-[12px] text-muted">Модуль:</span>
         <Select value={moduleFilter} onChange={(e) => { setModuleFilter(e.target.value); setPage(1); }} className="h-7 min-h-7 w-auto text-[12px]">
           <option value="all">все</option>

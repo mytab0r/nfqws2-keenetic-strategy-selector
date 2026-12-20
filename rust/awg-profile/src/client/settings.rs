@@ -2130,8 +2130,8 @@ impl Runtime {
             routing,
         )?;
         // A binding the kernel can never carry must not pass as a silent skip.
-        let dead = crate::firmware::missing_iface_warnings(&self.root, &crate::read(db)?)
-            .join("; ");
+        let dead =
+            crate::firmware::missing_iface_warnings(&self.root, &crate::read(db)?).join("; ");
         Ok(Some(match (warning, dead.is_empty()) {
             (Some(warning), false) => format!("{warning}; {dead}"),
             (Some(warning), true) => warning,
@@ -3833,7 +3833,10 @@ mod tests {
         let before = doc["servers"].clone();
         // Ordinary edits never rebind the interface on their own.
         let untouched = proposal(row, &json!({"mtu": 1400})).unwrap();
-        assert_eq!(untouched["config"]["client_iface"], row["config"]["client_iface"]);
+        assert_eq!(
+            untouched["config"]["client_iface"],
+            row["config"]["client_iface"]
+        );
         // Explicit selection by name is accepted for firmware interfaces.
         let selected = proposal(row, &json!({"client_iface": "nwg9"})).unwrap();
         assert_eq!(selected["config"]["client_iface"], "nwg9");

@@ -1,0 +1,81 @@
+name: Issue triage and dedup
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  issues: write
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fingerprint, label and deduplicate
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const crypto = require('crypto');
+            const { owner, repo } = context.repo;
+            const issue = context.payload.issue;
+            const FINGERPRINT_RE = /<!--\s*n2s-fingerprint:\s*([0-9a-f]{64})\s*-->/;
+
+            function field(body, name) {
+              const re = new RegExp(`^### ${name}\\s*$([\\s\\S]*?)(?=^### |$)`, 'm');
+              const m = String(body || '').match(re);
+              return m ? m[1].trim() : '';
+            }
+            function normalize(text) {
+              return text.toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+            }
+            const existing = String(issue.body || '').match(FINGERPRINT_RE);
+            const subsystem = field(issue.body, 'Подсистема') || 'other';
+            const signature = normalize(field(issue.body, 'Сигнатура ошибки') || issue.title);
+            const fingerprint = existing
+              ? existing[1]
+              : crypto.createHash('sha256').update(`${subsystem}\n${signature}`).digest('hex');
+            const marker = `<!-- n2s-fingerprint: ${fingerprint} -->`;
+
+            const ensureLabel = async (name, color, description) => {
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name });
+              } catch (e) {
+                if (e.status !== 404) throw e;
+                await github.rest.issues.createLabel({ owner, repo, name, color, description });
+              }
+            };
+            await ensureLabel('duplicate', 'cfd3d7', 'Повтор уже открытой проблемы');
+            await ensureLabel('needs-info', 'fbca04', 'Не хватает данных для разбора');
+
+            if (!existing) {
+              await github.rest.issues.update({
+                owner, repo, issue_number: issue.number,
+                body: `${issue.body || ''}\n\n${marker}`,
+              });
+            }
+
+            const missing = !field(issue.body, 'Сигнатура ошибки') || !field(issue.body, 'Что произошло');
+            const labels = issue.labels.map(l => typeof l === 'string' ? l : l.name);
+            if (missing && issue.state === 'open') {
+              await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: ['needs-info'] });
+              return;
+            }
+
+            const all = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'all', per_page: 100,
+            });
+            const original = all.find(i => !i.pull_request && i.number !== issue.number && FINGERPRINT_RE.test(String(i.body || '')) && String(i.body || '').includes(marker));
+            if (!original || original.number > issue.number) return;
+
+            if (!labels.includes('duplicate')) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: issue.number,
+                body: `Дубликат #${original.number}: совпал отпечаток \`${fingerprint}\`. Продолжаем разбор в исходной issue.`,
+              });
+            }
+            if (issue.state === 'open') {
+              await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: ['duplicate'] });
+              await github.rest.issues.update({
+                owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'duplicate',
+              });
+            }

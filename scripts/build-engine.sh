@@ -52,9 +52,15 @@ build() { # name GOARCH GOARM GOMIPS
   echo "packaged awg-engine-linux-$name.tar.gz"
 }
 
-build arm64  arm64  ""  ""
-build arm    arm    7   ""
-build mipsle mipsle ""  softfloat
-build mips   mips   ""  softfloat
+ARCHS="${ENGINE_ARCHS:-arm64 arm mipsle mips}"
+for spec in $ARCHS; do
+  case "$spec" in
+    arm64) build arm64 arm64 "" "" ;;
+    arm)   build arm arm 7 "" ;;
+    mipsle) build mipsle mipsle "" softfloat ;;
+    mips)  build mips mips "" softfloat ;;
+    *) echo "unknown engine arch: $spec" >&2; exit 1 ;;
+  esac
+done
 
 ls -la "$OUT"/awg-engine-linux-*

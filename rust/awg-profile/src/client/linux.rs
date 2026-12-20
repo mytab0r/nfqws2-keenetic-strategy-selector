@@ -1088,22 +1088,16 @@ impl Kernel {
     }
 
     fn mtu(&self, iface: &str) -> io::Result<u16> {
-        fs::read_to_string(
-            self.root
-                .join("sys/class/net")
-                .join(iface)
-                .join("mtu"),
-        )?
-        .trim()
-        .parse::<u16>()
-        .ok()
-        .filter(|mtu| (576..=9000).contains(mtu))
-        .ok_or_else(|| invalid("не подтверждено владение работающим AWG после правки профиля"))
+        fs::read_to_string(self.root.join("sys/class/net").join(iface).join("mtu"))?
+            .trim()
+            .parse::<u16>()
+            .ok()
+            .filter(|mtu| (576..=9000).contains(mtu))
+            .ok_or_else(|| invalid("не подтверждено владение работающим AWG после правки профиля"))
     }
 
     fn require_owned_iface(&self, spec: &Spec) -> io::Result<()> {
-        if spec.iface != self.iface || !self.root.join("sys/class/net").join(&self.iface).exists()
-        {
+        if spec.iface != self.iface || !self.root.join("sys/class/net").join(&self.iface).exists() {
             return Err(invalid("не подтверждён владелец работающего AWG"));
         }
         Ok(())
@@ -1195,7 +1189,9 @@ impl Tunnel for Kernel {
             return Err(invalid("временный резерв AWG недоступен в ядерном режиме"));
         }
         if expected_outer.is_some() {
-            return Err(invalid("вложенный транспорт AWG недоступен в ядерном режиме"));
+            return Err(invalid(
+                "вложенный транспорт AWG недоступен в ядерном режиме",
+            ));
         }
         Ok((self.peer(spec, config)?, None))
     }
@@ -1244,7 +1240,9 @@ impl Tunnel for Kernel {
         connected: bool,
     ) -> io::Result<super::settings::RoutedMtuSample> {
         if outer.is_some() {
-            return Err(invalid("вложенный транспорт AWG недоступен в ядерном режиме"));
+            return Err(invalid(
+                "вложенный транспорт AWG недоступен в ядерном режиме",
+            ));
         }
         let status = self.snapshot()?;
         if status["status_unavailable"] == true {
@@ -1261,7 +1259,9 @@ impl Tunnel for Kernel {
             .as_str()
             .and_then(|value| value.parse::<SocketAddr>().ok())
             .filter(|endpoint| !endpoint.ip().is_unspecified() && endpoint.port() != 0)
-            .ok_or_else(|| invalid("не подтверждено владение работающим AWG после правки профиля"))?;
+            .ok_or_else(|| {
+                invalid("не подтверждено владение работающим AWG после правки профиля")
+            })?;
         let effective_mtu = self.mtu(&spec.iface)?;
         Ok(super::settings::RoutedMtuSample {
             endpoint,
@@ -1323,12 +1323,17 @@ fn remove_kernel_link(run: &dyn Runner, name: &str, marker: &Path) -> io::Result
     }
 }
 
-fn rollback_kernel_link(run: &dyn Runner, name: &str, marker: &Path, error: io::Error) -> io::Error {
+fn rollback_kernel_link(
+    run: &dyn Runner,
+    name: &str,
+    marker: &Path,
+    error: io::Error,
+) -> io::Error {
     match remove_kernel_link(run, name, marker) {
         Ok(()) => error,
-        Err(cleanup) => io::Error::other(format!(
-            "{error}; не удалось удалить линк AWG: {cleanup}"
-        )),
+        Err(cleanup) => {
+            io::Error::other(format!("{error}; не удалось удалить линк AWG: {cleanup}"))
+        }
     }
 }
 
@@ -1433,7 +1438,12 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::R
         attempts += 1;
         let message = uapi_message(&spec.conf, addr)?;
         let since = crate::now();
-        let response = match request(socket, message.as_bytes(), Duration::from_secs(3), Some(pid)) {
+        let response = match request(
+            socket,
+            message.as_bytes(),
+            Duration::from_secs(3),
+            Some(pid),
+        ) {
             Ok(response) => response,
             Err(e) => {
                 failures.push(format!("{addr}: uapi: {e}"));
@@ -1996,8 +2006,7 @@ mod tests {
                 .expect("kernel tunnel");
             let rendered = calls_text(&calls);
             assert_eq!(
-                rendered[0],
-                "ip link add dev awg3 type amneziawg",
+                rendered[0], "ip link add dev awg3 type amneziawg",
                 "{rendered:?}"
             );
             assert!(
@@ -2024,10 +2033,7 @@ mod tests {
                     .trim(),
                 "profile1"
             );
-            assert_eq!(
-                tunnel.as_ref().native_removal_seal().unwrap().id,
-                spec.id
-            );
+            assert_eq!(tunnel.as_ref().native_removal_seal().unwrap().id, spec.id);
         }
 
         #[test]
@@ -2047,9 +2053,7 @@ mod tests {
             assert!(error.to_string().contains("таймаут"), "{error}");
             let rendered = calls_text(&calls);
             assert!(
-                rendered
-                    .iter()
-                    .any(|call| call == "ip link del dev awg3"),
+                rendered.iter().any(|call| call == "ip link del dev awg3"),
                 "{rendered:?}"
             );
             assert!(!kernel_marker(root.path(), "awg3").exists());
@@ -2072,9 +2076,7 @@ mod tests {
             assert!(start_kernel(&runtime, &spec, &cfg, Box::new(mock)).is_err());
             let rendered = calls_text(&calls);
             assert!(
-                rendered
-                    .iter()
-                    .any(|call| call == "ip link del dev awg3"),
+                rendered.iter().any(|call| call == "ip link del dev awg3"),
                 "{rendered:?}"
             );
             assert!(!kernel_marker(root.path(), "awg3").exists());
@@ -2095,9 +2097,7 @@ mod tests {
                 .is_none());
             let rendered = calls_text(&calls);
             assert!(
-                rendered
-                    .iter()
-                    .any(|call| call == "ip link del dev awg3"),
+                rendered.iter().any(|call| call == "ip link del dev awg3"),
                 "{rendered:?}"
             );
             assert!(!kernel_marker(root.path(), "awg3").exists());
@@ -2110,10 +2110,7 @@ mod tests {
             let spec = kernel_spec("awg3");
             let cfg = kernel_cfg();
             let (mock, _) = KernelMock::new(
-                vec![
-                    Ok(String::new()),
-                    Err(io::Error::other("link still busy")),
-                ],
+                vec![Ok(String::new()), Err(io::Error::other("link still busy"))],
                 vec![Err(io::Error::other("apply failed"))],
             );
             let error = match start_kernel(&runtime, &spec, &cfg, Box::new(mock)) {
@@ -2137,7 +2134,10 @@ mod tests {
                 Err(error) => error,
                 Ok(_) => panic!("expected start_kernel error"),
             };
-            assert!(error.to_string().contains("управляется другим процессом"), "{error}");
+            assert!(
+                error.to_string().contains("управляется другим процессом"),
+                "{error}"
+            );
             assert!(calls.lock().unwrap().is_empty());
         }
 
@@ -2151,15 +2151,16 @@ mod tests {
             let runtime = Runtime::new(root.path(), root.path().join("engine"));
             let spec = kernel_spec("awg3");
             let cfg = kernel_cfg();
-            let (mock, calls) = KernelMock::new(
-                vec![Ok(String::new()), Ok(String::new())],
-                vec![ok_input()],
-            );
+            let (mock, calls) =
+                KernelMock::new(vec![Ok(String::new()), Ok(String::new())], vec![ok_input()]);
             assert!(start_kernel(&runtime, &spec, &cfg, Box::new(mock))
                 .unwrap()
                 .is_some());
             let rendered = calls_text(&calls);
-            assert!(!rendered.iter().any(|call| call.contains("link add")), "{rendered:?}");
+            assert!(
+                !rendered.iter().any(|call| call.contains("link add")),
+                "{rendered:?}"
+            );
             assert!(
                 rendered
                     .iter()
@@ -2270,8 +2271,7 @@ mod tests {
                 .unwrap();
             assert_eq!(cold.endpoint.to_string(), "192.0.2.10:443");
             assert_eq!(cold.allowed, ["10.9.0.0/24"]);
-            let blocked = match kernel.configured_cold_replacement_peer(&spec, &cfg, false, true)
-            {
+            let blocked = match kernel.configured_cold_replacement_peer(&spec, &cfg, false, true) {
                 Err(error) => error,
                 Ok(_) => panic!("expected WouldBlock"),
             };
@@ -2312,12 +2312,15 @@ mod tests {
             let (mock, _) = KernelMock::new(vec![], vec![]);
             let message = kernel_unsupported_error(root.path(), &mock).to_string();
             assert!(
-                message.contains("ядро не поддерживает требуемый профиль AWG (kmod-amneziawg 3.1.0)"),
+                message
+                    .contains("ядро не поддерживает требуемый профиль AWG (kmod-amneziawg 3.1.0)"),
                 "{message}"
             );
             assert!(
                 message.contains("движок недоступен для")
-                    && message.contains("нужен kmod-amneziawg или awgtun-cli из сборки под версию OpenWrt"),
+                    && message.contains(
+                        "нужен kmod-amneziawg или awgtun-cli из сборки под версию OpenWrt"
+                    ),
                 "{message}"
             );
         }
@@ -2391,7 +2394,9 @@ mod tests {
                 iface: "awg4".into(),
                 peer_hex: "00".repeat(32),
             };
-            assert!(kernel.verified_routed_mtu(&spec, Some(&outer), false).is_err());
+            assert!(kernel
+                .verified_routed_mtu(&spec, Some(&outer), false)
+                .is_err());
             assert!(kernel
                 .active_replacement_peer(&spec, &cfg, false, Some(&outer))
                 .is_err());

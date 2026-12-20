@@ -151,11 +151,16 @@ pub fn dns_routes(db: &Store, runtime: &Runtime) -> io::Result<Vec<DnsRoute>> {
                     let time = end
                         .saturating_duration_since(Instant::now())
                         .min(Duration::from_millis(300));
-                    if !route.iface.strip_prefix("awg").or_else(|| route.iface.strip_prefix("nwg")).is_some_and(|n| {
-                        !n.is_empty()
-                            && route.iface.len() < 16
-                            && n.bytes().all(|b| b.is_ascii_digit())
-                    }) {
+                    if !route
+                        .iface
+                        .strip_prefix("awg")
+                        .or_else(|| route.iface.strip_prefix("nwg"))
+                        .is_some_and(|n| {
+                            !n.is_empty()
+                                && route.iface.len() < 16
+                                && n.bytes().all(|b| b.is_ascii_digit())
+                        })
+                    {
                         return None;
                     }
                     if time.is_zero() {
@@ -750,7 +755,10 @@ mod tests {
     fn missing_awg_without_nwg_keeps_generic_message() {
         let root = tempfile::tempdir().unwrap();
         let state = missing_routing_error(root.path(), "awg3", 7);
-        assert_eq!(state["error"], "Настройки сохранены. Маршруты ещё не применены.");
+        assert_eq!(
+            state["error"],
+            "Настройки сохранены. Маршруты ещё не применены."
+        );
     }
 
     #[test]
@@ -758,6 +766,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("sys/class/net/awg3")).unwrap();
         let state = missing_routing_error(root.path(), "awg3", 7);
-        assert_eq!(state["error"], "Настройки сохранены. Маршруты ещё не применены.");
+        assert_eq!(
+            state["error"],
+            "Настройки сохранены. Маршруты ещё не применены."
+        );
     }
 }

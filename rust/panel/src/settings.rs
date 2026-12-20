@@ -63,6 +63,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/system/settings", get(get_settings).post(set_settings))
         .route("/api/logs", get(logs))
         .route("/api/logs/clear", post(clear))
+        .route("/api/diagnostics/report", get(diagnostics_report))
 }
 pub async fn access_log(State(s): State<Shared>, req: Request, next: Next) -> Response {
     if !s.settings.http_logs.load(Ordering::Relaxed)
@@ -193,7 +194,108 @@ async fn logs(State(s): State<Shared>, Query(q): Query<LogQuery>) -> Json<Logs> 
             .snapshot(&q.module, q.limit.parse().unwrap_or_default()),
     )
 }
+fn redact_sensitive(text: &str) -> String {
+    const KEYS: &[&str] = &[
+        "password",
+        "passwd",
+        "token",
+        "secret",
+        "api_key",
+        "apikey",
+        "authorization",
+        "cookie",
+        "private_key",
+        "private-key",
+        "psk",
+        "pre-shared",
+        "credential",
+    ];
+    let mut out = Vec::new();
+    let mut in_private_key = false;
+    for line in text.lines() {
+        if line.contains("PRIVATE KEY-----") {
+            in_private_key = !line.contains("END PRIVATE KEY-----");
+            out.push("[redacted private key]".to_string());
+            continue;
+        }
+        if in_private_key {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        let sensitive = KEYS.iter().any(|key| {
+            lower.contains(key)
+                && (lower.contains(&format!("{key}="))
+                    || lower.contains(&format!("{key}:"))
+                    || lower.contains(&format!("{key} :"))
+                    || lower.contains(&format!("{key} ="))
+                    || lower.contains("bearer "))
+        });
+        out.push(if sensitive {
+            "[redacted sensitive line]".to_string()
+        } else {
+            line.to_string()
+        });
+    }
+    out.join("\n")
+}
+async fn diagnostics_report(State(s): State<Shared>) -> Json<Value> {
+    let logs = s.logs.snapshot("", 500);
+    let update_channel = s
+        .store
+        .read::<serde_json::Value>("settings.json")
+        .ok()
+        .and_then(|v| {
+            v.get(SETTINGS_CHANNEL_KEY)
+                .and_then(|c| c.as_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| DEFAULT_UPDATE_CHANNEL.to_string());
+    let entries: Vec<Value> = logs
+        .entries
+        .into_iter()
+        .map(|e| {
+            json!({
+                "t": e.t,
+                "module": e.module,
+                "level": e.level,
+                "msg": redact_sensitive(&e.msg),
+            })
+        })
+        .collect();
+    Json(json!({
+        "schema": 1,
+        "generated_at": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or_default(),
+        "version": crate::constants::VERSION,
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "auth_enabled": s.auth.enabled(),
+        "logging_enabled": s.logs.enabled(),
+        "trace_mode": *s.settings.trace.lock().unwrap_or_else(|e| e.into_inner()),
+        "update_channel": update_channel,
+        "logs": entries,
+    }))
+}
 async fn clear(State(s): State<Shared>) -> Json<Value> {
     s.logs.clear();
     Json(json!({"status":"ok"}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::redact_sensitive;
+
+    #[test]
+    fn diagnostics_redacts_secrets_but_keeps_normal_lines() {
+        let text = "GET /api/status 200ms\nAuthorization: Bearer abc\npassword=secret\nprivate key\n-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\nerror: token expired";
+        let out = redact_sensitive(text);
+        assert!(out.contains("GET /api/status 200ms"));
+        assert!(out.contains("error: token expired"));
+        assert!(!out.contains("abc"));
+        assert!(!out.contains("secret"));
+        assert!(!out.contains("MIIB"));
+        assert!(out.contains("[redacted sensitive line]"));
+    }
 }

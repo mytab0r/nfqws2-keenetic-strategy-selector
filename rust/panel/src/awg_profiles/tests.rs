@@ -10,8 +10,9 @@ use super::{firmware_interfaces, firmware_value, platform_info, ENDPOINT_BACKUPS
 
 #[test]
 fn firmware_value_reports_tool_error_instead_of_empty() {
-    let (list, error) =
-        firmware_value(Err(std::io::Error::other("wg не прочитал nwg0: wg не найден")));
+    let (list, error) = firmware_value(Err(std::io::Error::other(
+        "wg не прочитал nwg0: wg не найден",
+    )));
     assert_eq!(list, json!([]));
     assert!(error.unwrap().contains("wg"));
     assert_eq!(firmware_value(Ok(Vec::new())), (json!([]), None));

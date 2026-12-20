@@ -39,10 +39,24 @@ impl Auth {
             .and_then(Value::as_bool)
             .unwrap_or(true);
         let resolver = Resolver::new_at(router_root);
+        let mut dirs = vec![
+            resolver.path(Key::AuthEtcDir).to_path_buf(),
+            resolver.path(Key::EtcDir).to_path_buf(),
+        ];
+        // During early boot or in tests the firmware marker may be absent; try
+        // both Entware and native account databases until it appears.
+        if nfqws2_config::platform(router_root) == nfqws2_config::Firmware::Unknown {
+            for dir in ["/opt/etc", "/etc"] {
+                let path = router_root.join(dir.trim_start_matches('/'));
+                if !dirs.contains(&path) {
+                    dirs.push(path);
+                }
+            }
+        }
         let mut databases = Vec::new();
         for file in ["shadow", "passwd"] {
-            for dir in [Key::AuthEtcDir, Key::EtcDir] {
-                let path = resolver.path(dir).join(file);
+            for dir in &dirs {
+                let path = dir.join(file);
                 if !databases.contains(&path) {
                     databases.push(path);
                 }

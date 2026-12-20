@@ -154,22 +154,35 @@ async fn scan(s: Shared, permit: Arc<Permit>) -> io::Result<()> {
         let Some((geo, category)) = categories.get(cursor).cloned() else {
             return Ok((None, None));
         };
-        let entries = geo::extract_category(&state.config.data_dir, &geo, &category, EXTRACT_LIMIT)?;
+        let entries =
+            geo::extract_category(&state.config.data_dir, &geo, &category, EXTRACT_LIMIT)?;
         let list = ensure_list(&state.store, &format!("{geo}:{category}"), entries)?;
         let mut config = state.config.clone();
         config.load_from_nfqws2_conf()?;
-        Ok((Some((cursor + 1, category)), Some(run_request(&list, candidates::load(&state)?, config))))
+        Ok((
+            Some((cursor + 1, category)),
+            Some(run_request(&list, candidates::load(&state)?, config)),
+        ))
     })
     .await
     .map_err(|e| io::Error::other(e.1))?;
     let Some((cursor, category)) = step.0 else {
         return Ok(());
     };
-    let report = crate::runs::start_matrix(s.clone(), step.1.unwrap(), permit).await.map_err(|e| io::Error::other(e.1))?;
-    let id = report["id"].as_str().ok_or_else(|| invalid("прогон не вернул ID"))?.to_owned();
+    let report = crate::runs::start_matrix(s.clone(), step.1.unwrap(), permit)
+        .await
+        .map_err(|e| io::Error::other(e.1))?;
+    let id = report["id"]
+        .as_str()
+        .ok_or_else(|| invalid("прогон не вернул ID"))?
+        .to_owned();
     let deadline = tokio::time::Instant::now() + RUN_TIMEOUT;
     loop {
-        if s.runs.live().await.is_none_or(|(active, _)| active != id.as_str()) {
+        if s.runs
+            .live()
+            .await
+            .is_none_or(|(active, _)| active != id.as_str())
+        {
             break;
         }
         if tokio::time::Instant::now() >= deadline || !RUNNING.load(Ordering::Acquire) {
@@ -179,7 +192,9 @@ async fn scan(s: Shared, permit: Arc<Permit>) -> io::Result<()> {
     }
     let state = s.clone();
     let winner = blocking(move || {
-        let report = state.store.read_limited::<Value>(&format!("runs/{id}.json"), 16 << 20)?;
+        let report = state
+            .store
+            .read_limited::<Value>(&format!("runs/{id}.json"), 16 << 20)?;
         picker::winner(&report)
     })
     .await
@@ -188,13 +203,19 @@ async fn scan(s: Shared, permit: Arc<Permit>) -> io::Result<()> {
     if domains.is_empty() {
         return Err(invalid("победитель не подтвердил ни одного домена списка"));
     }
-    let service = category_service(&category, &domains, winner["args"].as_str().unwrap_or_default());
+    let service = category_service(
+        &category,
+        &domains,
+        winner["args"].as_str().unwrap_or_default(),
+    );
     let restart = apply(&s.config, &service)?;
     if restart {
         // One category per cycle, so the batch is this single service.
         let _lock = super::lifecycle::OPERATIONS.lock().await;
         let state = s.clone();
-        blocking(move || super::lifecycle::restart_locked(&state)).await.map_err(|e| io::Error::other(e.1))?;
+        blocking(move || super::lifecycle::restart_locked(&state))
+            .await
+            .map_err(|e| io::Error::other(e.1))?;
     }
     record(&s, &category, cursor)?;
     Ok(())
@@ -247,7 +268,9 @@ pub(crate) async fn scheduled(s: Shared) -> io::Result<()> {
             v[LAST_AT] = json!(nfqws2_awg_profile::now());
             write_state(tx, v)
         })?;
-        state.logs.append("automation", "warn", &format!("lists scanner: {e}"));
+        state
+            .logs
+            .append("automation", "warn", &format!("lists scanner: {e}"));
     }
     Ok(())
 }

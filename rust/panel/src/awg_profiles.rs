@@ -732,8 +732,7 @@ pub async fn restore(state: &Shared) {
     let s = state.clone();
     match blocking(move || {
         if let Err(error) = reconcile_bindings(&s) {
-            s.logs
-                .append("awg2", "warn", &format!("bindings: {error}"));
+            s.logs.append("awg2", "warn", &format!("bindings: {error}"));
         }
         routes_kernel::change_profile(&s, || {
             s.awg_runtime.restore_clients_with_routing_endpoint_launch(

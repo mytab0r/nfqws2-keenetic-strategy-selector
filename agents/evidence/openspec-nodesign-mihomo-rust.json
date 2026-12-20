@@ -1,0 +1,13 @@
+{
+  "task": "openspec-nodesign-mihomo-rust",
+  "cmd": "python3 scripts/agent/audit.py --json | python3 -c \"import json,sys; sys.exit(1 if any(f['id']=='openspec.nodesign.mihomo-rust' for f in json.load(sys.stdin)['findings']) else 0)\"",
+  "base_rev": "35b9085df617049c48fb4a9689c6b6af9bc71bda",
+  "head_rev": "35b9085df617049c48fb4a9689c6b6af9bc71bda",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "",
+  "generated_at": "2026-12-20T18:03:38Z"
+}

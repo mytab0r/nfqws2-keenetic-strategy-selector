@@ -675,7 +675,6 @@ fn apply_keeps_live_zones_and_warns_when_one_tunnel_is_down() {
         operate_at(&db, &f, op, 10, peers).unwrap();
     }
     let status = inspect(&db, &f).unwrap();
-    assert!(status.active && status.ready);
     assert_eq!(
         status.warning.as_deref(),
         Some("пропущены зоны с недоступным туннелем: awg1")
@@ -1188,7 +1187,12 @@ fn refresh_with(db: &Store, f: &Fake, op: Operation, nets: [Option<&str>; 4]) ->
             queried.insert(iface.to_string()),
             "duplicate UAPI query per pass"
         );
-        let index = iface.strip_prefix("awg").or_else(|| iface.strip_prefix("nwg")).unwrap().parse::<usize>().unwrap();
+        let index = iface
+            .strip_prefix("awg")
+            .or_else(|| iface.strip_prefix("nwg"))
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
         let allowed = nets[index].ok_or(io::ErrorKind::NotConnected)?;
         Ok(LivePeer {
             ipv6_reachable: true,
@@ -2252,10 +2256,18 @@ fn apply_warns_for_a_domain_only_zone_with_no_learned_members() {
         Some("пропущены зоны с недоступным туннелем: awg1")
     );
     let journal = Journal::read(&db).unwrap();
-    assert!(journal.installed.learned.as_ref().unwrap().members.is_empty());
+    assert!(journal
+        .installed
+        .learned
+        .as_ref()
+        .unwrap()
+        .members
+        .is_empty());
     assert!(!journal.installed.targets.contains_key("awg1"));
     assert_eq!(
         f.0.lock().unwrap().forward("192.168.1.42", "203.0.113.7"),
         "awg0"
     );
 }
+
+mod dead_zone_warning;

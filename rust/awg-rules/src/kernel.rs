@@ -58,13 +58,13 @@ pub fn fresh_full_reserve_native_witness_needed(db: &Store, iface: &str) -> io::
     Ok(false)
 }
 mod dns;
-pub use inventory::DNS_REDIRECT_TAG;
 pub use dns::{
     cold_static_dns_draft, cold_static_dns_draft_until, confirmed_static_dns_retry, dns_request,
     failed_static_dns_apply, installed_static_dns_snapshot, managed_static_dns_proposal_off_scope,
     ColdStaticDnsDraft, ConfirmedStaticDnsRetry, DnsRequest, DnsSnapshot, FailedStaticDnsApply,
     ManagedStaticDnsApply,
 };
+pub use inventory::DNS_REDIRECT_TAG;
 mod flow_trace;
 pub use flow_trace::{FlowDecision, FlowRoute, FlowSnapshot};
 mod full;
@@ -205,42 +205,43 @@ use std::{
 };
 
 const RECEIPT: &str = "awg-static-ipv4.json";
-const ROUTING_WARNING: &str = "awg-routing-warning.json";
 const LEGACY_PREPARATIONS: usize = 4;
 const TRIAL: u64 = 90;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-struct RoutingWarning {
-    tunnels: Vec<String>,
-}
-
-fn persist_routing_warning(tx: &Transaction<'_>, tunnels: &[String]) -> io::Result<()> {
-    if tunnels.is_empty() {
-        match tx.delete_runtime(ROUTING_WARNING) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e),
-        }
-    } else {
-        tx.save_runtime_bounded(
-            ROUTING_WARNING,
-            &RoutingWarning {
-                tunnels: tunnels.to_vec(),
-            },
-            4096,
-        )
-    }
-}
-
-fn routing_warning(db: &Store) -> Option<String> {
-    let warning = db.read_runtime::<RoutingWarning>(ROUTING_WARNING, 4096).ok()?;
-    (!warning.tunnels.is_empty()).then(|| {
+fn routing_warning(tunnels: &[String]) -> Option<String> {
+    (!tunnels.is_empty()).then(|| {
         format!(
             "пропущены зоны с недоступным туннелем: {}",
-            warning.tunnels.join(", ")
+            tunnels.join(", ")
         )
     })
 }
+
+/// Recomputes the dead-zone warning for the installed plan. Zones skipped at
+/// apply are pruned from `installed`, so the list lives in the journal and can
+/// only be re-derived where a resolution runs with the tunnel down. Every
+/// other operation -- Recover, Refresh, the worker -- passes `None` and keeps
+/// the last computed list: writing an empty one there, or before the kernel
+/// confirmed the inventory, would hide a skip the user still has.
+fn recompute_routing_warning(skipped: Option<&[String]>, j: &Journal) -> Vec<String> {
+    let Some(tunnels) = skipped else {
+        return j.warning.clone();
+    };
+    if tunnels.is_empty() {
+        return Vec::new();
+    }
+    let mut known = j
+        .warning
+        .iter()
+        .filter(|t| tunnels.contains(t))
+        .chain(tunnels)
+        .cloned()
+        .collect::<Vec<_>>();
+    known.sort_unstable();
+    known.dedup();
+    known
+}
+
 impl Journal {
     fn read(db: &Store) -> io::Result<Self> {
         let journal: Self = match db.read_runtime(RECEIPT, RECEIPT_LIMIT) {
@@ -360,7 +361,7 @@ pub struct Status {
 }
 pub fn inspect(db: &Store, run: &dyn Runner) -> io::Result<Status> {
     let j = Journal::read(db)?;
-    let warning = routing_warning(db);
+    let warning = routing_warning(&j.warning);
     if j.idle() {
         if active_replacement::confirmed_disabled_empty(db, &j)?
             && kernel_for_transition(run, db, &j, &j.installed)?
@@ -693,6 +694,9 @@ fn stamp_document(doc: &mut Value, j: &Journal) -> io::Result<()> {
             .flatten()
             .cloned();
         doc["rust_static_routing"] = json!({"revision":j.installed.revision,"pending_commit":j.expires!=0,"boot":j.boot,"targets":ids,"committed_targets":committed_ids});
+        if !j.warning.is_empty() {
+            doc["rust_static_routing"]["warning"] = json!(j.warning);
+        }
         if let Some(pending) = pending_failover {
             doc["rust_static_routing"][failover_order::FIELD] = pending;
         }
@@ -1696,7 +1700,7 @@ fn operate_with_inputs(
         let mut expiry_result = Ok(());
         let mut go_primary_used = None;
         let mut mtu_verified = false;
-        let mut routing_warning = Vec::new();
+        let mut dead: Option<Vec<String>> = None;
         new.preparing.clear();
         match op {
             Operation::FirewallReload | Operation::LegacyWatchdog => unreachable!("handled before choosing the transaction"),
@@ -1707,7 +1711,7 @@ fn operate_with_inputs(
                     ));
                 }
                 let (mut plan, endpoints, skipped) = candidate.unwrap();
-                routing_warning = skipped;
+                dead = Some(skipped);
                 if !plan.marks.is_empty() {plan.assign_marks(&j.installed.marks)?;}
                 k.select_firewall(&mut plan)?;
                 if !plan.dns_bridges.is_empty() && bridges != Some(plan.dns_bridges.as_slice()) {
@@ -1757,7 +1761,7 @@ fn operate_with_inputs(
                 } else {
                     None
                 };
-                let (mut draft, ends, skipped) = if let Some(trial) = &parked {
+                let (mut draft, ends, dead_skipped) = if let Some(trial) = &parked {
                     (
                         trial.offline.clone(),
                         trial.endpoints.clone(),
@@ -1792,7 +1796,7 @@ fn operate_with_inputs(
                 } else {
                     plan::build_applying(db, &doc, saved, true, &k, peer)?
                 };
-                routing_warning = skipped;
+                dead = Some(dead_skipped);
                 if !draft.marks.is_empty() {draft.assign_marks(&j.installed.marks)?;}
                 k.select_firewall(&mut draft)?;
                 draft.set_dns_bridges(bridges.unwrap_or(&j.installed.dns_bridges))?;
@@ -1833,6 +1837,10 @@ fn operate_with_inputs(
                     && predecessor.is_none()
                     && active_replacement::reassert_established_name(db, tx, (run, &k), &doc, &j, &mut peer)?
                 {
+                    // Tunnel is fully recovered - clear the dead zone warning
+                    new.warning = recompute_routing_warning(Some(&[]), &j);
+                    tx.save_runtime_bounded(RECEIPT, &new, RECEIPT_LIMIT)?;
+                    stamp(tx, &new)?;
                     return Ok(());
                 }
                 // Even when the draft's peers no longer authorize pruning a
@@ -1883,10 +1891,46 @@ fn operate_with_inputs(
                     }
                 }
                 let withdrawn = routed_disable::recovered(&doc, &new.committed)?;
+                // A zone skipped at Apply is pruned from committed. When its
+                // tunnel is back, resolve the full policy from the document
+                // instead of keeping the pruned plan forever.
+                let recovery_intent = if !j.warning.is_empty()
+                    && withdrawn.is_none()
+                    && snapshot.is_none()
+                    && dormant.is_none()
+                    && firmware_refresh.is_none()
+                    && !reboot
+                    && mtu_authority.is_none()
+                    && predecessor.is_none()
+                    && j.expires == 0
+                    && j.preparing.is_empty()
+                    && j.warning.iter().all(|iface| {
+                        doc["servers"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .find_map(|row| {
+                                let wire = if row["applied_config"].is_object() {
+                                    &row["applied_config"]
+                                } else {
+                                    &row["config"]
+                                };
+                                (wire["client_iface"] == iface.as_str()).then_some(wire)
+                            })
+                            .is_some_and(|wire| peer(wire, iface).is_ok())
+                    })
+                {
+                    let config = crate::sources::current(db, &doc)?;
+                    let members = learning::saved_members(db, &config)?;
+                    Some(plan::compile_effective(&doc, config, None, false, &members, new.committed.layout())?)
+                } else {
+                    None
+                };
+                let rebuilt = recovery_intent.is_some();
                 new.installed = withdrawn.clone().map_or_else(|| new.committed.clone(), Snapshot::from);
                 new.expires = 0;
                 if !new.installed.empty() {
-                    let mut resolving = new.installed.as_ref().clone();
+                    let mut resolving = recovery_intent.unwrap_or_else(|| new.installed.as_ref().clone());
                     if resolving.legacy_full.is_none() {
                         k.select_firewall(&mut resolving)?;
                         if new.committed.fw4_zone != resolving.fw4_zone {
@@ -2001,7 +2045,15 @@ fn operate_with_inputs(
                             } else if new.committed.mss != v.plan.mss {
                                 new.committed.mss.clone_from(&v.plan.mss);
                             }
+                            if rebuilt && v.skipped.is_empty() {
+                                new.committed = v.plan.clone().into();
+                            }
                             new.installed = v.plan.into();
+                            dead = if j.warning.is_empty() || rebuilt {
+                                Some(v.skipped)
+                            } else {
+                                None
+                            };
                         }
                         Err(e) => {
                             if let Some(held) = &predecessor {
@@ -2060,15 +2112,17 @@ fn operate_with_inputs(
             active_replacement::clear_established_name(tx)?;
             mtu_edit::clear(tx)?;
         }
-        if matches!(
-            op,
-            Operation::Apply
-                | Operation::ReloadSources
-                | Operation::Commit
-                | Operation::Teardown
-        ) {
-            persist_routing_warning(tx, &routing_warning)?;
-        }
+        // Teardown owns nothing and an idle journal has no zone to skip, so
+        // both leave without a list.
+        let idle = new.installed.empty() && new.committed.empty();
+        let dead = if idle || op == Operation::Teardown {
+            None
+        } else {
+            dead.as_deref()
+        };
+        new.warning = recompute_routing_warning(dead, &j);
+        tx.save_runtime_bounded(RECEIPT, &new, RECEIPT_LIMIT)?;
+        stamp(tx, &new)?;
         expiry_result
     })
 }

@@ -447,6 +447,41 @@ def prune_worktrees(dry: bool) -> None:
 
 # --------------------------------------------------------------- tick
 
+def _gh(args: list[str]) -> str:
+    return sh(["gh", *args], timeout=120).stdout
+
+
+def close_merged(dry: bool = False) -> int:
+    """Закрывает issue, чьи PR уже смержены в `n2s`.
+
+    GitHub НЕ закрывает их сам: `Closes #N` срабатывает только для PR в
+    default-ветку (`main`), а конвейер целится в `n2s`. Без этого шага issue
+    копились бы вечно, а панель показывала бы сделанное как «в очереди».
+    """
+    out = _gh(["pr", "list", "--state", "merged", "--base", "n2s", "--limit", "20",
+              "--json", "number,body,mergeCommit"])
+    try:
+        prs = json.loads(out or "[]")
+    except json.JSONDecodeError:
+        return 0
+    closed = 0
+    for pr in prs:
+        pattern = r"(?:Closes|Fixes|Resolves)\s+#(\d+)"
+        for n in sorted(set(re.findall(pattern, pr.get("body") or ""))):
+            st = _gh(["issue", "view", n, "--json", "state", "--jq", ".state"]).strip()
+            if st != "OPEN":
+                continue
+            sha = ((pr.get("mergeCommit") or {}).get("oid") or "")[:7]
+            say(f"PR #{pr['number']} смержен ({sha}) -> закрываю issue #{n}")
+            if dry:
+                continue
+            _gh(["issue", "comment", n, "--body",
+                f"Смержено: PR #{pr['number']} ({sha}) в ветку `n2s`."])
+            _gh(["issue", "close", n])
+            closed += 1
+    return closed
+
+
 def tick(dry: bool) -> int:
     problems = doctor()
     if problems:
@@ -465,6 +500,8 @@ def tick(dry: bool) -> int:
     else:
         say("слоты не заполняю: дерево занято (см. выше)")
 
+    close_merged(dry)
+
     if not dry:
         sh(["python3", "scripts/agent/status.py", "--publish"], timeout=180)
         sh(["python3", "scripts/agent/learn.py", "--apply"], timeout=180)
@@ -473,7 +510,7 @@ def tick(dry: bool) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["tick", "doctor", "sessions", "leftovers", "slots", "prune"])
+    ap.add_argument("cmd", choices=["tick", "doctor", "sessions", "leftovers", "slots", "prune", "close-merged"])
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -494,6 +531,9 @@ def main() -> int:
         print(json.dumps({"slots": SLOTS, "free": [n for n in range(1, SLOTS + 1) if slot_free(n)],
                           "busy": inflight(), "spend_today": round(spend_today(), 3),
                           "daily_budget": DAILY_BUDGET}, ensure_ascii=False, indent=2))
+        return 0
+    if args.cmd == "close-merged":
+        print(f"закрыто issue: {close_merged(dry=args.dry_run)}")
         return 0
     if args.cmd == "prune":
         prune_worktrees(args.dry_run)

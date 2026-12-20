@@ -20,7 +20,8 @@ flowchart TD
   claude --> gate["check.sh --fast → red_green → check.sh"]
   gate -->|зелено| pr["PR + Closes #N → automerge"]
   gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + needs-owner"]
-  tick --> learn["5. learn.py: статистика, авто-уроки"]
+  tick --> cm["5. close-merged: закрыть issue смерженных PR"]
+  cm --> learn["6. learn.py: статистика, авто-уроки"]
   tick --> st["6. status.py: панель STATUS + issue"]
 ```
 
@@ -32,6 +33,7 @@ flowchart TD
 | sessions | ищет живые сессии: процессы `claude`/`t3` с cwd в репозитории и транскрипты `~/.claude/projects/-mnt-data-n2s-lab-src/*.jsonl`, изменённые < 15 мин назад | `autonomy.py:live_sessions` |
 | leftovers | если дерево грязное и сессии нет, а файлы старше 3 ч — сохраняет их в ветку `salvage/<ts>`, чистит дерево, заводит issue; если сессия жива — не трогает | `autonomy.py:handle_leftovers` |
 | slots | свободные слоты (flock `agent-state/locks/slot-N.lock`) берут до N задач `agent:queue`; задачи с пересекающейся областью одновременно не берутся | `autonomy.py:fill_slots` |
+| close-merged | закрывает issue, чьи PR уже смержены в `n2s` (GitHub сам этого не делает: `Closes #N` работает только для PR в default-ветку `main`) | `autonomy.py close-merged` |
 | learn | считает статистику из `outcomes.jsonl`; класс отказа, повторившийся ≥ 3 раз, сам оформляется уроком (ветка `learn/<ts>` + PR) | `learn.py` |
 | status | обновляет `STATUS.md` и issue с меткой `status` | `status.py --publish` |
 

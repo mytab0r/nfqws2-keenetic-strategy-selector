@@ -81,7 +81,7 @@ def remember_skill(raw: str, slug: str, issue: int) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     with f.open("a") as fh:
         for n in sorted(names):
-            fh.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            fh.write(json.dumps({"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                                  "skill": n, "slug": slug, "issue": issue}) + "\n")
     print(f"скилы в работе: {', '.join(sorted(names))}")
 

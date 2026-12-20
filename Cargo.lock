@@ -979,6 +979,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
+ "nfqws2-blockcheck",
  "nfqws2-config",
  "nfqws2-dns",
  "nfqws2-router-command",

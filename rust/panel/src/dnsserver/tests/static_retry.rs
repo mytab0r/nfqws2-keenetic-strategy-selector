@@ -385,15 +385,12 @@ async fn check_static_apply_hint(case: RetryCase) {
             .unwrap();
         assert_eq!(index.len(), 1200);
     }
-    request(
-        &app,
-        "/api/awg2/routing/config",
-        Some(json!({"mode":"zones","domain_source":"resolve","zones":[{
+    super::save_routing(
+        &shared.store,
+        json!({"mode":"zones","domain_source":"resolve","zones":[{
             "enabled":true,"name":"office","tunnel_id":"awg0","domains":[NAME],"include_subdomains":false
-        }]})),
-        200,
-    )
-    .await;
+        }]}),
+    );
     let confirmed = Arc::new(DnsSnapshot {
         request: dns_request(&shared.store, Operation::Apply)
             .unwrap()
@@ -563,7 +560,6 @@ async fn batch_panel(
         raw["filtering"] = filtering;
     }
     let (shared, listen) = start_batch_listener(&dir, raw).await;
-    let app = crate::http::router(shared.clone());
     let engine = shared
         .dnsserver
         .state
@@ -574,16 +570,13 @@ async fn batch_panel(
         .unwrap()
         .engine();
     engine.trust(cert);
-    request(
-        &app,
-        "/api/awg2/routing/config",
-        Some(json!({"mode":"zones","domain_source":"resolve","zones":[
+    super::save_routing(
+        &shared.store,
+        json!({"mode":"zones","domain_source":"resolve","zones":[
             {"enabled":true,"name":"dual","route":"direct","domains":[A,B],"include_subdomains":false},
             {"enabled":true,"name":"v4","tunnel_id":"awg0","domains":[C,D],"include_subdomains":false}
-        ]})),
-        200,
-    )
-    .await;
+        ]}),
+    );
     let request = dns_request(&shared.store, Operation::Apply)
         .unwrap()
         .unwrap();
@@ -1422,17 +1415,14 @@ async fn cold_managed_apply_fresh_off_scope_with_nodata_stays_pinned_and_has_no_
     let panel = batch_panel(port, cert, None).await;
     install_route_observer_for_test(&panel.shared);
     publish_first_static_failure(&panel, true).await;
-    let app = crate::http::router(panel.shared.clone());
-    request(
-        &app,
-        "/api/awg2/routing/config",
-        Some(json!({"mode":"zones","domain_source":"resolve","zones":[
+    let _app = crate::http::router(panel.shared.clone());
+    super::save_routing(
+        &panel.shared.store,
+        json!({"mode":"zones","domain_source":"resolve","zones":[
             {"enabled":true,"name":"exact","route":"direct","domains":[RECOVER],"include_subdomains":false},
             {"enabled":true,"name":"source CIDR","route":"direct","domains":["198.51.100.0/24"],"source_ips":["192.0.2.0/24"]}
-        ]})),
-        200,
-    )
-    .await;
+        ]}),
+    );
     let expected = dns_request(&panel.shared.store, Operation::Apply)
         .unwrap()
         .unwrap();

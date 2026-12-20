@@ -198,7 +198,7 @@ fn package_for(id: &str) -> Option<&'static str> {
 }
 
 async fn install_missing(
-    State(state): State<Shared>,
+    State(_state): State<Shared>,
     Json(req): Json<serde_json::Value>,
 ) -> Json<serde_json::Value> {
     let only = req["id"].as_str().filter(|id| !id.is_empty());

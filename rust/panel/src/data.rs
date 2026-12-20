@@ -85,7 +85,27 @@ pub fn append_geo(
         write_list(db, tx, list)
     })
 }
-fn write_list(
+/// Merge freshly extracted category entries into a list, preserving the
+/// strategies previous runs already confirmed.
+pub fn merge_list(
+    db: &Store,
+    transaction: &nfqws2_store::Transaction<'_>,
+    name: &str,
+    entries: Vec<String>,
+) -> io::Result<List> {
+    if let Some(old) = lists(db)?.into_iter().find(|list| list.name == name) {
+        let mut merged: Vec<String> = old.domains.unwrap_or_default();
+        let mut known: HashSet<String> = merged.iter().cloned().collect();
+        merged.extend(entries.into_iter().filter(|d| known.insert(d.clone())));
+        return write_list(db, transaction, List { domains: Some(merged), ..old });
+    }
+    write_list(
+        db,
+        transaction,
+        List { name: name.into(), domains: Some(entries), ..Default::default() },
+    )
+}
+pub(crate) fn write_list(
     db: &Store,
     transaction: &nfqws2_store::Transaction<'_>,
     mut list: List,

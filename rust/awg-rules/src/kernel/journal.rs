@@ -136,6 +136,7 @@ pub(super) struct Journal {
     pub(super) committed: Snapshot,
     pub(super) preparing: Vec<Snapshot>,
     pub(super) expires: u64,
+    pub(super) warning: Vec<String>,
 }
 
 impl Journal {
@@ -190,6 +191,7 @@ impl Journal {
 struct Indexed<'a> {
     boot: &'a str,
     expires: u64,
+    warning: &'a [String],
     generations: &'a [&'a Snapshot],
     installed: usize,
     committed: usize,
@@ -207,6 +209,7 @@ impl Serialize for Journal {
             Indexed {
                 boot: &self.boot,
                 expires: self.expires,
+                warning: &self.warning,
                 generations: &unique,
                 installed: index(&self.installed),
                 committed: index(&self.committed),
@@ -219,6 +222,7 @@ impl Serialize for Journal {
 
 // Apply the count limit while reading, before growing a vector of generations
 // or resolving references. No intermediate JSON tree or untagged buffering.
+#[derive(Default)]
 struct Limited<T, const N: usize>(Vec<T>);
 pub(super) fn source_ranges<'de, D: Deserializer<'de>>(
     d: D,
@@ -335,6 +339,8 @@ fn definitions<'de, D: Deserializer<'de>, const LEGACY: bool, const N: usize>(
 struct IndexedRead {
     boot: String,
     expires: u64,
+    #[serde(default)]
+    warning: Limited<String, { super::plan::MAX_TARGETS }>,
     #[serde(deserialize_with = "definitions::<_, false, MAX_GENERATIONS>")]
     generations: Vec<Snapshot>,
     installed: usize,
@@ -386,6 +392,7 @@ impl<'de> Deserialize<'de> for Journal {
                     installed: intern(old.installed),
                     committed: intern(old.committed),
                     preparing: old.preparing.into_iter().map(intern).collect(),
+                    warning: Vec::new(),
                 };
                 journal.check_size().map_err(de::Error::custom)?;
                 Ok(journal)
@@ -421,6 +428,7 @@ impl<'de> Deserialize<'de> for Journal {
                         .into_iter()
                         .map(get)
                         .collect::<Result<_, _>>()?,
+                    warning: indexed.warning.0,
                 };
                 if used[..plans.len()].contains(&false) {
                     return Err(de::Error::custom("unreferenced route generation"));

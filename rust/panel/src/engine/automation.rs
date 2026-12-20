@@ -9,6 +9,7 @@ use tokio::{sync::oneshot, task::JoinHandle};
 pub(super) const FILE: &str = "automation.json";
 pub(crate) mod candidates;
 mod picker;
+mod lists_scanner;
 pub(super) use picker::pick_now;
 pub(crate) use picker::{shutdown, Picker};
 #[derive(Default)]
@@ -102,7 +103,7 @@ fn view(s: &Shared) -> io::Result<Value> {
         .unwrap()
         .observe(connection.as_ref(), nfqws2_awg_profile::now());
     let mut out = json!({"mode":mode(&v),"auto_pick":v["auto_pick"]==true,"auto_pick_supported":crate::runs::matrix_available(),"periodic_scan":v["periodic_scan"]==true,"interval_h":v["interval_h"].as_u64().filter(|n|*n>0).unwrap_or(24),"nfqws2_manual_off":lifecycle::manual_off(&s.store)?,
-        "awg_healthy":ok,"handshake_age_sec":age,"nfqws2_running":running(&s.config,Path::new("/proc")),"pick_in_progress":s.auto_pick.running()});
+        "awg_healthy":ok,"handshake_age_sec":age,"nfqws2_running":running(&s.config,Path::new("/proc")),"pick_in_progress":s.auto_pick.running(),"lists_scanner":lists_scanner::status(&v)});
     for k in [
         "last_pick_at",
         "last_pick_name",
@@ -125,6 +126,7 @@ pub(super) struct Config {
     auto_pick: bool,
     periodic_scan: bool,
     interval_h: i64,
+    lists_scanner: bool,
 }
 fn save(db: &Store, input: &Config) -> io::Result<()> {
     if !matches!(input.mode.as_str(), "" | "off" | "on" | "auto") {
@@ -141,6 +143,7 @@ fn save(db: &Store, input: &Config) -> io::Result<()> {
         }
         v["auto_pick"] = json!(input.auto_pick);
         v["periodic_scan"] = json!(input.periodic_scan);
+        v["lists_scanner"] = json!(input.lists_scanner);
         write_state(tx, v)
     })
 }
@@ -217,6 +220,13 @@ pub(crate) fn start(s: &Shared) -> (oneshot::Sender<()>, JoinHandle<()>) {
                         s.logs.append("automation", "warn", &msg);
                         last = msg;
                     }
+                }
+            }
+            if let Err(e) = lists_scanner::scheduled(s.clone()).await {
+                let msg = e.to_string();
+                if msg != last {
+                    s.logs.append("automation", "warn", &msg);
+                    last = msg;
                 }
             }
             if let Err(e) = picker::scheduled(s.clone(), first, healthy).await {

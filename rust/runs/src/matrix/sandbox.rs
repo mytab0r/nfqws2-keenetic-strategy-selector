@@ -1,6 +1,6 @@
 //! A test slot owns its child, queue and exact firewall rules. It never flushes
 //! existing chains, and removes the marking jump before dismantling isolation.
-use nfqws2_router_command::{Runner, System};
+use nfqws2_router_command::{Diagnostic, Runner, System};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::Cell,
@@ -18,6 +18,13 @@ const PROC_MARK: &str = "0x40000000/0x40000000";
 const EXCLUDE_MARK: &str = "0x20000000/0x20000000";
 const QUEUES: &str = "/proc/net/netfilter/nfnetlink_queue";
 const SLOT_PREFIX: &str = "n2s-matrix-slot-";
+/// A weak MIPS router walks a loaded mangle table for seconds under the
+/// xtables lock; a 4 s cap turned every slow call into a lost slot.
+const IPT_CALL: Duration = Duration::from_secs(15);
+/// Give a transient failure (lock, concurrent reload) two more reads of the
+/// table before the rule is called lost.
+const RULE_CHECK_RETRIES: usize = 2;
+const RULE_CHECK_DELAY: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Deserialize)]
 pub(super) struct Config {
@@ -175,13 +182,13 @@ impl Sandbox {
         Ok(sandbox)
     }
 
+    fn call_deadline(&self) -> Instant {
+        self.cleanup_deadline
+            .unwrap_or_else(|| Instant::now() + IPT_CALL)
+    }
+
     fn ipt(&self, args: &[String]) -> io::Result<String> {
-        ipt(
-            self.runner.as_ref(),
-            args,
-            self.cleanup_deadline
-                .unwrap_or_else(|| Instant::now() + Duration::from_secs(4)),
-        )
+        ipt(self.runner.as_ref(), args, self.call_deadline())
     }
 
     fn journal(&self) -> io::Result<()> {
@@ -306,19 +313,76 @@ impl Sandbox {
     }
 
     fn check_rules(&self) -> io::Result<()> {
+        self.check_rules_with(&local_ipv4()?)
+    }
+
+    fn check_rules_with(&self, addresses: &[String]) -> io::Result<()> {
         if self.rules.is_empty()
-            || local_ipv4()? != self.local_ips
+            || addresses != self.local_ips
             || self.main_snapshot()? != self.main_chains
         {
-            return Err(invalid("sandbox isolation changed; repeat the test"));
+            return Err(invalid("изоляция sandbox изменилась; повторите тест"));
         }
         for rule in &self.rules {
             let mut args = strings(&["-t", "mangle", "-C", &rule.chain]);
             args.extend(rule.args.iter().cloned());
-            self.ipt(&args)
-                .map_err(|_| invalid("sandbox firewall rule was lost; repeat the test"))?;
+            self.check_rule(rule, &args)?;
         }
         Ok(())
+    }
+
+    /// A single `-C` can fail on a busy router without the rule being gone.
+    /// Re-read the table and check again; only a confirmed loss becomes
+    /// NotFound, and any other cause is reported with its real message.
+    fn check_rule(&self, rule: &Rule, args: &[String]) -> io::Result<()> {
+        let mut error = match self.ipt(args) {
+            Ok(_) => return Ok(()),
+            Err(error) => error,
+        };
+        for _ in 0..RULE_CHECK_RETRIES {
+            thread::sleep(RULE_CHECK_DELAY);
+            let _ = self.ipt(&strings(&["-t", "mangle", "-S"]));
+            error = match self.ipt(args) {
+                Ok(_) => return Ok(()),
+                Err(error) => error,
+            };
+        }
+        // The regular runner drops stderr; ask once more to explain the loss.
+        let Ok(diagnostic) = self.diagnose(args) else {
+            return Err(error);
+        };
+        if !diagnostic.success {
+            let detail = diagnostic.stderr.trim().to_owned();
+            return Err(match missing_rule(&detail) {
+                true => io::Error::new(
+                    io::ErrorKind::NotFound,
+                    RuleLost(format!(
+                        "правило firewall sandbox потеряно: mangle {} {}{}",
+                        rule.chain,
+                        rule.args.join(" "),
+                        if detail.is_empty() {
+                            String::new()
+                        } else {
+                            format!("; iptables: {detail}")
+                        }
+                    )),
+                ),
+                false => io::Error::new(error.kind(), format!("{error}; iptables: {detail}")),
+            });
+        }
+        Err(error)
+    }
+
+    fn diagnose(&self, args: &[String]) -> io::Result<Diagnostic> {
+        let mut refs = Vec::with_capacity(args.len() + 1);
+        refs.push("-w");
+        refs.extend(args.iter().map(String::as_str));
+        self.runner.run_input_diagnostic(
+            "iptables",
+            &refs,
+            &[],
+            self.call_deadline(),
+        )
     }
 
     pub(super) fn check(&mut self) -> io::Result<()> {
@@ -488,11 +552,67 @@ fn ipt_with(
         }
     }
     refs.extend(args.iter().map(String::as_str));
-    runner.run(
-        "iptables",
-        &refs,
-        deadline.min(Instant::now() + Duration::from_secs(4)),
-    )
+    runner.run("iptables", &refs, deadline.min(Instant::now() + IPT_CALL))
+}
+
+/// iptables stays silent when `-C` finds no matching rule and names an absent
+/// chain otherwise. Any other message is a real failure, not a lost rule.
+fn missing_rule(stderr: &str) -> bool {
+    let text = stderr.to_ascii_lowercase();
+    text.trim().is_empty() || text.contains("no chain/target/match")
+}
+
+/// The slot lost one of its own rules. The runner retests the same candidate
+/// once instead of moving to the next one.
+#[derive(Debug)]
+pub(super) struct RuleLost(pub String);
+impl std::fmt::Display for RuleLost {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "{}", self.0)
+    }
+}
+impl std::error::Error for RuleLost {}
+
+pub(super) fn rule_lost(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|source| source.downcast_ref::<RuleLost>().is_some())
+}
+
+/// The slot operations the runner uses, so a test can drive the retest
+/// decision without installing real firewall rules.
+pub(super) trait Slot {
+    fn start_candidate(&mut self, args: &str, cancel: &AtomicBool) -> io::Result<()>;
+    fn halt(&mut self);
+    fn check(&mut self) -> io::Result<()>;
+    fn packets(&self) -> io::Result<u32>;
+    fn port_range(&self) -> (u16, u16);
+    fn local_addresses(&self) -> &[String];
+    fn next_probe_port(&self) -> u16;
+}
+
+impl Slot for Sandbox {
+    fn start_candidate(&mut self, args: &str, cancel: &AtomicBool) -> io::Result<()> {
+        Sandbox::start(self, args, cancel)
+    }
+    fn halt(&mut self) {
+        Sandbox::stop(self)
+    }
+    fn check(&mut self) -> io::Result<()> {
+        Sandbox::check(self)
+    }
+    fn packets(&self) -> io::Result<u32> {
+        Sandbox::packets(self)
+    }
+    fn port_range(&self) -> (u16, u16) {
+        Sandbox::port_range(self)
+    }
+    fn local_addresses(&self) -> &[String] {
+        Sandbox::local_ipv4_addresses(self)
+    }
+    fn next_probe_port(&self) -> u16 {
+        Sandbox::next_probe_port(self)
+    }
 }
 
 fn write_journal(dir: &std::path::Path, journal: &Journal) -> io::Result<()> {
@@ -938,6 +1058,9 @@ mod tests {
         chains: BTreeMap<String, Vec<Vec<String>>>,
         log: Vec<Vec<String>>,
         fail: String,
+        /// `-C` calls still refused; a positive count never recovers.
+        lost: usize,
+        stderr: String,
     }
 
     #[derive(Default)]
@@ -982,6 +1105,10 @@ mod tests {
                 f.chains.remove(name);
                 return Ok(String::new());
             }
+            if op == "-C" && f.lost > 0 {
+                f.lost -= 1;
+                return Err(io::Error::other("iptables: check failed"));
+            }
             let rules = f
                 .chains
                 .get_mut(name)
@@ -1002,6 +1129,21 @@ mod tests {
                 _ => panic!("unexpected firewall mutation"),
             }
             Ok(String::new())
+        }
+
+        fn run_input_diagnostic(
+            &self,
+            program: &str,
+            _: &[&str],
+            _: &[u8],
+            _: Instant,
+        ) -> io::Result<Diagnostic> {
+            assert_eq!(program, "iptables");
+            Ok(Diagnostic {
+                stdout: String::new(),
+                stderr: self.0.lock().unwrap().stderr.clone(),
+                success: false,
+            })
         }
     }
 
@@ -1148,6 +1290,65 @@ mod tests {
         let f = fake.0.lock().unwrap();
         assert_eq!(before, f.chains);
         assert!(!f.log.iter().any(|args| args.iter().any(|a| a == "-F")));
+    }
+
+    fn installed(fake: Arc<Fake>) -> Sandbox {
+        let mut slot = fixture(fake, false);
+        slot.install().unwrap();
+        slot
+    }
+
+    fn checks_of(log: &[Vec<String>], chain: &str) -> usize {
+        log.iter()
+            .filter(|args| args[4] == "-C" && args[5] == chain)
+            .count()
+    }
+
+    #[test]
+    fn a_transient_missing_rule_is_rechecked_before_the_candidate_is_blamed() {
+        let fake = Arc::new(Fake::default());
+        let slot = installed(fake.clone());
+        fake.0.lock().unwrap().lost = RULE_CHECK_RETRIES;
+        slot.check_rules_with(&slot.local_ips).unwrap();
+        let log = fake.0.lock().unwrap().log.clone();
+        // owned_out owns two rules: the first is rechecked, the second passes.
+        assert_eq!(checks_of(&log, "owned_out"), RULE_CHECK_RETRIES + 2);
+        // Each retry re-reads the table; install() took the first snapshot.
+        assert_eq!(
+            log.iter().filter(|args| args[4] == "-S").count(),
+            2 + RULE_CHECK_RETRIES
+        );
+    }
+
+    #[test]
+    fn a_confirmed_lost_rule_reports_not_found_with_the_real_message() {
+        let fake = Arc::new(Fake::default());
+        let slot = installed(fake.clone());
+        fake.0.lock().unwrap().lost = usize::MAX;
+        let error = slot.check_rules_with(&slot.local_ips).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(rule_lost(&error), "{error}");
+        assert!(error.to_string().contains("потеряно"), "{error}");
+        assert!(error.to_string().contains("mangle owned_out"), "{error}");
+        assert!(!rule_lost(&io::Error::new(
+            io::ErrorKind::NotFound,
+            "candidate NFQUEUE is not bound"
+        )));
+    }
+
+    #[test]
+    fn another_firewall_failure_keeps_its_own_cause() {
+        let fake = Arc::new(Fake::default());
+        let slot = installed(fake.clone());
+        {
+            let mut fake = fake.0.lock().unwrap();
+            fake.lost = usize::MAX;
+            fake.stderr = "iptables: Permission denied (you must be root)".into();
+        }
+        let error = slot.check_rules_with(&slot.local_ips).unwrap_err();
+        assert!(!rule_lost(&error), "{error}");
+        assert!(error.to_string().contains("check failed"), "{error}");
+        assert!(error.to_string().contains("Permission denied"), "{error}");
     }
 
     #[test]

@@ -188,6 +188,110 @@ fn metrics_are_finite_and_ranking_uses_download_speed_and_ttfb() {
     assert_eq!(report["results"][0]["success"], false);
 }
 
+/// The outcome a fake slot reports for one start attempt.
+#[derive(Clone)]
+enum Outcome {
+    Started,
+    Lost,
+    Other(String),
+}
+impl Outcome {
+    fn error(&self) -> io::Result<()> {
+        match self {
+            Self::Started => Ok(()),
+            Self::Lost => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                sandbox::RuleLost("правило firewall sandbox потеряно".into()),
+            )),
+            Self::Other(message) => Err(io::Error::other(message.clone())),
+        }
+    }
+}
+
+#[derive(Default)]
+struct FakeSlot {
+    outcomes: Vec<Outcome>,
+    started: usize,
+    halted: usize,
+}
+impl Slot for FakeSlot {
+    fn start_candidate(&mut self, _: &str, _: &AtomicBool) -> io::Result<()> {
+        let at = self.started.min(self.outcomes.len() - 1);
+        self.started += 1;
+        self.outcomes[at].error()
+    }
+    fn halt(&mut self) {
+        self.halted += 1;
+    }
+    /// Stops the measurement before any probe reaches the network.
+    fn check(&mut self) -> io::Result<()> {
+        Err(io::Error::other("замер остановлен тестом"))
+    }
+    fn packets(&self) -> io::Result<u32> {
+        Ok(0)
+    }
+    fn port_range(&self) -> (u16, u16) {
+        (50000, 50199)
+    }
+    fn local_addresses(&self) -> &[String] {
+        &[]
+    }
+    fn next_probe_port(&self) -> u16 {
+        50000
+    }
+}
+
+fn run_candidate(outcomes: Vec<Outcome>, control: &Control) -> (FakeSlot, Value) {
+    let req = request();
+    let hosts: Vec<_> = req.targets.iter().map(|label| req.target(label)).collect();
+    let resolver = dns::Resolver::new(None);
+    let mut slot = FakeSlot {
+        outcomes,
+        ..Default::default()
+    };
+    let row = test_strategy(
+        &mut slot,
+        &req.strategies[0],
+        &hosts,
+        Path::new("/bin/true"),
+        control,
+        &resolver,
+        None,
+    )
+    .unwrap()
+    .unwrap();
+    (slot, row)
+}
+
+#[test]
+fn a_lost_firewall_rule_retests_the_same_candidate_once() {
+    let control = Control::new(2, false);
+    // Confirmed loss: the same candidate runs again, then the measurement ends.
+    let (slot, row) = run_candidate(vec![Outcome::Lost, Outcome::Started], &control);
+    assert_eq!(slot.started, 2);
+    // Once for the failed attempt, once when the measurement stops.
+    assert_eq!(slot.halted, 2);
+    assert!(
+        row["error"].as_str().unwrap().contains("замер остановлен"),
+        "{}",
+        row["error"]
+    );
+    // Any other cause belongs to the next candidate: one attempt only.
+    for message in ["движок не привязал очередь", "очередь не привязана"] {
+        let (slot, row) = run_candidate(
+            vec![Outcome::Other(message.into()), Outcome::Started],
+            &control,
+        );
+        assert_eq!(slot.started, 1, "{message}");
+        assert_eq!(slot.halted, 1);
+        assert_eq!(row["error"], json!(message));
+    }
+    // A second loss in a row ends this candidate, not the whole run.
+    let (slot, row) = run_candidate(vec![Outcome::Lost, Outcome::Lost], &control);
+    assert_eq!(slot.started, 2);
+    assert!(row["error"].as_str().unwrap().contains("потеряно"));
+}
+
 #[test]
 fn cancellation_happens_before_a_probe_process_can_start() {
     let control = Arc::new(Control::new(1, true));

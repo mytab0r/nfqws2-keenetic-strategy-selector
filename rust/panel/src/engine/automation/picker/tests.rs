@@ -42,6 +42,17 @@ fn winner_rechecks_https_full_coverage_errors_and_stable_ties() {
     assert!(winner(&json!({"status":"done","checks":[{"ok":true}],"results":[]})).is_err());
 }
 #[test]
+fn auto_pick_measures_one_thread_and_stores_winners_in_its_own_list() {
+    let (_dir, s, _) = state();
+    let request = pick_request(&s).unwrap();
+    assert_eq!(request["threads"], json!(1));
+    assert_eq!(request["list_id"], json!(PICK_LIST));
+    // merge() silently skips a list that was never created.
+    assert_eq!(data::list(&s.store, PICK_LIST).unwrap().id, PICK_LIST);
+    pick_request(&s).unwrap();
+    assert_eq!(data::lists(&s.store).unwrap().len(), 1);
+}
+#[test]
 fn reservation_is_exclusive_and_released_even_without_launch() {
     let picker = Picker::default();
     let first = picker.reserve().unwrap();

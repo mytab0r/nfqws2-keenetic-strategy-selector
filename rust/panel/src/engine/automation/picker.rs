@@ -1,6 +1,7 @@
 use super::{candidates, invalid, lifecycle, read, view, write_state};
 use crate::{
     blockcheck::Permit,
+    data,
     http::{blocking, ApiError, Shared},
 };
 use axum::{extract::State, http::StatusCode, Json};
@@ -23,6 +24,31 @@ const TARGETS: [&str; 5] = [
     "openai.com",
 ];
 const PICK_TIMEOUT: Duration = Duration::from_secs(8 * 60);
+/// A weak router measures one candidate at a time; parallel workers only
+/// contend for the same firewall lock.
+const PICK_THREADS: usize = 1;
+/// Successful auto-pick strategies are stored in this list, so merge() needs
+/// it to exist before the run starts.
+const PICK_LIST: &str = "auto-pick";
+const PICK_LIST_NAME: &str = "Автоподбор NFQWS2";
+
+fn pick_request(state: &Shared) -> io::Result<Value> {
+    let mut config = state.config.clone();
+    config.load_from_nfqws2_conf()?;
+    if data::list(&state.store, PICK_LIST).is_err() {
+        data::save_list(
+            &state.store,
+            data::List {
+                id: PICK_LIST.into(),
+                name: PICK_LIST_NAME.into(),
+                domains: Some(TARGETS.iter().map(|t| (*t).to_owned()).collect()),
+                ..Default::default()
+            },
+        )?;
+    }
+    Ok(json!({"targets":TARGETS,"threads":PICK_THREADS,"auto":true,"list_id":PICK_LIST,
+        "list_name":PICK_LIST_NAME,"strategies":candidates::load(state)?,"config":config}))
+}
 
 #[derive(Default)]
 pub(crate) struct Picker {
@@ -137,7 +163,7 @@ fn record(s: &Shared, result: Result<&Value, &str>) -> io::Result<()> {
         write_state(tx, v)
     })
 }
-fn winner(report: &Value) -> io::Result<Value> {
+pub(super) fn winner(report: &Value) -> io::Result<Value> {
     if report["status"] != "done" {
         return Err(io::Error::other(format!(
             "auto-pick run {}: {}",
@@ -175,13 +201,7 @@ async fn run(s: Shared, reason: Reason, test_permit: Arc<Permit>) -> io::Result<
             return Err(invalid("авто-пик отключён"));
         }
         let guard = lifecycle::pause_acceleration(&state.store, &state.config)?;
-        let mut config = state.config.clone();
-        config.load_from_nfqws2_conf()?;
-        Ok((
-            json!({"targets":TARGETS,"threads":6,"auto":true,
-            "strategies":candidates::load(&state)?,"config":config}),
-            guard,
-        ))
+        Ok((pick_request(&state)?, guard))
     })
     .await
     .map_err(|e| io::Error::other(e.1))?;

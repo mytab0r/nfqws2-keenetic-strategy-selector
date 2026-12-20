@@ -17,6 +17,7 @@ import GeneralPane from "./GeneralPane";
 import RecoveryStatus, { peerActivityLabel } from "./RecoveryStatus";
 import { EndpointSelectionStatus } from "./EndpointBackupsPane";
 import ConfigPersistenceNotice from "./ConfigPersistenceNotice";
+import { routingStateMessage } from "./routingStateMessage";
 import PeerShareModal from "./PeerShareModal";
 import RoutingPane from "./RoutingPane";
 import DevicesRoutingPane from "./DevicesRoutingPane";
@@ -481,21 +482,36 @@ export default function AWG2() {
   const keeneticFw = st.platform === "keenetic" || st.iface_source === "firmware";
   const pairIface = (st.config.client_iface || "").replace(/^awg/, "nwg");
   const pickedIface = ifacePick || (fwIfaces.some((i) => i.name === st.config.client_iface) ? st.config.client_iface : fwIfaces.some((i) => i.name === pairIface) ? pairIface : fwIfaces[0]?.name || "");
+  const routingView = routingStateMessage(routingState, reconnectRevision);
+
+  const applyRoutes = async () => {
+    if (applyBusy || mutationBusy) return;
+    setApplyBusy(true);
+    try {
+      // A bare apply is a 90-second trial that rolls itself back.
+      // The operator asked for these routes, so confirm them too.
+      await api("POST", "/api/awg2/routing/apply", {});
+      await api("POST", "/api/awg2/routing/commit", {});
+      toast("Маршруты применены", "ok");
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setApplyBusy(false);
+    }
+  };
 
   return (
     <>
       {deleteWarning && <Card><p className="text-xs text-warn" role="alert">Подключение удалено, изменения сохранены. {deleteWarning}</p><Button mini className="mt-2" onClick={() => setDeleteWarning("")}>Скрыть предупреждение</Button></Card>}
       {statusError && <Card><p className="text-xs text-warn" role="status">Статус временно недоступен: {statusError} Показаны последние полученные данные.</p><Button mini className="mt-2" disabled={mutationBusy} onClick={() => { void reload(); }}>Обновить статус</Button></Card>}
-      {(routingState?.applying || routingState?.error || routingState?.warning || (routingState && routingState.revision > 0 && !routingState.ready) || reconnectRevision > 0) && (
+      {routingView && (
         <Card title="Состояние маршрутизации">
-          {routingState?.warning && <p className="text-xs text-warn" role="status">{routingState.warning}</p>}
-          {routingState?.applying
-            ? <p className="text-xs text-muted" role="status"><MiniSpinner /> Настройки применяются: подготавливаем DNS и маршруты.</p>
-            : routingState?.error
-            ? (
-              <>
-                <p className="text-xs text-bad" role="alert">Не удалось подготовить маршруты: {routingState.error}</p>
-                {keeneticFw && fwIfaces.length > 0 && (
+          <p className={`text-xs ${routingView.kind === "applying" ? "text-muted" : routingView.kind === "error" ? "text-bad" : routingView.kind === "reconnect" ? "text-ink-soft" : "text-warn"}`} role={routingView.role}>
+            {routingView.kind === "applying" && <MiniSpinner />}{routingView.text}
+          </p>
+          {routingView.kind === "error" && (
+            keeneticFw && fwIfaces.length > 0 && (
                   <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(180px,1fr)_auto] sm:items-end">
                     <Field label="Интерфейс прошивки (nwg*)" hint={st.config.client_iface?.startsWith("nwg") ? `Профиль уже привязан к прошивке ${st.config.client_iface}; отдельный движок не нужен.` : `Профиль привязан к пользовательскому ${st.config.client_iface || "awg*"}. После привязки к nwg* отдельный движок не нужен.`}>
                       <Select value={pickedIface} onChange={(e) => setIfacePick(e.target.value)} disabled={ifaceBusy || mutationBusy}>
@@ -522,37 +538,14 @@ export default function AWG2() {
                       {ifaceBusy ? "Привязка…" : "Привязать к прошивке и применить"}
                     </Button>
                   </div>
-                )}
-              </>
             )
-            : routingState && routingState.revision > 0 && !routingState.ready && (routingState as any).revision > (routingState as any).applied_revision
-            ? (
-              <>
-                <p className="text-xs text-warn" role="status">Сохранённая ревизия маршрутов {(routingState as any).revision} не применена — на роутере действует {(routingState as any).applied_revision ?? "—"}.</p>
-                <Button mini className="mt-2" onClick={async () => {
-                  if (applyBusy || mutationBusy) return;
-                  setApplyBusy(true);
-                  try {
-                    // A bare apply is a 90-second trial that rolls itself back.
-                    // The operator asked for these routes, so confirm them too.
-                    await api("POST", "/api/awg2/routing/apply", {});
-                    await api("POST", "/api/awg2/routing/commit", {});
-                    toast("Маршруты применены", "ok");
-                    await reload();
-                  } catch (e) {
-                    toast((e as Error).message, "err");
-                  } finally {
-                    setApplyBusy(false);
-                  }
-                }} disabled={mutationBusy || applyBusy}>
-                  {applyBusy ? <><MiniSpinner /> Применяем…</> : "Применить маршруты"}
-                </Button>
-              </>
-            )
-            : routingState && routingState.revision > 0 && !routingState.ready
-            ? <p className="text-xs text-warn" role="status">Готовность маршрутов пока не подтверждена.</p>
-            : reconnectRevision > 0 && <p className="text-xs text-ink-soft" role="status">Маршруты применены. Открытые соединения нужно переподключить: перезагрузите уже открытый сайт или повторно подключите приложение.</p>}
-          {reconnectRevision > 0 && !routingState?.applying && routingState?.ready && <Button mini className="mt-2" onClick={() => setReconnectRevision(0)}>Понятно</Button>}
+          )}
+          {routingView.showApply && (
+            <Button mini className="mt-2" onClick={applyRoutes} disabled={mutationBusy || applyBusy}>
+              {applyBusy ? <><MiniSpinner /> Применяем…</> : "Применить маршруты"}
+            </Button>
+          )}
+          {routingView.kind === "reconnect" && <Button mini className="mt-2" onClick={() => setReconnectRevision(0)}>Понятно</Button>}
         </Card>
       )}
       <Card

@@ -1604,25 +1604,46 @@ impl Runtime {
         }
     }
     /// Serialize a watchdog's peer verification and FIB handoff with local
-    /// client changes and deployment. A busy client defers the current tick.
+    /// client changes and deployment. A lock still held after a short bounded
+    /// wait is an explicit error, never a silent "applied" skip.
     pub fn with_idle_routing_clients(
         &self,
         update: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
         use std::sync::TryLockError;
 
+        const ATTEMPTS: usize = 10;
         let unavailable = || invalid("состояние VPN-клиентов недоступно");
-        let _deployment = match self.deployment.try_lock() {
-            Ok(guard) => guard,
-            Err(TryLockError::WouldBlock) => return Ok(()),
-            Err(TryLockError::Poisoned(_)) => return Err(unavailable()),
-        };
-        let _clients = match self.clients.0.try_lock() {
-            Ok(guard) => guard,
-            Err(TryLockError::WouldBlock) => return Ok(()),
-            Err(TryLockError::Poisoned(_)) => return Err(unavailable()),
-        };
-        update()
+        let mut deployment: Option<std::sync::MutexGuard<'_, ()>> = None;
+        let mut clients: Option<std::sync::MutexGuard<'_, HashMap<String, Managed>>> = None;
+        for attempt in 0..ATTEMPTS {
+            if deployment.is_none() {
+                match self.deployment.try_lock() {
+                    Ok(guard) => deployment = Some(guard),
+                    Err(TryLockError::WouldBlock) => (),
+                    Err(TryLockError::Poisoned(_)) => return Err(unavailable()),
+                }
+            }
+            if deployment.is_some() && clients.is_none() {
+                match self.clients.0.try_lock() {
+                    Ok(guard) => clients = Some(guard),
+                    Err(TryLockError::WouldBlock) => (),
+                    Err(TryLockError::Poisoned(_)) => return Err(unavailable()),
+                }
+            }
+            if deployment.is_some() && clients.is_some() {
+                break;
+            }
+            if attempt + 1 < ATTEMPTS {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+        match (deployment, clients) {
+            (Some(_deployment), Some(_clients)) => update(),
+            _ => Err(invalid(
+                "VPN-клиенты заняты другой операцией, обновление маршрутов не применено",
+            )),
+        }
     }
 
     pub fn client_up(&self, db: &Store, wan: &[String]) -> io::Result<()> {
@@ -2302,13 +2323,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let rt = Runtime::new(dir.path(), dir.path().join("missing"));
         let must_not_run = || -> io::Result<()> { panic!("watchdog raced a client operation") };
+        let busy = |error: &std::io::Error| {
+            assert!(error.to_string().contains("не применено"), "{error}");
+        };
         {
             let _busy = rt.deployment_guard().unwrap();
-            rt.with_idle_routing_clients(must_not_run).unwrap();
+            busy(&rt.with_idle_routing_clients(must_not_run).unwrap_err());
         }
         {
             let _busy = rt.clients.0.lock().unwrap();
-            rt.with_idle_routing_clients(must_not_run).unwrap();
+            busy(&rt.with_idle_routing_clients(must_not_run).unwrap_err());
         }
         rt.with_idle_routing_clients(|| {
             assert!(rt.deployment.try_lock().is_err());

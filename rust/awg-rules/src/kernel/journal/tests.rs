@@ -44,6 +44,24 @@ fn old_route_map_and_partial_intent_upgrade_without_losing_ownership() {
 }
 
 #[test]
+fn a_receipt_without_a_dead_zone_list_reads_as_ready_without_a_warning() {
+    // rust47 wrote the indexed form without `warning`; a new binary must keep routing.
+    let mut journal = Journal::default();
+    journal.boot = BOOT.into();
+    journal.installed = Snapshot::from(Plan {
+        revision: 5,
+        ..Plan::default()
+    });
+    journal.committed = journal.installed.clone();
+    let mut rust47 = serde_json::to_value(&journal).unwrap();
+    rust47[1].as_object_mut().unwrap().remove("warning");
+    let read: Journal = serde_json::from_value(rust47).unwrap();
+    assert_eq!(read.warning, Vec::<String>::new());
+    assert_eq!(read.installed, journal.installed);
+    assert_eq!(read, journal);
+}
+
+#[test]
 fn corrupt_or_oversized_ref_lists_and_route_runs_are_rejected() {
     let good = serde_json::to_value(Journal::default()).unwrap();
     for (key, value) in [
@@ -138,6 +156,7 @@ fn one_zone_65536_hosts_and_ttls_reopen_as_one_generation_after_interruption() {
     assert!(payload * 3 > (8 << 20), "exercise the old three-copy limit");
     let before = Journal {
         boot: BOOT.into(),
+        warning: Vec::new(),
         installed: snapshot.clone(),
         committed: snapshot.clone(),
         preparing: vec![snapshot; LEGACY_PREPARATIONS],

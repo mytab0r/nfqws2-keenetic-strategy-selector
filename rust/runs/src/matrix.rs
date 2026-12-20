@@ -12,7 +12,7 @@ mod tests;
 use crate::{filename, invalid, measure, save_completed};
 pub use nfqws2_config::validate_https_strategy;
 use nfqws2_store::Store;
-use sandbox::{Config, Sandbox};
+use sandbox::{Config, Sandbox, Slot};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -191,7 +191,17 @@ fn commands(mut input: impl io::BufRead, control: Arc<Control>) {
     control.cancel.store(true, Ordering::Release);
 }
 
-fn lock() -> io::Result<File> {
+/// Both of a running test's locks: its own matrix lock and the firewall lock
+/// shared with BlockCheck, so neither rewrites mangle behind the other.
+struct Locks(#[allow(dead_code)] Vec<File>);
+
+fn lock() -> io::Result<Locks> {
+    let firewall = nfqws2_blockcheck::firewall::exclusive()
+        .map_err(|e| io::Error::other(format!("BlockCheck уже проверяет firewall: {e}")))?;
+    Ok(Locks(vec![matrix_lock()?, firewall]))
+}
+
+fn matrix_lock() -> io::Result<File> {
     let path = std::env::temp_dir().join("nfqws2-strategy-matrix.lock");
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
@@ -251,7 +261,7 @@ fn check_queue_traffic(sample: &mut Value, before: u32, after: io::Result<u32>) 
 }
 
 fn test_strategy(
-    sandbox: &mut Sandbox,
+    slot: &mut impl Slot,
     strategy: &Strategy,
     hosts: &[ProbeTarget<'_>],
     curl: &Path,
@@ -263,21 +273,33 @@ fn test_strategy(
         return Ok(None);
     }
     let mut row = result_row(strategy, server, hosts.len());
-    if let Err(e) = sandbox.start(&strategy.args, &control.cancel) {
-        sandbox.stop();
-        if control.cancel.load(Ordering::Acquire) {
-            return Ok(None);
+    // A lost rule is the slot's own state, not the candidate's fault: give
+    // this same candidate one more attempt before moving on.
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let started = slot.start_candidate(&strategy.args, &control.cancel);
+        match started {
+            Ok(()) => break,
+            Err(error) => {
+                slot.halt();
+                if control.cancel.load(Ordering::Acquire)
+                    || attempt >= 2
+                    || !sandbox::rule_lost(&error)
+                {
+                    row["error"] = error.to_string().into();
+                    return Ok(Some(row));
+                }
+            }
         }
-        row["error"] = e.to_string().into();
-        return Ok(Some(row));
     }
     let local_ips = if control.legacy {
-        sandbox.local_ipv4_addresses().to_vec()
+        slot.local_addresses().to_vec()
     } else {
         Vec::new()
     };
     let measured = (|| {
-        sandbox.check()?;
+        slot.check()?;
         capture_targets(&mut row, hosts, control, |target| {
             let host = target.label;
             let authority = target.authority;
@@ -292,7 +314,7 @@ fn test_strategy(
                 let uri = format!("https://{authority}/")
                     .parse()
                     .map_err(|_| invalid("некорректный HTTPS-адрес проверки"))?;
-                let (first, last) = sandbox.port_range();
+                let (first, last) = slot.port_range();
                 return redirect::follow_public(
                     host,
                     uri,
@@ -307,10 +329,10 @@ fn test_strategy(
                     |next, deadline| resolver.redirect_address(server, next, deadline, control),
                     |hop| {
                         if hop.redirected {
-                            sandbox.check()?;
+                            slot.check()?;
                         }
-                        let before = sandbox.packets()?;
-                        let port = sandbox.next_probe_port();
+                        let before = slot.packets()?;
+                        let port = slot.next_probe_port();
                         let output = probe_hop(
                             Command::new(curl),
                             host,
@@ -320,31 +342,31 @@ fn test_strategy(
                             Some(hop),
                         )?;
                         Ok(output.map(|output| {
-                            redirect::attest(output, host, before, sandbox.packets())
+                            redirect::attest(output, host, before, slot.packets())
                         }))
                     },
                 );
             }
-            let before = sandbox.packets()?;
+            let before = slot.packets()?;
             let Some(mut sample) = probe(
                 Command::new(curl),
                 authority,
-                sandbox.port_range(),
+                slot.port_range(),
                 control,
                 ProbeLane::Candidate(address),
             )?
             else {
                 return Ok(None);
             };
-            check_queue_traffic(&mut sample, before, sandbox.packets());
+            check_queue_traffic(&mut sample, before, slot.packets());
             if host != authority {
                 sample["host"] = host.into();
             }
             Ok(Some(sample))
         })?;
-        sandbox.check()
+        slot.check()
     })();
-    sandbox.stop();
+    slot.halt();
     complete_candidate(row, measured, control)
 }
 

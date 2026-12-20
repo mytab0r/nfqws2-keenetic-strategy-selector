@@ -3234,9 +3234,11 @@ fn resolve_with_mtu_edit_mode(
             None => crate::policy::current(doc).ok(),
         };
         if let Some(policy) = policy {
-            for zone in policy.zones.iter().filter(|z| {
-                z.enabled && !z.waiting_for_connection && z.direction() == "tunnel"
-            }) {
+            for zone in policy
+                .zones
+                .iter()
+                .filter(|z| z.enabled && !z.waiting_for_connection && z.direction() == "tunnel")
+            {
                 let covered = std::iter::once(&zone.tunnel_id)
                     .chain(zone.fallback_tunnel_ids.iter())
                     .filter(|id| !id.is_empty())
@@ -3559,7 +3561,10 @@ mod tests {
 
         let mut queried = Vec::new();
         let resolved = resolve_on(&doc, plan.clone(), false, None, None, |cfg, iface| {
-            queried.push((cfg["public_key"].as_str().unwrap().to_owned(), iface.to_owned()));
+            queried.push((
+                cfg["public_key"].as_str().unwrap().to_owned(),
+                iface.to_owned(),
+            ));
             Ok(LivePeer {
                 ipv6_reachable: true,
                 nested_mtu: None,

@@ -255,7 +255,14 @@ fn commit_after_background_learned_cleanup_succeeds() {
     )
     .unwrap();
     assert_eq!(path(&f, "198.51.100.55"), "wan0");
-    assert!(Journal::read(&db).unwrap().installed.learned.as_ref().unwrap().members.is_empty());
+    assert!(Journal::read(&db)
+        .unwrap()
+        .installed
+        .learned
+        .as_ref()
+        .unwrap()
+        .members
+        .is_empty());
 
     action(&db, &f, Operation::Commit, now).unwrap();
 }

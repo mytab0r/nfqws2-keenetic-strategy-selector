@@ -4,7 +4,7 @@ mod explorer;
 mod files;
 mod import;
 mod owner;
-mod services;
+pub(crate) mod services;
 pub(crate) use services::{mark_engine_applied, normalize_wan, prepare_for_engine};
 mod snapshots;
 use crate::http::{blocking, ApiError, ApiJson, Shared};

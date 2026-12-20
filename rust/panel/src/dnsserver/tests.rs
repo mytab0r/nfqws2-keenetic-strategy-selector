@@ -205,6 +205,14 @@ async fn request(app: &axum::Router, path: &str, data: Option<Value>, code: u16)
     assert_eq!(status.as_u16(), code, "{}", String::from_utf8_lossy(&bytes));
     serde_json::from_slice(&bytes).unwrap()
 }
+/// Сохраняет политику маршрутизации так же, как HTTP-эндпоинт, но без
+/// автоприменения: эти тесты применяют маршруты через собственные швы, а
+/// применение при сохранении резолвит DNS через тот же апстрим и сбивает
+/// счётчики вызовов.
+pub(super) fn save_routing(store: &nfqws2_store::Store, value: Value) {
+    let routing: nfqws2_awg_rules::Routing = serde_json::from_value(value).unwrap();
+    nfqws2_awg_rules::save_settings(store, routing).unwrap();
+}
 fn state(dir: &tempfile::TempDir) -> Shared {
     let resolver = nfqws2_config::Resolver::new_at(dir.path());
     let cfg = nfqws2_config::Config::from_resolver(&resolver);
@@ -808,7 +816,7 @@ async fn route_snapshot_uses_the_configured_listener_and_respects_dns_filtering(
     for (name, allowed) in [("office.example", true), ("blocked.example", false)] {
         let zone = json!({"enabled":true,"name":"office","tunnel_id":"awg0","domains":[name],"include_subdomains":false});
         let config = json!({"mode":"zones","domain_source":"resolve","zones":[zone]});
-        request(&app, "/api/awg2/routing/config", Some(config), 200).await;
+        save_routing(&shared.store, config);
         let clone = shared.clone();
         let snapshot = tokio::task::spawn_blocking(move || {
             crate::awg_rules::kernel::snapshot(&clone, Operation::Apply)
@@ -924,16 +932,14 @@ async fn failed_manual_exact_dns_apply_uses_fresh_managed_answers_with_ephemeral
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     let draft = |names: &[&str]| {
-        request(
-            &app,
-            "/api/awg2/routing/config",
-            Some(json!({
+        save_routing(
+            &shared.store,
+            json!({
                 "mode":"zones","domain_source":"resolve","zones":[{
                     "enabled":true,"name":"office","tunnel_id":"awg0","domains":names,"include_subdomains":false
                 }]
-            })),
-            200,
-        )
+            }),
+        );
     };
     let names = [
         NAME,
@@ -941,7 +947,7 @@ async fn failed_manual_exact_dns_apply_uses_fresh_managed_answers_with_ephemeral
         "third.office.test",
         "fourth.office.test",
     ];
-    draft(names.as_slice()).await;
+    draft(names.as_slice());
     let clone = shared.clone();
     assert!(
         tokio::task::spawn_blocking(move || crate::awg_rules::kernel::snapshot(
@@ -984,7 +990,7 @@ async fn failed_manual_exact_dns_apply_uses_fresh_managed_answers_with_ephemeral
         ("blocked.office.test", io::ErrorKind::PermissionDenied),
         ("expired.office.test", io::ErrorKind::InvalidData),
     ] {
-        draft(&[host]).await;
+        draft(&[host]);
         let error = prepare()
             .await
             .unwrap()
@@ -992,14 +998,14 @@ async fn failed_manual_exact_dns_apply_uses_fresh_managed_answers_with_ephemeral
             .expect("unusable answer must not seed a route");
         assert_eq!(error.kind(), kind);
     }
-    draft(&["short.office.test"]).await;
+    draft(&["short.office.test"]);
     let (_, expiry, expired) = prepare().await.unwrap().unwrap();
     tokio::time::sleep_until(expiry.into()).await;
     assert_eq!(
         expired(&shared).unwrap_err().kind(),
         io::ErrorKind::TimedOut
     );
-    draft(&[NAME]).await;
+    draft(&[NAME]);
     let (_, _, replaced) = prepare().await.unwrap().unwrap();
     running.stopped.send_replace(true);
     assert_eq!(

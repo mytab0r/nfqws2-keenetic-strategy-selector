@@ -2119,7 +2119,7 @@ impl Runtime {
         routing: Option<RoutedEditHooks<'_>>,
     ) -> io::Result<Option<String>> {
         let _deployment = self.deployment_guard()?;
-        self.clients.save_config(
+        let warning = self.clients.save_config(
             db,
             input,
             |spec| self.start_saved_edit(spec, wan),
@@ -2128,7 +2128,16 @@ impl Runtime {
                 self.prepare_saved_edit(doc, owned, next, wan, refresh, phase)
             },
             routing,
-        )
+        )?;
+        // A binding the kernel can never carry must not pass as a silent skip.
+        let dead = crate::firmware::missing_iface_warnings(&self.root, &crate::read(db)?)
+            .join("; ");
+        Ok(Some(match (warning, dead.is_empty()) {
+            (Some(warning), false) => format!("{warning}; {dead}"),
+            (Some(warning), true) => warning,
+            (None, false) => dead,
+            (None, true) => return Ok(None),
+        }))
     }
 
     fn prepare_saved_edit(

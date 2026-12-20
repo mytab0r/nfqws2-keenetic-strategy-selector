@@ -33,7 +33,10 @@ pub use client::{
 mod conf;
 pub use conf::effective_protocol_version;
 mod firmware;
-pub use firmware::{apply_bindings, firmware_name, is_vpn_iface, live_interfaces, matching_interface, vpn_prefix, LiveInterface};
+pub use firmware::{
+    apply_bindings, firmware_name, is_vpn_iface, live_interfaces, matching_interface, vpn_prefix,
+    LiveInterface, missing_iface_warnings,
+};
 mod deploy;
 mod endpoint;
 mod kernel;

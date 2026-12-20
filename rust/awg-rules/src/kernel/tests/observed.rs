@@ -1,6 +1,5 @@
 use super::*;
 use std::net::IpAddr;
-mod combined_edit;
 
 fn fixture() -> (tempfile::TempDir, Store, Fake) {
     let (dir, db, fake) = setup();

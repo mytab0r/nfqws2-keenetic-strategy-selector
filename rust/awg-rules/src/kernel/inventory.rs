@@ -524,9 +524,8 @@ fn go_table(value: &str) -> bool {
         .is_ok_and(|t| matches!(t, 900..=964 | 998))
 }
 pub(super) fn go_firewall(listing: &str) -> bool {
-    let go_iface = |value: &str| {
-        super::plan::iface_ok(value) && !nfqws2_awg_profile::firmware_name(value)
-    };
+    let go_iface =
+        |value: &str| super::plan::iface_ok(value) && !nfqws2_awg_profile::firmware_name(value);
     listing.lines().any(|line| {
         if line.contains("AWG2_") || line.contains("nfqws2-awg2") {
             return true;
@@ -566,8 +565,7 @@ pub(super) fn go_firewall(listing: &str) -> bool {
                 ))
             || (!line.contains(TAG)
                 && ["iifname", "oifname"].iter().any(|k| {
-                    after(&words, k)
-                        .is_some_and(|iface| go_iface(iface.trim_matches('"')))
+                    after(&words, k).is_some_and(|iface| go_iface(iface.trim_matches('"')))
                 })
                 && (words.contains(&"accept")
                     || words.contains(&"masquerade")

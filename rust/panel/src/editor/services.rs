@@ -128,18 +128,30 @@ fn revision(doc: &[u8], conf: &[u8]) -> String {
     )
 }
 #[derive(Deserialize)]
-struct Input {
+pub(crate) struct Input {
     #[serde(default)]
-    services: Vec<Service>,
+    pub(crate) services: Vec<Service>,
     #[serde(default)]
-    revision: String,
+    pub(crate) revision: String,
 }
-enum Operation {
+pub(crate) enum Operation {
     Read,
     Preview(Input),
     Save(Input),
 }
-fn execute(cfg: &Config, op: Operation) -> io::Result<Value> {
+/// The stored services document with the revision a Save must carry.
+pub(crate) fn read_document(cfg: &Config) -> io::Result<(Document, String)> {
+    let conf = String::from_utf8(read(cfg, "nfqws2.conf")?.unwrap_or_default())
+        .map_err(|_| explorer::invalid("ожидается UTF-8 в nfqws2.conf"))?;
+    Ok((
+        match read(cfg, SERVICE)? {
+            Some(bytes) => serde_json::from_slice(&bytes)?,
+            None => Document::default(),
+        },
+        revision(read(cfg, SERVICE)?.as_deref().unwrap_or_default(), conf.as_bytes()),
+    ))
+}
+pub(crate) fn execute(cfg: &Config, op: Operation) -> io::Result<Value> {
     let saved = read(cfg, SERVICE)?;
     let mut doc: Document = if let Some(bytes) = saved.as_ref() {
         serde_json::from_slice(bytes)?

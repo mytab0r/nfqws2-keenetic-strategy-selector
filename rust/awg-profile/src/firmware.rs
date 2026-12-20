@@ -633,6 +633,53 @@ pub fn matching_interface<'a>(live: &'a [LiveInterface], public_key: &str) -> Op
     live.iter().find(|iface| iface.public_key == public_key)
 }
 
+/// Explain a binding that the kernel can never carry: an `awg*` device the
+/// engine never created while the router only owns firmware `nwg*` tunnels.
+/// `None` keeps the caller's generic wording.
+pub fn missing_iface_error(root: &Path, iface: &str) -> Option<String> {
+    let net = root.join("sys/class/net");
+    if net.join(iface).exists() || !iface.starts_with("awg") {
+        return None;
+    }
+    let has_firmware_tunnel = net
+        .read_dir()
+        .map(|entries| {
+            entries
+                .flatten()
+                .any(|entry| firmware_name(&entry.file_name().to_string_lossy()))
+        })
+        .unwrap_or(false);
+    if !has_firmware_tunnel {
+        return None;
+    }
+    Some(if nfqws2_config::platform(root) == nfqws2_config::Firmware::Keenetic {
+        format!(
+            "Профиль привязан к пользовательскому интерфейсу {iface}, но он отсутствует в ядре, а на Keenetic используются интерфейсы прошивки (nwg*). Привяжите профиль к nwg*-интерфейсу в «Параметры интерфейса»."
+        )
+    } else {
+        format!(
+            "Профиль привязан к интерфейсу {iface}, которого нет в ядре, хотя в системе есть firmware-туннели nwg*. Привяжите профиль к nwg*-интерфейсу."
+        )
+    })
+}
+
+/// Warnings for every saved binding that is dead in this kernel, so a profile
+/// never stays invisible as a silently skipped zone.
+pub fn missing_iface_warnings(root: &Path, doc: &serde_json::Value) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for (index, row) in doc["servers"].as_array().into_iter().flatten().enumerate() {
+        let iface = row["config"]["client_iface"]
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("awg{index}"));
+        if let Some(error) = missing_iface_error(root, &iface) {
+            warnings.push(format!("{}: {error}", row["name"].as_str().unwrap_or(&iface)));
+        }
+    }
+    warnings
+}
+
 /// Move each saved profile to the binding that matches this router without
 /// recreating it: on Keenetic use the live firmware tunnel whose peer key
 /// matches the profile, and never leave a profile on a foreign `nwg*` tunnel;
@@ -730,6 +777,19 @@ mod binding_tests {
         ]});
         assert!(apply_bindings(&mut doc, &live("nwg9", "FOREIGN"), true));
         assert_eq!(doc["servers"][0]["config"]["client_iface"], "awg1");
+    }
+
+    #[test]
+    fn dead_awg_binding_is_reported_as_a_visible_warning() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net/nwg9")).unwrap();
+        let doc = json!({"servers":[
+            {"name":"Мёртвый","config":{"client_iface":"awg5"}},
+            {"name":"Живой","config":{"client_iface":"nwg9"}}
+        ]});
+        let warnings = missing_iface_warnings(root.path(), &doc);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("awg5") && warnings[0].contains("nwg"));
     }
 
     #[test]

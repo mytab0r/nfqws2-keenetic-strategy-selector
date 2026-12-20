@@ -666,6 +666,9 @@ export interface AwgRoutingState {
   error?: string;
   warning?: string;
   applied_revision?: number;
+  active?: boolean;
+  pending_commit?: boolean;
+  saved_revision?: number;
 }
 /** Runtime observations are read-only and never become editable rule entries. */
 export interface AwgRoutingLearnedEntry {

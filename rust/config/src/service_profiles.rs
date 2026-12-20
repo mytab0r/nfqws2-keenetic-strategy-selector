@@ -34,7 +34,7 @@ fn list<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<V
     Ok(Option::<Vec<T>>::deserialize(d)?.unwrap_or_default())
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Service {
     pub id: String,
@@ -44,7 +44,7 @@ pub struct Service {
     #[serde(default, deserialize_with = "list")]
     pub groups: Vec<Group>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Group {
     pub id: String,

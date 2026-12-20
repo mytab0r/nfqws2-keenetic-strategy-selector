@@ -1751,6 +1751,7 @@ fn largest_dual_stack_receipts_fit_the_recovery_read_budget() {
         let p: Snapshot = serde_json::from_value(plan.clone()).unwrap();
         let journal = Journal {
             boot: BOOT.into(),
+            warning: Vec::new(),
             installed: p.clone(),
             committed: p.clone(),
             preparing: vec![p; LEGACY_PREPARATIONS + 1],

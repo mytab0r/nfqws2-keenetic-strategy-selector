@@ -9,33 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 fn missing_routing_error(root: &Path, iface: &str, revision: u64) -> Value {
-    if iface
-        .strip_prefix("awg")
-        .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
-    {
-        let net = root.join("sys/class/net");
-        let has_firmware_tunnel = net
-            .read_dir()
-            .map(|entries| {
-                entries.flatten().any(|entry| {
-                    entry
-                        .file_name()
-                        .into_string()
-                        .map(|name| super::firmware_name(&name))
-                        .unwrap_or(false)
-                })
-            })
-            .unwrap_or(false);
-        if !net.join(iface).exists() && has_firmware_tunnel {
-            let error = if nfqws2_config::platform(root) == nfqws2_config::Firmware::Keenetic {
-                format!(
-                    "Профиль привязан к пользовательскому интерфейсу {iface}, но на Keenetic используются интерфейсы прошивки (nwg*). Выберите nwg*-интерфейс в «Параметры интерфейса»."
-                )
-            } else {
-                "Источник интерфейсов custom (awg*), но в системе есть firmware-туннели nwg*. Выберите firmware-интерфейс (nwg*) в параметрах подключения.".into()
-            };
-            return json!({"revision":revision,"applying":false,"ready":false,"error":error});
-        }
+    if let Some(error) = super::firmware::missing_iface_error(root, iface) {
+        return json!({"revision":revision,"applying":false,"ready":false,"error":error});
     }
     json!({"revision":revision,"applying":false,"ready":false,"error":"Настройки сохранены. Маршруты ещё не применены."})
 }

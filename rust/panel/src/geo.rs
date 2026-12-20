@@ -108,6 +108,36 @@ fn commit(
     })
 }
 
+/// Geosite categories in a stable order, so a background scanner can walk them
+/// one per cycle without repeating or skipping any.
+pub(crate) fn geosite_categories(db: &Store, root: &str) -> io::Result<Vec<(String, String)>> {
+    let meta: Metadata = data::or_default(db, META)?;
+    let mut out = Vec::new();
+    for (name, k) in meta {
+        if kind(&k) != "geosite" {
+            continue;
+        }
+        let path = file_path(root, &name)?;
+        if backend::available() {
+            out.extend(
+                backend::categories(&path, "geosite")?
+                    .into_iter()
+                    .map(|c| (name.clone(), c.name)),
+            );
+        }
+    }
+    Ok(out)
+}
+pub(crate) fn extract_category(
+    root: &str,
+    geo: &str,
+    category: &str,
+    limit: u64,
+) -> io::Result<Vec<String>> {
+    let path = file_path(root, geo)?;
+    backend::extract(&path, "geosite", category, limit)
+}
+
 #[derive(Deserialize, Serialize)]
 struct Category {
     name: String,

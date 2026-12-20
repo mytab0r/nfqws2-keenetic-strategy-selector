@@ -215,7 +215,9 @@ impl Runner for System {
         }
     }
     fn run(&self, program: &str, args: &[&str], deadline: Instant) -> io::Result<String> {
-        let deadline = deadline.min(Instant::now() + std::time::Duration::from_secs(8));
+        // A weak MIPS router can need more than 8 s per iptables call; the
+        // caller's own deadline still bounds it.
+        let deadline = deadline.min(Instant::now() + std::time::Duration::from_secs(20));
         let xtables = matches!(
             program.rsplit('/').next(),
             Some("iptables" | "ip6tables" | "iptables-legacy" | "ip6tables-legacy")

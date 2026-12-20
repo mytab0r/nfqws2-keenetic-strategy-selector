@@ -91,9 +91,9 @@ jobs:
           test -d "$FEED_DIR"
           test -f "$FEED_DIR/Packages"
           test -f "$FEED_DIR/Packages.gz"
-          ls "$FEED_DIR"/nfqws2-strategy-compact-*_"$KEENETIC_ARCH".ipk
+          ls "$FEED_DIR"/nfqws2-strategy-compact_*_"$KEENETIC_ARCH".ipk
           for mod in runs blockcheck strategies geo trace tgws; do
-            ls "$FEED_DIR"/nfqws2-strategy-$mod-*_"$KEENETIC_ARCH".ipk
+            ls "$FEED_DIR"/nfqws2-strategy-${mod}_*_"$KEENETIC_ARCH".ipk
           done
         shell: bash
 
@@ -107,7 +107,7 @@ jobs:
         run: |
           FEED_DIR="dist/rust-feeds/$KEENETIC_ARCH/$VERSION"
           {
-            (cd "$FEED_DIR" && sha256sum Packages Packages.gz nfqws2-strategy-*-*_"$KEENETIC_ARCH".ipk)
+            (cd "$FEED_DIR" && sha256sum Packages Packages.gz nfqws2-strategy-*_*_"$KEENETIC_ARCH".ipk)
             (cd dist && sha256sum awg-engine-linux-mipsle.tar.gz)
             (cd packaging && sha256sum install.sh update.sh uninstall.sh)
           } > SHA256SUMS
@@ -139,13 +139,13 @@ jobs:
           files: |
             dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/Packages
             dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/Packages.gz
-            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-compact-*_${{ env.KEENETIC_ARCH }}.ipk
-            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-runs-*_${{ env.KEENETIC_ARCH }}.ipk
-            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-blockcheck-*_${{ env.KEENETIC_ARCH }}.ipk
-            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-strategies-*_${{ env.KEENETIC_ARCH }}.ipk
-            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-geo-*_${{ env.KEENETIC_ARCH }}.ipk
-            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-trace-*_${{ env.KEENETIC_ARCH }}.ipk
-            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-tgws-*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-compact_*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-runs_*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-blockcheck_*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-strategies_*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-geo_*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-trace_*_${{ env.KEENETIC_ARCH }}.ipk
+            dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-tgws_*_${{ env.KEENETIC_ARCH }}.ipk
             dist/awg-engine-linux-mipsle.tar.gz
             dist/awg-engine-linux-mipsle.tar.gz.sha256
             packaging/install.sh

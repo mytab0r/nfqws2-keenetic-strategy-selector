@@ -576,8 +576,8 @@ fn standalone(doc: &Value, cfg: &Value) -> io::Result<()> {
     standalone_ex(doc, cfg, false)
 }
 fn standalone_ex(doc: &Value, cfg: &Value, allow_legacy_keenetic: bool) -> io::Result<()> {
-    let routed = |v: &Value, managed: bool| {
-        if v["active"] == true && !managed {
+    let routed = |v: &Value, managed: bool, stray_owner: bool| {
+        if v["active"] == true && !managed && !stray_owner {
             return true;
         }
         match s(v, "mode") {
@@ -615,15 +615,29 @@ fn standalone_ex(doc: &Value, cfg: &Value, allow_legacy_keenetic: bool) -> io::R
     };
     let dormant = dormant_replacement_id(doc);
     let legacy_keenetic = allow_legacy_keenetic;
+    let rust_owner = doc["rust_static_routing"].is_object();
+    let replacement = |id: &str| {
+        doc["rust_static_routing"]["disabled_replacements"]
+            .as_array()
+            .is_some_and(|ids| ids.iter().any(|v| v == id))
+    };
     if !legacy_keenetic
-        && (routed(&doc["routing"], doc["rust_static_routing"].is_object())
+        && (routed(&doc["routing"], rust_owner, false)
             || doc["servers"].as_array().into_iter().flatten().any(|r| {
                 let id = s(r, "id");
                 // The saved target keeps its intent while its independent
                 // carrier is absent. Only the kernel receipt owns payload routes.
                 let owns = routes_use(doc, id) || dormant == Some(id);
-                routed(&r["config"]["routing"], owns)
-                    || routed(&r["applied_config"]["routing"], owns)
+                // Go left routing.active=true on profiles that Rust never
+                // adopted as route targets (e.g. the active WARP); ignore that
+                // stale flag for a Rust-managed standalone profile outside the
+                // policy, but keep rejecting an unowned policy row.
+                let stray = rust_owner
+                    && !owns
+                    && !replacement(id)
+                    && (doc["active_id"] == id || r["config"]["client"]["rust_managed"] == true);
+                routed(&r["config"]["routing"], owns, stray)
+                    || routed(&r["applied_config"]["routing"], owns, stray)
             }))
     {
         return Err(invalid(
@@ -2385,6 +2399,40 @@ mod tests {
         let mut empty = cfg.clone();
         empty.as_object_mut().unwrap().remove("client_iface");
         assert!(standalone_ex(&doc, &empty, true).is_ok());
+    }
+
+    #[test]
+    fn stale_legacy_active_flag_does_not_block_rust_owned_routing_documents() {
+        let doc = json!({
+            "active_id": "warp",
+            "routing": {"mode": "zones", "domain_source": "resolve"},
+            "rust_static_routing": {
+                "revision": 118, "committed_revision": 118, "pending_commit": false,
+                "targets": ["target"], "committed_targets": ["target"]
+            },
+            "servers": [
+                {"id": "warp", "config": {
+                    "enabled": true,
+                    "client": {"enabled": true, "rust_managed": true, "standby": false},
+                    "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
+                        "zones": [{"enabled": true, "domains": ["example.test"]}]}
+                }},
+                {"id": "target", "config": {
+                    "enabled": true,
+                    "client": {"enabled": true, "standby": false},
+                    "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
+                        "zones": [{"enabled": true, "domains": ["full:site.example"]}]}
+                }}
+            ]
+        });
+        assert!(standalone(&doc, &doc["servers"][0]["config"]).is_ok());
+        assert!(standalone(&doc, &doc["servers"][1]["config"]).is_ok());
+        let mut pending = doc.clone();
+        pending["rust_static_routing"]["disabled_replacements"] = json!(["warp"]);
+        assert!(standalone(&pending, &pending["servers"][0]["config"]).is_err());
+        let mut legacy = doc.clone();
+        legacy["rust_static_routing"] = Value::Null;
+        assert!(standalone(&legacy, &legacy["servers"][0]["config"]).is_err());
     }
 
     #[test]

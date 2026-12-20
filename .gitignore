@@ -10,7 +10,10 @@
 /tmp/
 # React/Vite frontend deps (source + package-lock are committed; the built
 # single-file internal/server/web/index.html is committed and embedded).
-/frontend/node_modules/
+# без завершающего слэша: в worktree слотов node_modules — СИМЛИНК, а шаблон
+# со слэшем матчит только каталоги. Из-за этого worktree выглядел грязным
+# и раннер отказывался стартовать (issue #18, rc=2, 2026-12-20).
+/frontend/node_modules
 __pycache__/
 *.py[cod]
 .idea

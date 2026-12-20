@@ -1340,7 +1340,7 @@ impl Clients {
     #[allow(clippy::too_many_arguments)]
     fn up_profile(
         &self,
-        _runtime: Option<&Runtime>,
+        runtime: Option<&Runtime>,
         db: &Store,
         id: Option<&str>,
         server: bool,
@@ -1379,7 +1379,17 @@ impl Clients {
         }
         let spec = saved_specification_ex(&doc, &candidate, true, allow_legacy_keenetic)?;
         if spec.iface.starts_with("nwg") {
-            return Ok(());
+            #[cfg(any(target_os = "linux", test))]
+            let reusable =
+                runtime.is_some_and(|runtime| linux::kernel_reusable_system(runtime, &spec));
+            #[cfg(not(any(target_os = "linux", test)))]
+            let reusable = {
+                let _ = runtime;
+                false
+            };
+            if !reusable {
+                return Ok(());
+            }
         }
         if candidate["config"]["client"]["standby"] == true {
             // Explicitly arm a standby without bringing its TUN up before demand.

@@ -7,6 +7,7 @@ use nfqws2_router_command::{Runner, System};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{HashMap, HashSet},
     fs, io,
     net::{IpAddr, SocketAddr},
     os::unix::fs::MetadataExt,
@@ -56,9 +57,75 @@ pub(super) fn verify_direct_wan(
     verify_transport_path(endpoint)
 }
 
-fn check_path(endpoint: SocketAddr, addresses: &[String]) -> io::Result<()> {
+fn check_path(endpoint: SocketAddr, addresses: &[String], target_iface: &str) -> io::Result<()> {
+    let addr_out = call("ip", &["-o", "addr", "show"])?;
+    let link_out = call("ip", &["-o", "link", "show"])?;
+    let route_out = call("ip", &["-o", "route", "show"])?;
+    let route6_out = call("ip", &["-o", "-6", "route", "show"])?;
+    check_path_parsed(
+        endpoint,
+        addresses,
+        target_iface,
+        &addr_out,
+        &link_out,
+        &route_out,
+        &route6_out,
+    )?;
+    verify_transport_path(endpoint)
+}
+
+fn check_path_parsed(
+    endpoint: SocketAddr,
+    addresses: &[String],
+    target_iface: &str,
+    addr_out: &str,
+    link_out: &str,
+    route_out: &str,
+    route6_out: &str,
+) -> io::Result<()> {
     let ip = endpoint.ip();
-    let used = call("ip", &["-o", "addr", "show"])?;
+    let mut links = HashMap::new();
+    for line in link_out.lines() {
+        let mut tokens = line.split_ascii_whitespace();
+        let (Some(_), Some(dev)) = (tokens.next(), tokens.next()) else {
+            continue;
+        };
+        let up = tokens
+            .find(|t| t.starts_with('<') && t.ends_with('>'))
+            .is_some_and(|flags| {
+                flags[1..flags.len() - 1]
+                    .split(',')
+                    .any(|flag| flag == "UP")
+            });
+        links.insert(dev.trim_end_matches(':'), up);
+    }
+    let routed: HashSet<&str> = route_out
+        .lines()
+        .chain(route6_out.lines())
+        .flat_map(|line| {
+            let tokens: Vec<&str> = line.split_ascii_whitespace().collect();
+            tokens
+                .windows(2)
+                .filter(|pair| pair[0] == "dev")
+                .map(|pair| pair[1])
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let assigned: Vec<(&str, IpAddr)> = addr_out
+        .lines()
+        .filter_map(|line| {
+            let mut tokens = line.split_ascii_whitespace();
+            tokens.next()?;
+            let dev = tokens.next()?.trim_end_matches(':');
+            let dev = dev.split('@').next()?;
+            let mut rest = line
+                .split_ascii_whitespace()
+                .skip_while(|t| *t != "inet" && *t != "inet6");
+            rest.next()?;
+            let host = rest.next()?.split('/').next()?.parse::<IpAddr>().ok()?;
+            Some((dev, host))
+        })
+        .collect();
     for addr in addresses {
         let host = addr
             .split('/')
@@ -66,19 +133,24 @@ fn check_path(endpoint: SocketAddr, addresses: &[String]) -> io::Result<()> {
             .unwrap()
             .parse::<IpAddr>()
             .map_err(|_| invalid("неверный адрес туннеля"))?;
-        if host == ip
-            || host.is_loopback()
-            || host.is_multicast()
-            || host.is_unspecified()
-            || used
-                .split_ascii_whitespace()
-                .filter_map(|t| t.split('/').next()?.parse::<IpAddr>().ok())
-                .any(|v| v == host)
-        {
+        if host == ip || host.is_loopback() || host.is_multicast() || host.is_unspecified() {
+            return Err(invalid("адрес туннеля уже занят или зарезервирован"));
+        }
+        // An address on a down interface with no routes is left over from a
+        // stopped firmware tunnel, not a live conflict.
+        let busy = assigned.iter().any(|(dev, host_on_dev)| {
+            *host_on_dev == host
+                && *dev != target_iface
+                && match links.get(dev) {
+                    Some(up) => *up || routed.contains(dev),
+                    None => true,
+                }
+        });
+        if busy {
             return Err(invalid("адрес туннеля уже занят или зарезервирован"));
         }
     }
-    verify_transport_path(endpoint)
+    Ok(())
 }
 
 fn verify_transport_path(endpoint: SocketAddr) -> io::Result<()> {
@@ -1052,6 +1124,7 @@ struct Kernel {
     seal: NativeRemovalSeal,
     marker: PathBuf,
     runner: Box<dyn Runner>,
+    remove_link: bool,
 }
 
 fn kernel_marker(root: &Path, iface: &str) -> PathBuf {
@@ -1082,6 +1155,10 @@ fn kernel_seal(root: &Path, spec: &Spec) -> NativeRemovalSeal {
 }
 
 impl Kernel {
+    fn kernel_mode(&self) -> bool {
+        crate::kernel::mode(&self.root) == crate::kernel::Mode::Kernel
+    }
+
     fn run(&self, program: &str, args: &[&str]) -> io::Result<String> {
         self.runner
             .run(program, args, Instant::now() + Duration::from_secs(4))
@@ -1129,6 +1206,7 @@ impl Kernel {
             config,
             &self.iface,
             Duration::from_secs(1),
+            self.kernel_mode(),
         )?;
         self.assemble_peer(spec, endpoint, allowed)
     }
@@ -1140,7 +1218,7 @@ impl Tunnel for Kernel {
     }
 
     fn stop(&mut self) -> io::Result<()> {
-        if self.alive() {
+        if self.alive() && self.remove_link {
             self.run("ip", &["link", "del", "dev", &self.iface])?;
         }
         match fs::remove_file(&self.marker) {
@@ -1171,7 +1249,12 @@ impl Tunnel for Kernel {
         let v = json!({"iface_present": true, "running": false, "connected": false,
             "last_handshake": 0, "rx_bytes": 0, "tx_bytes": 0, "endpoint": ""});
         Ok(crate::runtime::firmware_detail_from(
-            crate::firmware::show_dump(self.runner.as_ref(), &self.iface, Duration::from_secs(4)),
+            crate::firmware::show_dump_mode(
+                self.runner.as_ref(),
+                &self.iface,
+                Duration::from_secs(4),
+                self.kernel_mode(),
+            ),
             &self.public_key,
             v,
             crate::now(),
@@ -1221,6 +1304,7 @@ impl Tunnel for Kernel {
             config,
             &self.iface,
             Duration::from_secs(1),
+            self.kernel_mode(),
         )?;
         if before_first_handshake && handshake != 0 {
             return Err(io::ErrorKind::WouldBlock.into());
@@ -1310,12 +1394,19 @@ fn kernel_unsupported_error(root: &Path, run: &dyn Runner) -> io::Error {
     ))
 }
 
-fn remove_kernel_link(run: &dyn Runner, name: &str, marker: &Path) -> io::Result<()> {
-    run.run(
-        "ip",
-        &["link", "del", "dev", name],
-        Instant::now() + Duration::from_secs(4),
-    )?;
+fn remove_kernel_link(
+    run: &dyn Runner,
+    name: &str,
+    marker: &Path,
+    remove_link: bool,
+) -> io::Result<()> {
+    if remove_link {
+        run.run(
+            "ip",
+            &["link", "del", "dev", name],
+            Instant::now() + Duration::from_secs(4),
+        )?;
+    }
     match fs::remove_file(marker) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -1327,14 +1418,57 @@ fn rollback_kernel_link(
     run: &dyn Runner,
     name: &str,
     marker: &Path,
+    remove_link: bool,
     error: io::Error,
 ) -> io::Error {
-    match remove_kernel_link(run, name, marker) {
+    match remove_kernel_link(run, name, marker, remove_link) {
         Ok(()) => error,
         Err(cleanup) => {
             io::Error::other(format!("{error}; не удалось удалить линк AWG: {cleanup}"))
         }
     }
+}
+
+fn conf_private_key(conf: &str) -> Option<&str> {
+    conf.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        let value = value.trim();
+        (key.trim() == "PrivateKey" && !value.is_empty()).then_some(value)
+    })
+}
+
+/// A firmware `nwgN` device already created by KeeneticOS and owned by the
+/// kernel amneziawg module with the same private key. It is adopted as-is and
+/// never deleted, because its configuration lives in `ndmc`.
+pub(super) fn kernel_reusable(runtime: &Runtime, spec: &Spec, run: &dyn Runner) -> bool {
+    let name = &spec.iface;
+    if !crate::firmware::firmware_name(name)
+        || !runtime.root.join("sys/class/net").join(name).exists()
+        || crate::kernel::mode(&runtime.root) != crate::kernel::Mode::Kernel
+    {
+        return false;
+    }
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let Ok(link) = run.run("ip", &["-d", "link", "show", "dev", name], deadline) else {
+        return false;
+    };
+    if !link.contains("amneziawg") {
+        return false;
+    }
+    let Some(want) = conf_private_key(&spec.conf) else {
+        return false;
+    };
+    let Ok(dump) = run.run("awg", &["show", name, "dump"], deadline) else {
+        return false;
+    };
+    dump.lines()
+        .next()
+        .and_then(|line| line.split_ascii_whitespace().next())
+        .is_some_and(|key| key == want)
+}
+
+pub(super) fn kernel_reusable_system(runtime: &Runtime, spec: &Spec) -> bool {
+    kernel_reusable(runtime, spec, &System)
 }
 
 /// Kernel mode: configure the loaded module and start no daemon. `Ok(None)`
@@ -1349,6 +1483,7 @@ fn start_kernel(
     let device = runtime.root.join("sys/class/net").join(name);
     let created = !device.exists();
     let marker = kernel_marker(&runtime.root, name);
+    let mut remove_link = true;
     let addresses: Vec<String> = super::s(&cfg["peers"][0], "address")
         .split(',')
         .map(str::trim)
@@ -1375,12 +1510,22 @@ fn start_kernel(
         let owned = fs::create_dir_all(marker.parent().expect("marker has parent"))
             .and_then(|_| fs::write(&marker, &spec.id));
         if let Err(error) = owned {
-            return Err(rollback_kernel_link(run.as_ref(), name, &marker, error));
+            return Err(rollback_kernel_link(
+                run.as_ref(),
+                name,
+                &marker,
+                remove_link,
+                error,
+            ));
         }
     } else {
         let owned = fs::read_to_string(&marker).is_ok_and(|saved| saved.trim() == spec.id);
         if !owned {
-            return Err(invalid("интерфейс управляется другим процессом"));
+            if kernel_reusable(runtime, spec, run.as_ref()) {
+                remove_link = false;
+            } else {
+                return Err(invalid("интерфейс управляется другим процессом"));
+            }
         }
     }
     let applied = (|| -> io::Result<bool> {
@@ -1415,12 +1560,19 @@ fn start_kernel(
             seal: kernel_seal(&runtime.root, spec),
             marker,
             runner: run,
+            remove_link,
         }))),
         Ok(false) => {
-            remove_kernel_link(run.as_ref(), name, &marker)?;
+            remove_kernel_link(run.as_ref(), name, &marker, remove_link)?;
             Ok(None)
         }
-        Err(error) => Err(rollback_kernel_link(run.as_ref(), name, &marker, error)),
+        Err(error) => Err(rollback_kernel_link(
+            run.as_ref(),
+            name,
+            &marker,
+            remove_link,
+            error,
+        )),
     }
 }
 
@@ -1509,9 +1661,12 @@ pub(super) fn start(
     }
     let cfg = conf::parse(&spec.conf, 0)?;
     let engine = runtime.engine();
-    if kernel_mode_active(&runtime.root, &spec, require_direct_mark) {
+    let reusable =
+        crate::firmware::firmware_name(&spec.iface) && kernel_reusable(runtime, &spec, &System);
+    if reusable || kernel_mode_active(&runtime.root, &spec, require_direct_mark) {
         match start_kernel(runtime, &spec, &cfg, Box::new(System))? {
             Some(tunnel) => return Ok(tunnel),
+            None if reusable => return Err(kernel_unsupported_error(&runtime.root, &System)),
             None if engine["installed"] == true => {}
             None => return Err(kernel_unsupported_error(&runtime.root, &System)),
         }
@@ -1555,7 +1710,7 @@ pub(super) fn start(
     } else {
         None
     };
-    check_path(endpoint, &addresses)?;
+    check_path(endpoint, &addresses, &spec.iface)?;
     fs::create_dir_all("/var/run/amneziawg")?;
     let marker = lock_interface(&socket, &spec.iface)?;
     NestedTransport::recover(&socket, &spec.iface)?;
@@ -2344,6 +2499,7 @@ mod tests {
                 seal: kernel_seal(root.path(), &spec),
                 marker,
                 runner: Box::new(mock),
+                remove_link: true,
             };
             (root, kernel, spec, cfg)
         }
@@ -2432,6 +2588,7 @@ mod tests {
                 seal: kernel_seal(root.path(), &spec),
                 marker: marker.clone(),
                 runner: Box::new(mock),
+                remove_link: true,
             };
             let error = kernel.probe().unwrap_err().to_string();
             assert!(error.contains("инструмент awg не найден"), "{error}");
@@ -2440,6 +2597,209 @@ mod tests {
             assert!(calls_text(&calls)
                 .iter()
                 .any(|call| call == "ip link del dev awg3"));
+        }
+
+        const ROUTER_ADDR: &str = "\
+50: nwg2    inet 10.77.5.92/32 scope global nwg2\\       valid_lft forever preferred_lft forever
+51: nwg3    inet 10.77.3.214/32 scope global nwg3\\       valid_lft forever preferred_lft forever
+52: nwg4    inet 10.77.16.137/32 scope global nwg4\\       valid_lft forever preferred_lft forever
+";
+        const ROUTER_DOWN_LINKS: &str = "\
+50: nwg2: <POINTOPOINT,NOARP> mtu 1280 qdisc noqueue state DOWN mode DEFAULT group default
+51: nwg3: <POINTOPOINT,NOARP> mtu 1280 qdisc noqueue state DOWN mode DEFAULT group default
+52: nwg4: <POINTOPOINT,NOARP> mtu 1280 qdisc noqueue state DOWN mode DEFAULT group default
+";
+        const ROUTER_ROUTES: &str = "default via 10.228.64.1 dev eth3 metric 1000\n";
+
+        #[test]
+        fn check_path_ignores_down_firmware_addresses_without_routes() {
+            let endpoint = "192.0.2.10:51820".parse().unwrap();
+            let addresses = [
+                "10.77.16.137/32".to_owned(),
+                "10.77.5.92/32".to_owned(),
+                "10.77.3.214/32".to_owned(),
+            ];
+            check_path_parsed(
+                endpoint,
+                &addresses,
+                "awg4",
+                ROUTER_ADDR,
+                ROUTER_DOWN_LINKS,
+                ROUTER_ROUTES,
+                "",
+            )
+            .unwrap();
+        }
+
+        #[test]
+        fn check_path_rejects_busy_addresses() {
+            let endpoint = "192.0.2.10:51820".parse().unwrap();
+            let message = "адрес туннеля уже занят или зарезервирован";
+            // UP device holds the address.
+            let up_addr = "50: awg1    inet 172.16.0.2/24 scope global awg1\n";
+            let up_link =
+                "50: awg1: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420 qdisc noqueue state UP\n";
+            let error = check_path_parsed(
+                endpoint,
+                &["172.16.0.2/24".into()],
+                "awg4",
+                up_addr,
+                up_link,
+                ROUTER_ROUTES,
+                "",
+            )
+            .unwrap_err();
+            assert_eq!(error.to_string(), message);
+            // DOWN device, but a route uses it.
+            let routed = "10.77.0.0/16 dev nwg2 scope link\n";
+            let error = check_path_parsed(
+                endpoint,
+                &["10.77.5.92/32".into()],
+                "awg4",
+                ROUTER_ADDR,
+                ROUTER_DOWN_LINKS,
+                ROUTER_ROUTES,
+                routed,
+            )
+            .unwrap_err();
+            assert_eq!(error.to_string(), message);
+            // Unknown device in `addr` (missing from `link`) is treated as busy.
+            let error = check_path_parsed(
+                endpoint,
+                &["10.77.5.92/32".into()],
+                "awg4",
+                ROUTER_ADDR,
+                "",
+                ROUTER_ROUTES,
+                "",
+            )
+            .unwrap_err();
+            assert_eq!(error.to_string(), message);
+        }
+
+        #[test]
+        fn check_path_allows_address_on_target_interface() {
+            let endpoint = "192.0.2.10:51820".parse().unwrap();
+            let addr = "2: awg4    inet 10.9.0.2/24 scope global awg4\n";
+            let link = "2: awg4: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420 qdisc noqueue state UP\n";
+            let route = "10.9.0.0/24 dev awg4 scope link\n";
+            check_path_parsed(
+                endpoint,
+                &["10.9.0.2/24".into()],
+                "awg4",
+                addr,
+                link,
+                route,
+                "",
+            )
+            .unwrap();
+        }
+
+        fn reusable_nwg_fixture() -> (tempfile::TempDir, Runtime, Spec, serde_json::Value) {
+            let root = tempfile::tempdir().unwrap();
+            fs::create_dir_all(root.path().join("sys/class/net/nwg4")).unwrap();
+            fs::create_dir_all(root.path().join("sys/module/amneziawg")).unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("nwg4");
+            let cfg = kernel_cfg();
+            (root, runtime, spec, cfg)
+        }
+
+        const AMNEZIAWG_LINK: &str =
+            "52: nwg4: <POINTOPOINT,NOARP> mtu 1280 amneziawg state DOWN\n";
+        const NWG4_DUMP: &str =
+            "SECRET\tpubkey\t51820\toff\npubkey\tpsk\t192.0.2.10:443\t0.0.0.0/0\t0\t0\t0\toff\n";
+
+        #[test]
+        fn start_kernel_adopts_matching_nwg_without_creating_or_deleting() {
+            let (root, runtime, spec, cfg) = reusable_nwg_fixture();
+            let (mock, calls) = KernelMock::new(
+                vec![
+                    Ok(AMNEZIAWG_LINK.into()),
+                    Ok(NWG4_DUMP.into()),
+                    Ok(String::new()),
+                    Ok(String::new()),
+                ],
+                vec![ok_input()],
+            );
+            let mut tunnel = start_kernel(&runtime, &spec, &cfg, Box::new(mock))
+                .unwrap()
+                .expect("adopted kernel tunnel");
+            let rendered = calls_text(&calls);
+            assert!(
+                !rendered.iter().any(|call| call.contains("link add")),
+                "{rendered:?}"
+            );
+            assert!(
+                !rendered.iter().any(|call| call.contains("link del")),
+                "{rendered:?}"
+            );
+            assert!(!kernel_marker(root.path(), "nwg4").exists());
+            tunnel.stop().unwrap();
+            let rendered = calls_text(&calls);
+            assert!(
+                !rendered.iter().any(|call| call.contains("link del")),
+                "{rendered:?}"
+            );
+            assert!(root.path().join("sys/class/net/nwg4").exists());
+        }
+
+        #[test]
+        fn start_kernel_rejects_nwg_with_foreign_key_or_wireguard_kind() {
+            let (_root, runtime, spec, cfg) = reusable_nwg_fixture();
+            let (mock, _) = KernelMock::new(
+                vec![
+                    Ok(AMNEZIAWG_LINK.into()),
+                    Ok(NWG4_DUMP.replacen("SECRET", "OTHER", 1)),
+                ],
+                vec![],
+            );
+            let error = start_kernel(&runtime, &spec, &cfg, Box::new(mock))
+                .err()
+                .expect("foreign key must be rejected");
+            assert!(
+                error.to_string().contains("управляется другим процессом"),
+                "{error}"
+            );
+
+            let (mock, _) = KernelMock::new(
+                vec![Ok(
+                    "52: nwg4: <POINTOPOINT,NOARP> mtu 1280 wireguard state DOWN\n".into(),
+                )],
+                vec![],
+            );
+            let error = start_kernel(&runtime, &spec, &cfg, Box::new(mock))
+                .err()
+                .expect("non-amneziawg link must be rejected");
+            assert!(
+                error.to_string().contains("управляется другим процессом"),
+                "{error}"
+            );
+        }
+
+        #[test]
+        fn start_kernel_rollback_keeps_adopted_nwg_link() {
+            let (root, runtime, spec, cfg) = reusable_nwg_fixture();
+            let (mock, calls) = KernelMock::new(
+                vec![
+                    Ok(AMNEZIAWG_LINK.into()),
+                    Ok(NWG4_DUMP.into()),
+                    Err(io::Error::other("ip addr failed")),
+                ],
+                vec![ok_input()],
+            );
+            let error = match start_kernel(&runtime, &spec, &cfg, Box::new(mock)) {
+                Err(error) => error,
+                Ok(_) => panic!("expected start_kernel error"),
+            };
+            assert!(error.to_string().contains("ip addr failed"), "{error}");
+            let rendered = calls_text(&calls);
+            assert!(
+                !rendered.iter().any(|call| call.contains("link del")),
+                "{rendered:?}"
+            );
+            assert!(!kernel_marker(root.path(), "nwg4").exists());
+            assert!(root.path().join("sys/class/net/nwg4").exists());
         }
     }
 }

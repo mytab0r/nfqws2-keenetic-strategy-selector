@@ -170,8 +170,20 @@ pub(crate) fn matching_peer<'a>(
 
 /// Read `<tool> show <iface> dump`. The tool is chosen by the interface family
 /// (`nwg*` → `wg`, `awg*` → `awg`); the two genl families are not interchangeable.
+#[cfg(test)]
 pub(crate) fn show_dump(run: &dyn Runner, iface: &str, budget: Duration) -> io::Result<String> {
-    let (tool, package) = if iface.starts_with("nwg") {
+    show_dump_mode(run, iface, budget, false)
+}
+
+/// Same as `show_dump`, but a firmware `nwg*` under loaded `kmod-amneziawg` is
+/// exposed by the `awg` tool, not `wg`.
+pub(crate) fn show_dump_mode(
+    run: &dyn Runner,
+    iface: &str,
+    budget: Duration,
+    kernel_mode: bool,
+) -> io::Result<String> {
+    let (tool, package) = if iface.starts_with("nwg") && !kernel_mode {
         ("wg", "пакет wireguard-tools")
     } else {
         ("awg", "пакет amneziawg-tools")
@@ -210,13 +222,14 @@ pub fn live_interfaces(
         .filter(|name| vpn_like(name, prefix))
         .collect();
     names.sort();
+    let kernel_mode = crate::kernel::mode(root) == crate::kernel::Mode::Kernel;
     let deadline = Instant::now() + Duration::from_secs(4);
     let mut first_err = None;
     let mut any_dump = false;
     let mut live = Vec::new();
     for name in names {
         let budget = deadline.saturating_duration_since(Instant::now());
-        match show_dump(run, &name, budget) {
+        match show_dump_mode(run, &name, budget, kernel_mode) {
             Ok(dump) => {
                 any_dump = true;
                 if let Some(entry) = parse_dump(&name, &dump) {

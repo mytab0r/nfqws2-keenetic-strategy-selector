@@ -392,7 +392,8 @@ impl Runtime {
         require_ipv6_address: bool,
         budget: Duration,
     ) -> io::Result<(std::net::SocketAddr, Vec<String>, u32)> {
-        let (endpoint, mut allowed) = dump_peer(&*self.runner, config, iface, budget)?;
+        let kernel_mode = crate::kernel::mode(&self.root) == crate::kernel::Mode::Kernel;
+        let (endpoint, mut allowed) = dump_peer(&*self.runner, config, iface, budget, kernel_mode)?;
         if require_ipv6_address
             && allowed.iter().any(|net| net.contains(':'))
             && !self.has_usable_ipv6(iface)
@@ -552,8 +553,9 @@ impl Runtime {
     /// Fill the dashboard counters of a firmware-owned device from `wg show`.
     #[cfg(target_os = "linux")]
     fn firmware_detail(&self, iface: &str, public_key: &str, v: Value, budget: Duration) -> Value {
+        let kernel_mode = crate::kernel::mode(&self.root) == crate::kernel::Mode::Kernel;
         firmware_detail_from(
-            super::firmware::show_dump(&*self.runner, iface, budget),
+            super::firmware::show_dump_mode(&*self.runner, iface, budget, kernel_mode),
             public_key,
             v,
             super::now(),
@@ -569,8 +571,9 @@ fn dump_peer_parts(
     iface: &str,
     budget: Duration,
     fresh: bool,
+    kernel_mode: bool,
 ) -> io::Result<(std::net::SocketAddr, Vec<String>, u64)> {
-    let dump = super::firmware::show_dump(run, iface, budget)?;
+    let dump = super::firmware::show_dump_mode(run, iface, budget, kernel_mode)?;
     let want = super::conf::key(super::s(config, "public_key"), false)?;
     let (endpoint, peer) = if fresh {
         super::firmware::matching_peer(&dump, &want, super::now())?
@@ -593,8 +596,9 @@ pub(crate) fn dump_peer(
     config: &Value,
     iface: &str,
     budget: Duration,
+    kernel_mode: bool,
 ) -> io::Result<(std::net::SocketAddr, Vec<String>)> {
-    let (endpoint, allowed, _) = dump_peer_parts(run, config, iface, budget, true)?;
+    let (endpoint, allowed, _) = dump_peer_parts(run, config, iface, budget, true, kernel_mode)?;
     Ok((endpoint, allowed))
 }
 
@@ -604,8 +608,9 @@ pub(crate) fn cold_dump_peer(
     config: &Value,
     iface: &str,
     budget: Duration,
+    kernel_mode: bool,
 ) -> io::Result<(std::net::SocketAddr, Vec<String>, u64)> {
-    dump_peer_parts(run, config, iface, budget, false)
+    dump_peer_parts(run, config, iface, budget, false, kernel_mode)
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -906,6 +911,7 @@ mod tests {
                 &cfg,
                 "awg3",
                 Duration::from_secs(1),
+                false,
             )
         };
 

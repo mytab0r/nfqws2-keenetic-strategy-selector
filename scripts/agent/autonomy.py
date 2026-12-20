@@ -189,8 +189,12 @@ def live_sessions() -> dict:
                 continue
             if age <= ACTIVE_MIN:
                 transcripts.append({"file": f.name, "age_min": round(age, 1)})
-    return {"procs": procs, "jsonl": transcripts,
-            "active": bool(procs or transcripts)}
+    # «Сессия жива» = есть процесс claude/t3 с cwd внутри репозитория.
+    # Свежий транскрипт САМ ПО СЕБЕ не признак: headless-прогоны
+    # (`claude -p` из раннера, ручные проверки, субагенты) пишут jsonl и
+    # завершаются — пул из-за них стоял, считая дерево занятым (тик
+    # 2026-12-20 18:42: «свежих транскриптов 2 — не мешаю», слоты пустые).
+    return {"procs": procs, "jsonl": transcripts, "active": bool(procs)}
 
 
 # --------------------------------------------------------------- 3. leftovers

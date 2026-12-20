@@ -178,7 +178,7 @@ def cmd_packet(args: argparse.Namespace) -> int:
         r = sh(["gh", "issue", "view", str(args.issue), "--json", "number,title,body,labels"])
         if r.returncode != 0:
             print(r.stderr.strip(), file=sys.stderr)
-            return 2
+            return 3
         issue = json.loads(r.stdout)
     else:
         issue = rows[args.issue]
@@ -196,12 +196,13 @@ def cmd_run(args: argparse.Namespace) -> int:
             return 0
         args.issue = sorted(rows)[0]
     if args.issue not in rows:
-        print(f"issue #{args.issue} с меткой {LABEL} не найден", file=sys.stderr)
-        return 2
+        print(f"issue #{args.issue} с меткой {LABEL} не найден (rc=3: предусловие, повторить позже)", file=sys.stderr)
+        return 3
     issue = rows[args.issue]
     if sh(["git", "status", "--porcelain"]).stdout.strip():
-        print("рабочее дерево грязное — раннер не запускается (см. AGENTS.md: чужие правки не трогать)", file=sys.stderr)
-        return 2
+        print("рабочее дерево грязное — раннер не запускается (см. AGENTS.md: чужие правки не трогать). "
+              "rc=3: предусловие, задача остаётся в agent:queue и не теряется", file=sys.stderr)
+        return 3
 
     packet, fid = packet_text(issue)
     prompt = build_prompt(packet)
@@ -220,8 +221,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 0
 
     if sh(["git", "rev-parse", "--verify", branch]).returncode == 0:
-        print(f"ветка {branch} уже существует — сначала закройте/удалите её", file=sys.stderr)
-        return 2
+        print(f"ветка {branch} уже существует — сначала закройте/удалите её (rc=3)", file=sys.stderr)
+        return 3
 
     # --- бюджет на сутки: не запускаем LLM, если дневной лимит уже выбран
     spent = spend_today()
@@ -237,7 +238,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if sh(["git", "rev-parse", "--verify", branch]).returncode == 0:
         open_pr = sh(["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number"])
         if open_pr.strip() not in ("", "[]"):
-            print(f"ветка {branch} уже имеет открытый PR — задача ждёт ревью", file=sys.stderr)
+            print(f"ветка {branch} уже имеет открытый PR — задача ждёт ревью (rc=2)", file=sys.stderr)
             sh(["gh", "issue", "comment", str(issue["number"]), "--body",
                 f"Раннер: ветка `{branch}` уже имеет открытый PR — жду ревью/мержа."])
             record_outcome(slug=slug, issue=issue["number"], ok=False, reason="pr_exists")
@@ -433,8 +434,8 @@ def run_in_worktree(argv: list[str], issue: int) -> int:
         WORKTREES.mkdir(parents=True, exist_ok=True)
         r = sh(["git", "worktree", "add", "--detach", str(wt), "origin/n2s"], timeout=300)
         if r.returncode != 0:
-            print(f"не удалось создать worktree: {(r.stderr or '').strip()[:300]}", file=sys.stderr)
-            return 2
+            print(f"не удалось создать worktree: {(r.stderr or '').strip()[:300]} (rc=3)", file=sys.stderr)
+            return 3
     report = wt / "agents" / "audit-report.json"
     if not report.exists():
         src = ROOT / "agents" / "audit-report.json"

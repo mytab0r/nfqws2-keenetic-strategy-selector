@@ -21,8 +21,11 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
+      # Расписание и workflow_dispatch работают только с ветки по умолчанию (main),
+      # поэтому сам файл лежит на main, а код берётся из n2s — как в nightly.yml.
       - uses: actions/checkout@v4
         with:
+          ref: n2s
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:

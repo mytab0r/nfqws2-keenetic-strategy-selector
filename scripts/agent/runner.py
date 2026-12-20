@@ -103,6 +103,11 @@ def cmd_packet(args: argparse.Namespace) -> int:
 
 def cmd_run(args: argparse.Namespace) -> int:
     rows = {i["number"]: i for i in issues()}
+    if getattr(args, "next", False):
+        if not rows:
+            print("очередь пуста")
+            return 0
+        args.issue = sorted(rows)[0]
     if args.issue not in rows:
         print(f"issue #{args.issue} с меткой {LABEL} не найден", file=sys.stderr)
         return 2
@@ -179,7 +184,8 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list").set_defaults(fn=cmd_list)
     p = sub.add_parser("packet"); p.add_argument("--issue", type=int, required=True); p.set_defaults(fn=cmd_packet)
-    r = sub.add_parser("run"); r.add_argument("--issue", type=int, required=True)
+    r = sub.add_parser("run"); r.add_argument("--issue", type=int); r.add_argument("--next", action="store_true",
+            help="взять первую задачу из очереди agent:queue")
     r.add_argument("--apply", action="store_true"); r.add_argument("--model", default="sonnet")
     r.add_argument("--timeout", type=int, default=2400); r.set_defaults(fn=cmd_run)
     args = ap.parse_args()

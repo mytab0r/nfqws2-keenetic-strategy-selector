@@ -73,3 +73,26 @@
 - **Правило:** существование ветки проверять вместе с наличием PR: есть PR —
   ждать ревью; нет PR — ветку удалить (локально и в origin) и пересоздать.
 - **Проверка:** блок «застрявшие ветки» в `scripts/agent/runner.py:cmd_run`.
+
+## L-008 Worktree слота обязан подцеплять зависимости и переиспользовать путь
+- **Область:** agents,pipeline,worktree
+- **Наблюдение:** 2026-12-20 в свежем `git worktree` полный гейт упал сразу:
+  `first run npm --prefix frontend run build:compact: No such file or directory`
+  (нет `frontend/node_modules`), а cargo собирал все крейты с нуля, потому что
+  путь дерева менялся от задачи к задаче (`worktrees/issue-17`).
+- **Правило:** worktree слота имеет постоянный путь `worktrees/slot-N` и
+  переиспользуется (`reset --hard origin/n2s` + `clean -fd`), а
+  `frontend/node_modules` подцепляется симлинком из главного дерева.
+- **Проверка:** `python3 scripts/agent/runner.py run --worktree` печатает
+  `worktree: /mnt/data/n2s-lab/worktrees/slot-N`, в дереве виден симлинк
+  `frontend/node_modules`, `scripts/agent/check.sh` в worktree зелёный.
+
+## L-009 Конвейер тестировать фейковым агентом, а не настоящим
+- **Область:** agents,testing
+- **Наблюдение:** 2026-12-20 живой прогон `runner.py run --issue 17` съел
+  ~10 минут и реальные деньги, был убит таймаутом инструмента на середине:
+  ветка и worktree остались, доказательства и стоимость не записались.
+- **Правило:** прогонять конвейер через `N2S_CLAUDE_BIN=<фейк>` + короткий
+  тест-скрипт; живого агента звать только когда механика уже проверена.
+- **Проверка:** `N2S_CLAUDE_BIN=/tmp/fakebin/fakeclaude` и `N2S_SKIP_FULL_GATE=1`
+  проходят ветку, коммит и запись исхода без расхода токенов.

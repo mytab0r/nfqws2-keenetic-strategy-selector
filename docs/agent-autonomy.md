@@ -1,0 +1,95 @@
+# Автономный пул агентов
+
+Как n2s-lab делает задачи сам: без человека, без «спросить разрешения»,
+но с предохранителями. Всё, что описано ниже, живёт в репозитории;
+на proxmox — только cron и два shell-скрипта.
+
+```mermaid
+flowchart TD
+  cron["cron */10: n2s-agent-runner.sh"] --> tick["autonomy.py tick"]
+  tick --> doc["1. doctor: gh, claude, диск, git"]
+  doc -->|проблемы| own["issue needs-owner<br/>«супервизор не может работать»"]
+  doc -->|ок| sess["2. sessions: кто сейчас пишет в репо"]
+  sess --> left["3. leftovers: висяки без сессии"]
+  left -->|старше 3 ч| salv["salvage/&lt;ts&gt;: сохранить и очистить"]
+  left -->|сессия жива| skip["слоты не запускаем"]
+  left -->|чисто| slots["4. slots: свободные слоты 1..N"]
+  slots --> run["slot-run.sh N issue"]
+  run --> wt["git worktree slot-N<br/>(свой checkout, главное дерево не трогаем)"]
+  wt --> claude["claude -p (--max-budget-usd 2.5)"]
+  claude --> gate["check.sh --fast → red_green → check.sh"]
+  gate -->|зелено| pr["PR + Closes #N → automerge"]
+  gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + needs-owner"]
+  tick --> learn["5. learn.py: статистика, авто-уроки"]
+  tick --> st["6. status.py: панель STATUS + issue"]
+```
+
+## Один тик (каждые 10 минут)
+
+| Шаг | Что делает | Где код |
+|---|---|---|
+| doctor | `gh auth`, `claude --version`, свободное место ≥ 5 ГБ, `git fetch`; при сбое — issue `needs-owner` (дедуп по заголовку) | `autonomy.py:doctor` |
+| sessions | ищет живые сессии: процессы `claude`/`t3` с cwd в репозитории и транскрипты `~/.claude/projects/-mnt-data-n2s-lab-src/*.jsonl`, изменённые < 15 мин назад | `autonomy.py:live_sessions` |
+| leftovers | если дерево грязное и сессии нет, а файлы старше 3 ч — сохраняет их в ветку `salvage/<ts>`, чистит дерево, заводит issue; если сессия жива — не трогает | `autonomy.py:handle_leftovers` |
+| slots | свободные слоты (flock `agent-state/locks/slot-N.lock`) берут до N задач `agent:queue`; задачи с пересекающейся областью одновременно не берутся | `autonomy.py:fill_slots` |
+| learn | считает статистику из `outcomes.jsonl`; класс отказа, повторившийся ≥ 3 раз, сам оформляется уроком (ветка `learn/<ts>` + PR) | `learn.py` |
+| status | обновляет `STATUS.md` и issue с меткой `status` | `status.py --publish` |
+
+## Сессии и слоты не мешают друг другу
+
+- Слот работает в **отдельном `git worktree`** `worktrees/slot-N`. Главное дерево
+  (`/mnt/data/n2s-lab/src`) остаётся за живыми сессиями.
+- Каталог слота постоянный: `slot-1`, `slot-2`, … Он переиспользуется между
+  задачами, чтобы cargo видел неизменённые файлы и не собирал всё с нуля
+  (кэш — `/mnt/data/caches/n2s-target`).
+- `frontend/node_modules` в worktree — симлинк на главное дерево (иначе полный
+  гейт падает: `npm … No such file or directory`).
+- Если в главном дереве есть свежие незакоммиченные файлы — слоты не
+  запускаются совсем (мы не знаем, что сессия с ними сделает).
+
+## Что видно человеку
+
+- issue `status` (#16) — панель: гейт, находки аудита, очередь, слоты, эскалации, стоимость;
+- `/var/log/n2s-agent-runner.log` — решения супервизора;
+- `/var/log/n2s-agent-slot-N.log` — вывод агента в слоте N;
+- `agents/evidence/<slug>.json` — red→green, `<slug>.agent-log.json` — ответ агента;
+- `agent-state/costs.jsonl` — стоимость каждого запуска, `agent-state/outcomes.jsonl` — исходы;
+- `agent-state/salvage.jsonl` — что и когда спасено из висяков;
+- `agents/escalations/E-*.md` — что требует решения человека.
+
+## Настройки (окружение cron-скрипта)
+
+| Переменная | По умолчанию | Смысл |
+|---|---|---|
+| `N2S_SLOTS` | 2 | сколько задач параллельно |
+| `N2S_ACTIVE_MIN` | 15 | сессия считается живой, если писала меньше N минут назад |
+| `N2S_STALE_MIN` | 180 | висяк: файлы без сессии старше N минут |
+| `N2S_DAILY_BUDGET` | 15 | потолок расходов LLM в сутки, $ |
+| `N2S_AGENT_BUDGET` | 2.5 | потолок на один запуск агента, $ (`--max-budget-usd`) |
+| `N2S_AGENT_MODEL` | sonnet | модель агента |
+| `N2S_LESSON_THRESHOLD` | 3 | сколько повторов отказа нужно для авто-урока |
+
+Переопределяются в `/opt/hermes-ops/agent.env` (не в репозитории).
+
+## Как поставить задачу
+
+1. Найти проблему: `python3 scripts/agent/audit.py` (или руками).
+2. Завести issue с меткой `agent:queue` и телом с пакетом задачи
+   (`finding:`, `where:`, `test_hint:` — см. `agents/templates/`).
+3. Дальше само: тик возьмёт задачу, слот отработает, PR откроется, автомерж
+   сольёт после зелёного CI.
+
+## Как остановить
+
+- `crontab -e` — закомментировать строку `n2s-agent-runner.sh`;
+- снять метку `agent:queue` с issue — задача больше не берётся;
+- `touch agent-state/STOP` — не используется: остановка только через cron/метки,
+  чтобы не было «тихо выключенного» состояния.
+
+## Чего супервизор НЕ делает
+
+- не пишет в живую T3-сессию (у T3 нет API для инъекции текста) — вместо этого
+  висяки сохраняются в `salvage/<ts>`, а сессии оставлено правило «уходя — коммить»;
+- не правит защищённые пути (C18) и не мержит такие PR;
+- не переписывает историю и не ротирует ключи (`docs/runbook-secrets.md`);
+- не запускает второй экземпляр слота: занятость — через `flock`.

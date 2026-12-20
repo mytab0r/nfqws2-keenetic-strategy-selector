@@ -17,11 +17,15 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+STATE = Path(os.environ.get("N2S_STATE", "/mnt/data/n2s-lab/agent-state"))
+WORKTREES = Path(os.environ.get("N2S_WORKTREES", "/mnt/data/n2s-lab/worktrees"))
+OUTCOMES = STATE / "outcomes.jsonl"
 OWNER = ["-c", "user.name=mytab0r", "-c", "user.email=mytab0r@users.noreply.github.com"]
 LABEL = "agent:queue"
 
@@ -72,7 +76,18 @@ def build_prompt(packet: str) -> str:
 
 BUDGET = float(os.environ.get("N2S_AGENT_BUDGET", "2.5"))   # $ на одну задачу
 DAILY_BUDGET = float(os.environ.get("N2S_DAILY_BUDGET", "15"))  # $ в сутки на все задачи
-COSTS = ROOT / "agents" / "evidence" / "costs.jsonl"
+COSTS = STATE / "costs.jsonl"
+
+
+def record_outcome(**kw) -> None:
+    """Пишет исход задачи в STATE/outcomes.jsonl — сырьё для scripts/agent/learn.py."""
+    kw["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        OUTCOMES.parent.mkdir(parents=True, exist_ok=True)
+        with OUTCOMES.open("a") as fh:
+            fh.write(json.dumps(kw, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
 
 
 def spend_today() -> float:
@@ -94,7 +109,7 @@ def claude_cmd(prompt: str, model: str) -> list[str]:
     tools = "Read Edit Write Grep Glob Bash(git *) Bash(cargo *) Bash(npm *) Bash(python3 *) Bash(scripts/agent/*)"
     # --max-budget-usd: жёсткий предел траты на один запуск (иначе агент может
     # уйти в цикл и сжечь бюджет). Значение — из N2S_AGENT_BUDGET.
-    return ["claude", "-p", prompt, "--output-format", "json",
+    return [os.environ.get("N2S_CLAUDE_BIN", "claude"), "-p", prompt, "--output-format", "json",
             "--permission-mode", "acceptEdits", "--model", model,
             "--max-budget-usd", f"{BUDGET:.2f}", "--allowedTools", tools]
 
@@ -191,6 +206,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                f"Задача остаётся в очереди.")
         print(msg, file=sys.stderr)
         sh(["gh", "issue", "comment", str(issue["number"]), "--body", msg])
+        record_outcome(slug="", issue=issue["number"], ok=False, reason="budget_exhausted")
         return 3
 
     # --- застрявшие ветки: если ветка есть, но PR по ней нет — пересоздаём
@@ -200,6 +216,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"ветка {branch} уже имеет открытый PR — задача ждёт ревью", file=sys.stderr)
             sh(["gh", "issue", "comment", str(issue["number"]), "--body",
                 f"Раннер: ветка `{branch}` уже имеет открытый PR — жду ревью/мержа."])
+            record_outcome(slug=slug, issue=issue["number"], ok=False, reason="pr_exists")
             return 2
         print(f"ветка {branch} без PR — удаляю и пробую заново")
         sh(["git", "switch", "-q", "n2s"], check=False)
@@ -238,11 +255,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     if gate.returncode != 0:
         sh(["gh", "issue", "comment", str(issue["number"]), "--body",
             f"Раннер: агент завершился, но быстрый гейт красный. Лог: `agents/evidence/{slug}.agent-log.json`"])
+        record_outcome(slug=slug, issue=issue["number"], ok=False, reason="fast_gate_red", cost=cost)
         return 1
 
     changed = [l for l in sh(["git", "status", "--porcelain"]).stdout.splitlines() if l.strip()]
     if not changed:
         sh(["gh", "issue", "comment", str(issue["number"]), "--body", "Раннер: агент не изменил ни одного файла."])
+        record_outcome(slug=slug, issue=issue["number"], ok=False, reason="no_changes", cost=cost)
         return 1
 
     # --- доказательство red→green и полный гейт (замыкает этапы verify/integrate)
@@ -305,6 +324,10 @@ def cmd_run(args: argparse.Namespace) -> int:
         sh(["gh", "issue", "comment", str(issue["number"]), "--body",
             "Раннер: PR не открыт. " + "; ".join(reason)
             + f". Ветка `{branch}` сохранена, эскалация `agents/escalations/E-{slug}.md`."])
+        why = ("no_test_cmd" if not test_cmd else
+               "red_green_failed" if not red_green_ok else "full_gate_red")
+        record_outcome(slug=slug, issue=issue["number"], ok=False, reason=why, cost=cost,
+                       details=reason)
         return 1
 
     # --- защищённые пути: агент не меняет собственный гейт, релиз и документы-контракты
@@ -332,10 +355,12 @@ def cmd_run(args: argparse.Namespace) -> int:
             "Раннер: PR не открыт — diff трогает защищённые пути: " + ", ".join(f"`{t}`" for t in touched)
             + f". Эскалация `agents/escalations/E-{slug}.md`."])
         print("защищённые пути: " + ", ".join(touched), file=sys.stderr)
+        record_outcome(slug=slug, issue=issue["number"], ok=False, reason="protected_paths",
+                       cost=cost, details=touched)
         return 1
 
     box = lambda ok: "x" if ok else " "  # noqa: E731
-    body = (f"Автоматический PR по issue #{issue['number']}.\n\n"
+    body = (f"Автоматический PR по issue #{issue['number']}.\n\nCloses #{issue['number']}\n\n"
             f"- finding: `{fid}`\n"
             f"- evidence: `agents/evidence/{slug}.json` (red→green подтверждён)\n"
             f"- тест: `{test_cmd}`\n"
@@ -356,7 +381,55 @@ def cmd_run(args: argparse.Namespace) -> int:
     sh(["gh", "issue", "comment", str(issue["number"]), "--body",
         f"Раннер: PR создан — {pr.stdout.strip().splitlines()[-1] if pr.stdout.strip() else 'см. ветку'}. "
         "red→green подтверждён, полный гейт зелёный; пункт про CI отметит автомерж."])
+    record_outcome(slug=slug, issue=issue["number"], ok=True, reason="pr_created", cost=cost,
+                   test_cmd=test_cmd, files=diff_files[:40])
     return 0
+
+
+def run_in_worktree(argv: list[str], issue: int) -> int:
+    """Создаёт отдельный worktree на origin/n2s и перезапускает себя внутри него.
+
+    Так слоты работают параллельно и не занимают главное дерево (в нём сидят
+    живые сессии). Внутри worktree ROOT указывает на него — все пути локальны.
+    """
+    # Путь worktree фиксирован на слот (slot-1, slot-2 …), а не на задачу:
+    # cargo переиспользует свой кэш, пока путь дерева тот же.
+    slot = os.environ.get("N2S_SLOT", "")
+    wt = WORKTREES / (f"slot-{slot}" if slot else f"issue-{issue}")
+    sh(["git", "fetch", "-q", "origin", "n2s"], timeout=180)
+    if wt.exists():
+        # Переиспользуем каталог слота: mtime неизменённых файлов сохраняются,
+        # и cargo не пересобирает крейты с нуля (кэш в /mnt/data/caches/n2s-target).
+        sh(["git", "-C", str(wt), "fetch", "-q", "origin", "n2s"], timeout=180)
+        sh(["git", "-C", str(wt), "switch", "-q", "--detach", "origin/n2s"])
+        sh(["git", "-C", str(wt), "reset", "-q", "--hard", "origin/n2s"])
+        sh(["git", "-C", str(wt), "clean", "-qfd"])
+    else:
+        WORKTREES.mkdir(parents=True, exist_ok=True)
+        r = sh(["git", "worktree", "add", "--detach", str(wt), "origin/n2s"], timeout=300)
+        if r.returncode != 0:
+            print(f"не удалось создать worktree: {(r.stderr or '').strip()[:300]}", file=sys.stderr)
+            return 2
+    report = wt / "agents" / "audit-report.json"
+    if not report.exists():
+        src = ROOT / "agents" / "audit-report.json"
+        if src.exists():
+            report.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, report)
+        else:
+            sh(["python3", str(wt / "scripts" / "agent" / "audit.py")], cwd=wt, timeout=300)
+    # Зависимости фронтенда не копируем (172 МБ), а подцепляем из главного дерева:
+    # иначе полный гейт в свежем worktree всегда красный («npm ... No such file»).
+    for rel in ("frontend/node_modules",):
+        src, dst = ROOT / rel, wt / rel
+        if src.is_dir() and not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.symlink_to(src)
+    print(f"worktree: {wt}")
+    env = dict(os.environ, N2S_IN_WORKTREE="1")
+    res = subprocess.run([sys.executable, str(wt / "scripts" / "agent" / "runner.py"), *argv],
+                         cwd=str(wt), env=env)
+    return res.returncode
 
 
 def main() -> int:
@@ -367,8 +440,22 @@ def main() -> int:
     r = sub.add_parser("run"); r.add_argument("--issue", type=int); r.add_argument("--next", action="store_true",
             help="взять первую задачу из очереди agent:queue")
     r.add_argument("--apply", action="store_true"); r.add_argument("--model", default="sonnet")
+    r.add_argument("--worktree", action="store_true",
+                   help="работать в отдельном git worktree (для параллельных слотов)")
     r.add_argument("--timeout", type=int, default=2400); r.set_defaults(fn=cmd_run)
     args = ap.parse_args()
+    # --worktree: разворачиваем отдельный checkout и перезапускаемся внутри него
+    if (args.cmd == "run" and getattr(args, "worktree", False)
+            and os.environ.get("N2S_IN_WORKTREE") != "1"):
+        issue_no = getattr(args, "issue", None)
+        if issue_no is None:
+            rows = issues()
+            if not rows:
+                print("очередь пуста", file=sys.stderr)
+                return 0
+            issue_no = sorted(rows)[0]
+        argv = [a for a in sys.argv[1:] if a != "--worktree"]
+        return run_in_worktree(argv, int(issue_no))
     return args.fn(args)
 
 

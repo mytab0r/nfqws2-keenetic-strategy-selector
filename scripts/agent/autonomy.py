@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+"""Пул агентов: супервизор тика.
+
+Один тик делает всё, что нужно для автономной работы без человека:
+
+  1. doctor    — предполётные проверки (gh, claude, диск, место, git, синхронизация);
+  2. sessions  — видит ли работающие сейчас сессии и НЕ мешает им;
+  3. leftovers — висяки: если живой сессии нет, а правки лежат дольше STALE_MIN,
+                 они сохраняются в ветку salvage/<ts>, дерево очищается;
+  4. slots     — свободные слоты забирают задачи agent:queue и запускают раннер
+                 в отдельном git worktree: параллельно и не трогая main-дерево;
+  5. learn     — статистика + авто-уроки (scripts/agent/learn.py);
+  6. status    — панель прогресса (scripts/agent/status.py --publish).
+
+    python3 scripts/agent/autonomy.py tick [--dry-run]
+    python3 scripts/agent/autonomy.py doctor|sessions|leftovers|slots|prune
+
+Всё внешнее состояние (логи, блокировки, стоимость) — вне репозитория,
+в N2S_STATE, чтобы не пачкать рабочее дерево и не блокировать раннер.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+REPO = Path(os.environ.get("N2S_REPO", "/mnt/data/n2s-lab/src"))
+STATE = Path(os.environ.get("N2S_STATE", "/mnt/data/n2s-lab/agent-state"))
+WORKTREES = Path(os.environ.get("N2S_WORKTREES", "/mnt/data/n2s-lab/worktrees"))
+LOG = Path(os.environ.get("N2S_LOG", "/var/log/n2s-agent-runner.log"))
+SLOTS = int(os.environ.get("N2S_SLOTS", "2"))
+ACTIVE_MIN = int(os.environ.get("N2S_ACTIVE_MIN", "15"))
+STALE_MIN = int(os.environ.get("N2S_STALE_MIN", "180"))
+DAILY_BUDGET = float(os.environ.get("N2S_DAILY_BUDGET", "15"))
+MIN_FREE_GB = float(os.environ.get("N2S_MIN_FREE_GB", "5"))
+MODEL = os.environ.get("N2S_AGENT_MODEL", "sonnet")
+SLOT_RUN = Path(os.environ.get("N2S_SLOT_RUN", "/opt/hermes-ops/slot-run.sh"))
+IDENTITY = ["-c", "user.name=mytab0r", "-c", "user.email=mytab0r@users.noreply.github.com"]
+BRAIN = "n2s-agent-autonomy"  # метка-подпись issue, которые заводит сам супервизор
+
+
+# --------------------------------------------------------------- утилиты
+
+def say(msg: str) -> None:
+    line = f"{datetime.now(timezone.utc).strftime('%FT%TZ')} {msg}"
+    print(line, flush=True)
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with LOG.open("a") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass
+
+
+class R:
+    def __init__(self, rc: int, out: str, err: str):
+        self.returncode, self.stdout, self.stderr = rc, out, err
+
+
+def sh(cmd: list[str], cwd: Path | None = None, timeout: int = 90) -> R:
+    try:
+        r = subprocess.run(cmd, cwd=str(cwd or REPO), capture_output=True, text=True, timeout=timeout)
+        return R(r.returncode, r.stdout, r.stderr)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return R(1, "", str(e))
+
+
+def append_jsonl(path: Path, row: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def gh_issue(title: str, body: str, label: str) -> str:
+    """Создаёт issue, если с таким заголовком открытой нет. Возвращает номер или ''."""
+    r = sh(["gh", "issue", "list", "--state", "open", "--label", label,
+            "--json", "number,title", "--limit", "100"])
+    try:
+        for i in json.loads(r.stdout or "[]"):
+            if i["title"] == title:
+                sh(["gh", "issue", "comment", str(i["number"]), "--body", body[:4000]])
+                return str(i["number"])
+    except ValueError:
+        pass
+    sh(["gh", "label", "create", label, "--color", "d93f0b", "--force"])
+    c = sh(["gh", "issue", "create", "--title", title, "--body", body[:60000], "--label", label])
+    return (c.stdout or "").strip().rsplit("/", 1)[-1]
+
+
+# --------------------------------------------------------------- 1. doctor
+
+def doctor(verbose: bool = True) -> list[str]:
+    problems: list[str] = []
+    if not (REPO / ".git").exists():
+        problems.append(f"нет репозитория {REPO}")
+        return problems
+
+    if shutil.which("gh") is None:
+        problems.append("нет gh CLI")
+    elif sh(["gh", "auth", "status"], timeout=30).returncode != 0:
+        problems.append("gh не авторизован на proxmox (`gh auth status`)")
+
+    if shutil.which("claude") is None:
+        problems.append("нет claude CLI")
+    elif sh(["claude", "--version"], timeout=60).returncode != 0:
+        problems.append("claude CLI не запускается")
+
+    usage = shutil.disk_usage(str(REPO))
+    free_gb = usage.free / 1024 ** 3
+    if free_gb < MIN_FREE_GB:
+        problems.append(f"мало места на /mnt/data: {free_gb:.1f} GB < {MIN_FREE_GB} GB")
+
+    if sh(["git", "remote", "get-url", "origin"]).returncode != 0:
+        problems.append("у репозитория нет remote origin")
+
+    f = sh(["git", "fetch", "-q", "origin", "n2s"], timeout=120)
+    if f.returncode != 0:
+        problems.append(f"git fetch не проходит: {(f.stderr or '').strip()[:200]}")
+
+    if verbose and problems:
+        for p in problems:
+            say(f"doctor: ✗ {p}")
+    return problems
+
+
+def report_problems(problems: list[str]) -> None:
+    body = "\n".join([
+        "Супервизор агентов не может работать. Проверки, которые не прошли:",
+        "",
+        *[f"- {p}" for p in problems],
+        "",
+        "Что делать:",
+        "```sh",
+        "gh auth status",
+        "claude --version",
+        "df -h /mnt/data",
+        "cd /mnt/data/n2s-lab/src && git fetch origin n2s",
+        "```",
+        "",
+        f"Тик: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
+    ])
+    num = gh_issue("Агенты: супервизор не может работать", body, "needs-owner")
+    if num:
+        say(f"doctor: заведён/обновлён issue #{num} для владельца")
+
+
+# --------------------------------------------------------------- 2. sessions
+
+def live_sessions() -> dict:
+    """Что сейчас работает в репозитории: процессы и свежие транскрипты Claude."""
+    procs, transcripts = [], []
+    for p in Path("/proc").iterdir():
+        if not p.name.isdigit():
+            continue
+        try:
+            cmd = (p / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="ignore").strip()
+        except OSError:
+            continue
+        if not cmd or ("claude" not in cmd and "t3" not in cmd.split()[0]):
+            continue
+        if "runner.py" in cmd or "autonomy.py" in cmd or "learn.py" in cmd:
+            continue
+        try:
+            cwd = os.readlink(p / "cwd")
+        except OSError:
+            continue
+        if cwd.startswith(str(REPO)):
+            procs.append({"pid": int(p.name), "cmd": cmd[:140], "cwd": cwd})
+
+    proj = Path.home() / ".claude" / "projects" / str(REPO).replace("/", "-")
+    now = time.time()
+    if proj.is_dir():
+        for f in proj.glob("*.jsonl"):
+            try:
+                age = (now - f.stat().st_mtime) / 60
+            except OSError:
+                continue
+            if age <= ACTIVE_MIN:
+                transcripts.append({"file": f.name, "age_min": round(age, 1)})
+    return {"procs": procs, "jsonl": transcripts,
+            "active": bool(procs or transcripts)}
+
+
+# --------------------------------------------------------------- 3. leftovers
+
+def dirty_paths() -> list[str]:
+    r = sh(["git", "status", "--porcelain"])
+    out = []
+    for line in (r.stdout or "").splitlines():
+        if line.strip():
+            out.append(line[3:].strip())
+    return out
+
+
+def newest_mtime(path: str) -> float:
+    p = REPO / path
+    if not p.exists():
+        return 0.0
+    if p.is_file():
+        return p.stat().st_mtime
+    latest = 0.0
+    for f in p.rglob("*"):
+        try:
+            if f.is_file():
+                latest = max(latest, f.stat().st_mtime)
+        except OSError:
+            pass
+    return latest
+
+
+def salvage(paths: list[str], dry: bool) -> None:
+    """Сохраняет чужую незакоммиченную работу в ветку salvage/<ts> и чистит дерево."""
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    branch = f"salvage/{ts}"
+    say(f"висяки без живой сессии ({len(paths)}): {', '.join(paths[:6])}{' …' if len(paths) > 6 else ''} → {branch}")
+    if dry:
+        return
+    if sh(["git", "rev-parse", "--verify", branch]).returncode == 0:
+        say(f"salvage: ветка {branch} уже есть — пропуск")
+        return
+    if sh(["git", "switch", "-q", "-c", branch]).returncode != 0:
+        say("salvage: не удалось создать ветку — оставляю дерево как есть")
+        return
+    sh(["git", "add", "--", *paths])
+    c = sh(["git", *IDENTITY, "commit", "-q", "-m",
+            f"salvage: незакоммиченная работа сессии ({datetime.now(timezone.utc).date()})"])
+    if c.returncode != 0:
+        say(f"salvage: коммит не создан: {(c.stderr or '').strip()[:200]}")
+        sh(["git", "switch", "-q", "n2s"])
+        return
+    p = sh(["git", "push", "-q", "origin", branch], timeout=180)
+    if p.returncode != 0:
+        say(f"salvage: push не прошёл: {(p.stderr or '').strip()[:200]}")
+    sh(["git", "switch", "-q", "n2s"])
+    append_jsonl(STATE / "salvage.jsonl", {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                           "branch": branch, "paths": paths})
+    body = "\n".join([
+        "В рабочем дереве `n2s-lab` лежала незакоммиченная работа без живой сессии.",
+        "Чтобы она не пропала и не блокировала агентов, супервизор сохранил её в ветку и очистил дерево.",
+        "",
+        f"- ветка: `{branch}`",
+        "- файлы:",
+        *[f"  - `{x}`" for x in paths[:40]],
+        "",
+        "Забрать обратно:",
+        "```sh",
+        f"cd /mnt/data/n2s-lab/src && git fetch origin {branch} && git switch -c my-work origin/{branch}",
+        "```",
+        "",
+        "Правило на будущее: сессия, которая уходит, оставляет дерево чистым — "
+        "иначе тик агента пропускается (см. `docs/agent-autonomy.md`).",
+    ])
+    num = gh_issue(f"Висяки в рабочем дереве — сохранены в {branch}", body, "needs-owner")
+    say(f"salvage: сохранено в {branch}, issue #{num}")
+
+
+def handle_leftovers(sess: dict, dry: bool) -> bool:
+    """True — дерево чистое (или очищено), можно работать слотам."""
+    dirty = dirty_paths()
+    if not dirty:
+        return True
+    now = time.time()
+    ages = {p: (now - newest_mtime(p)) / 60 for p in dirty}
+    stale = [p for p, a in ages.items() if a > STALE_MIN]
+    if sess["active"]:
+        say(f"в дереве {len(dirty)} незакоммиченных файлов, сессия жива — не мешаю "
+            f"(самый свежий менялся {min(ages.values()):.0f} мин назад)")
+        return False
+    if len(stale) == len(dirty):
+        salvage(dirty, dry)
+        return dry is False and not dirty_paths()
+    say(f"{len(dirty)} файлов без живой сессии, но свежие (мин. возраст {min(ages.values()):.0f} мин) — "
+        f"жду до {STALE_MIN} мин")
+    return False
+
+
+# --------------------------------------------------------------- 4. slots
+
+def slot_lock_path(n: int) -> Path:
+    return STATE / "locks" / f"slot-{n}.lock"
+
+
+def slot_free(n: int) -> bool:
+    slot_lock_path(n).parent.mkdir(parents=True, exist_ok=True)
+    with slot_lock_path(n).open("a") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        fcntl.flock(fh, fcntl.LOCK_UN)
+    return True
+
+
+def slot_state_path(n: int) -> Path:
+    return STATE / "slots" / f"slot-{n}.json"
+
+
+def slot_state(n: int) -> dict:
+    try:
+        return json.loads(slot_state_path(n).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_slot_state(n: int, data: dict) -> None:
+    slot_state_path(n).parent.mkdir(parents=True, exist_ok=True)
+    slot_state_path(n).write_text(json.dumps(data, ensure_ascii=False))
+
+
+def spend_today() -> float:
+    f = STATE / "costs.jsonl"
+    if not f.is_file():
+        return 0.0
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    total = 0.0
+    for line in f.read_text(errors="ignore").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if str(row.get("at", "")).startswith(today):
+            total += float(row.get("cost_usd") or 0)
+    return total
+
+
+def candidates() -> list[dict]:
+    r = sh(["gh", "issue", "list", "--state", "open", "--label", "agent:queue",
+            "--json", "number,title,body,labels", "--limit", "30"])
+    try:
+        issues = json.loads(r.stdout or "[]")
+    except ValueError:
+        return []
+    out = []
+    for i in issues:
+        names = {l["name"] for l in i.get("labels", [])}
+        if "agent:wip" in names or "agent:waiting-review" in names:
+            continue
+        where = ""
+        for line in (i.get("body") or "").splitlines():
+            if line.startswith("where: "):
+                where = line.split(":", 1)[1].strip().split(":")[0].strip()
+        out.append({"number": i["number"], "title": i["title"], "where": where})
+    out.sort(key=lambda x: x["number"])
+    return out
+
+
+def inflight() -> list[dict]:
+    res = []
+    for n in range(1, SLOTS + 1):
+        if not slot_free(n):
+            st = slot_state(n)
+            if st:
+                res.append({"slot": n, **st})
+    return res
+
+
+def conflicting(cand: dict, busy: list[dict]) -> bool:
+    """Две задачи в одну и ту же область одновременно не берём."""
+    w = cand.get("where") or ""
+    if not w:
+        return False
+    for b in busy:
+        bw = b.get("where") or ""
+        if bw and (w == bw or w.startswith(bw + "/") or bw.startswith(w + "/")):
+            return True
+    return False
+
+
+def spawn(n: int, issue: int, where: str, dry: bool) -> bool:
+    say(f"слот {n}: беру issue #{issue}" + (f" ({where})" if where else ""))
+    if dry:
+        return True
+    if not SLOT_RUN.exists():
+        say(f"слот {n}: нет {SLOT_RUN} — запуск невозможен")
+        return False
+    write_slot_state(n, {"issue": issue, "where": where, "model": MODEL,
+                         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    try:
+        subprocess.Popen([str(SLOT_RUN), str(n), str(issue)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True)
+    except OSError as e:
+        say(f"слот {n}: не удалось запустить: {e}")
+        return False
+    sh(["gh", "issue", "edit", str(issue), "--add-label", "agent:wip"])
+    return True
+
+
+def fill_slots(dry: bool) -> int:
+    free = [n for n in range(1, SLOTS + 1) if slot_free(n)]
+    if not free:
+        say(f"слоты заняты: {', '.join(str(b['slot']) + '→#' + str(b.get('issue')) for b in inflight())}")
+        return 0
+    if spend_today() >= DAILY_BUDGET:
+        say(f"дневной бюджет LLM исчерпан: ${spend_today():.2f} / ${DAILY_BUDGET:.2f} — слоты не запускаю")
+        return 0
+    busy = inflight()
+    started = 0
+    for cand in candidates():
+        if not free:
+            break
+        if any(b.get("issue") == cand["number"] for b in busy):
+            continue
+        if conflicting(cand, busy):
+            continue
+        n = free.pop(0)
+        if spawn(n, cand["number"], cand.get("where", ""), dry):
+            busy.append({"slot": n, "issue": cand["number"], "where": cand.get("where", "")})
+            started += 1
+    if not started:
+        say("очередь пуста — слоты свободны")
+    return started
+
+
+def prune_worktrees(dry: bool) -> None:
+    """Сносит worktree, в которых не осталось живых слотов."""
+    r = sh(["git", "worktree", "list", "--porcelain"])
+    cur, entries = None, []
+    for line in (r.stdout or "").splitlines():
+        if line.startswith("worktree "):
+            cur = line.split(" ", 1)[1]
+        elif line == "" and cur:
+            entries.append(cur)
+            cur = None
+    if cur:
+        entries.append(cur)
+    for e in entries:
+        if not e.startswith(str(WORKTREES)):
+            continue
+        # каталоги слотов (slot-N) постоянные: в них живёт кэш сборки
+        if re.fullmatch(r"slot-\d+", Path(e).name):
+            continue
+        say(f"prune: удаляю worktree {e}")
+        if not dry:
+            sh(["git", "worktree", "remove", "--force", e])
+    if not dry:
+        sh(["git", "worktree", "prune"])
+
+
+# --------------------------------------------------------------- tick
+
+def tick(dry: bool) -> int:
+    problems = doctor()
+    if problems:
+        report_problems(problems)
+        return 1
+
+    sess = live_sessions()
+    say(f"сессии: процессов {len(sess['procs'])}, свежих транскриптов {len(sess['jsonl'])}"
+        + (f" ({sess['jsonl'][0]['file'][:8]}… {sess['jsonl'][0]['age_min']} мин)" if sess['jsonl'] else ""))
+
+    ready = handle_leftovers(sess, dry)
+    prune_worktrees(dry)
+
+    if ready:
+        fill_slots(dry)
+    else:
+        say("слоты не заполняю: дерево занято (см. выше)")
+
+    if not dry:
+        sh(["python3", "scripts/agent/status.py", "--publish"], timeout=180)
+        sh(["python3", "scripts/agent/learn.py", "--apply"], timeout=180)
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=["tick", "doctor", "sessions", "leftovers", "slots", "prune"])
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    if args.cmd == "tick":
+        return tick(args.dry_run)
+    if args.cmd == "doctor":
+        p = doctor()
+        print("doctor: проблем нет" if not p else f"doctor: {len(p)} проблем")
+        return 0 if not p else 1
+    if args.cmd == "sessions":
+        print(json.dumps(live_sessions(), ensure_ascii=False, indent=2))
+        return 0
+    if args.cmd == "leftovers":
+        print(json.dumps([{"path": p, "age_min": round((time.time() - newest_mtime(p)) / 60, 1)}
+                          for p in dirty_paths()], ensure_ascii=False, indent=2))
+        return 0
+    if args.cmd == "slots":
+        print(json.dumps({"slots": SLOTS, "free": [n for n in range(1, SLOTS + 1) if slot_free(n)],
+                          "busy": inflight(), "spend_today": round(spend_today(), 3),
+                          "daily_budget": DAILY_BUDGET}, ensure_ascii=False, indent=2))
+        return 0
+    if args.cmd == "prune":
+        prune_worktrees(args.dry_run)
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

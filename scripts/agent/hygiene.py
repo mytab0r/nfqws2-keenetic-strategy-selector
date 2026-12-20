@@ -14,6 +14,8 @@
   C14 отсутствие AI-атрибуции в сообщениях коммитов
   C15 авторство коммитов владельца (warning)
   C16 отслеживаемые данные с роутера (warning до чистки)
+  C17 пакеты задач не отправляют исполнителя в ресёрч
+  C18 агентская ветка не меняет защищённые пути (гейт, релиз, контракты)
 """
 from __future__ import annotations
 
@@ -311,6 +313,25 @@ def check_commit_messages(base: str) -> None:
         warn("C15", "автор не mytab0r: " + "; ".join(foreign_author[:3]))
 
 
+# ------------------------------------------------- контракты (C18)
+PROTECTED_PATHS = (".github/workflows/", "scripts/agent/", "packaging/", ".githooks/",
+                   "AGENTS.md", "docs/contracts.md", "docs/goal.md")
+
+
+def check_protected(files: list[str]) -> None:
+    """C18: в ветке задачи агент не меняет собственный гейт, релиз и контракты."""
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    if not branch.startswith("task/"):
+        ok("C18", f"защищённые пути (ветка {branch or '?'} — не задача агента)")
+        return
+    touched = [f for f in files if f.startswith(PROTECTED_PATHS) or f in PROTECTED_PATHS]
+    if touched:
+        err("C18", "агентская ветка меняет защищённые пути: " + ", ".join(touched[:6])
+            + " (нужно решение владельца — agents/escalations/E-*.md)")
+        return
+    ok("C18", "защищённые пути не тронуты")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="origin/n2s", help="референс для сравнения (по умолчанию origin/n2s)")
@@ -336,6 +357,7 @@ def main() -> int:
     check_tasks()
     check_openspec()
     check_commit_messages(base)
+    check_protected(files)
 
     print()
     if errors:

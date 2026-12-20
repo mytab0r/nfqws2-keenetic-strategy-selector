@@ -54,6 +54,17 @@ jobs:
             exit 0
           fi
 
+          # Защищённые пути: PR, меняющий гейт/релиз/контракты, не мержится
+          # автоматически никогда — только человек (контракт C18).
+          protected=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate \
+            --jq '.[].filename' | grep -E '^(\.github/workflows/|scripts/agent/|packaging/|\.githooks/)|^(AGENTS\.md|docs/contracts\.md|docs/goal\.md)$' || true)
+          if [ -n "$protected" ]; then
+            summary "Automerge skipped: PR touches protected paths: $(printf '%s' "$protected" | tr '\n' ' ')"
+            gh label create needs-owner --color d93f0b --force >/dev/null 2>&1 || true
+            gh pr edit "$PR" --add-label needs-owner >/dev/null 2>&1 || true
+            exit 0
+          fi
+
           required="rust frontend"
           deadline=$(( $(date +%s) + 3600 ))
 

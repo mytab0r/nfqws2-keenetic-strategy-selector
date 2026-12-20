@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -69,10 +70,33 @@ def build_prompt(packet: str) -> str:
     return "\n\n".join(parts)
 
 
+BUDGET = float(os.environ.get("N2S_AGENT_BUDGET", "2.5"))   # $ на одну задачу
+DAILY_BUDGET = float(os.environ.get("N2S_DAILY_BUDGET", "15"))  # $ в сутки на все задачи
+COSTS = ROOT / "agents" / "evidence" / "costs.jsonl"
+
+
+def spend_today() -> float:
+    if not COSTS.is_file():
+        return 0.0
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    total = 0.0
+    for line in COSTS.read_text(errors="ignore").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if str(row.get("at", "")).startswith(today):
+            total += float(row.get("cost_usd") or 0)
+    return total
+
+
 def claude_cmd(prompt: str, model: str) -> list[str]:
     tools = "Read Edit Write Grep Glob Bash(git *) Bash(cargo *) Bash(npm *) Bash(python3 *) Bash(scripts/agent/*)"
+    # --max-budget-usd: жёсткий предел траты на один запуск (иначе агент может
+    # уйти в цикл и сжечь бюджет). Значение — из N2S_AGENT_BUDGET.
     return ["claude", "-p", prompt, "--output-format", "json",
-            "--permission-mode", "acceptEdits", "--model", model, "--allowedTools", tools]
+            "--permission-mode", "acceptEdits", "--model", model,
+            "--max-budget-usd", f"{BUDGET:.2f}", "--allowedTools", tools]
 
 
 TEST_CMD_RE = re.compile(r"^\s*TEST_CMD:\s*(\S.+?)\s*$", re.M)
@@ -160,6 +184,28 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"ветка {branch} уже существует — сначала закройте/удалите её", file=sys.stderr)
         return 2
 
+    # --- бюджет на сутки: не запускаем LLM, если дневной лимит уже выбран
+    spent = spend_today()
+    if spent >= DAILY_BUDGET:
+        msg = (f"Раннер: дневной бюджет LLM исчерпан (${spent:.2f} из ${DAILY_BUDGET:.2f}). "
+               f"Задача остаётся в очереди.")
+        print(msg, file=sys.stderr)
+        sh(["gh", "issue", "comment", str(issue["number"]), "--body", msg])
+        return 3
+
+    # --- застрявшие ветки: если ветка есть, но PR по ней нет — пересоздаём
+    if sh(["git", "rev-parse", "--verify", branch]).returncode == 0:
+        open_pr = sh(["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number"])
+        if open_pr.strip() not in ("", "[]"):
+            print(f"ветка {branch} уже имеет открытый PR — задача ждёт ревью", file=sys.stderr)
+            sh(["gh", "issue", "comment", str(issue["number"]), "--body",
+                f"Раннер: ветка `{branch}` уже имеет открытый PR — жду ревью/мержа."])
+            return 2
+        print(f"ветка {branch} без PR — удаляю и пробую заново")
+        sh(["git", "switch", "-q", "n2s"], check=False)
+        sh(["git", "branch", "-D", branch], check=False)
+        sh(["git", "push", "-q", "origin", "--delete", branch], check=False)
+
     r = sh(["git", "switch", "-c", branch], check=True)
     print(r.stdout.strip())
 
@@ -170,6 +216,22 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 1
     (ROOT / "agents" / "evidence").mkdir(parents=True, exist_ok=True)
     (ROOT / "agents" / "evidence" / f"{slug}.agent-log.json").write_text(res.stdout[-200_000:])
+
+    # --- стоимость и id сессии: без этого расходы не видны и не ограничены
+    cost = 0.0
+    session_id = ""
+    try:
+        meta = json.loads(res.stdout.strip().splitlines()[-1])
+        cost = float(meta.get("total_cost_usd") or 0)
+        session_id = str(meta.get("session_id") or "")
+        print(f"стоимость запуска: ${cost:.4f}, сессия: {session_id or '—'}")
+    except (ValueError, IndexError):
+        print("не удалось разобрать JSON-ответ claude — стоимость неизвестна", file=sys.stderr)
+    COSTS.parent.mkdir(parents=True, exist_ok=True)
+    with COSTS.open("a") as fh:
+        fh.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                             "slug": slug, "issue": issue["number"], "model": args.model,
+                             "cost_usd": round(cost, 4), "session_id": session_id}) + "\n")
 
     gate = sh(["scripts/agent/check.sh", "--fast"], timeout=600)
     print(gate.stdout[-4000:])
@@ -243,6 +305,33 @@ def cmd_run(args: argparse.Namespace) -> int:
         sh(["gh", "issue", "comment", str(issue["number"]), "--body",
             "Раннер: PR не открыт. " + "; ".join(reason)
             + f". Ветка `{branch}` сохранена, эскалация `agents/escalations/E-{slug}.md`."])
+        return 1
+
+    # --- защищённые пути: агент не меняет собственный гейт, релиз и документы-контракты
+    PROTECTED = (".github/workflows/", "scripts/agent/", "packaging/", ".githooks/",
+                 "AGENTS.md", "docs/contracts.md", "docs/goal.md")
+    diff_files = [l.strip() for l in sh(["git", "diff", "--name-only", "origin/n2s...HEAD"]).stdout.splitlines() if l.strip()]
+    touched = [f for f in diff_files if f.startswith(PROTECTED) or f in PROTECTED]
+    if touched:
+        esc = ROOT / "agents" / "escalations" / f"E-{slug}.md"
+        esc.parent.mkdir(parents=True, exist_ok=True)
+        esc.write_text(
+            f"# E-{slug}: агент тронул защищённые пути\n\n"
+            f"- **STATUS:** OPEN\n- **Дата:** {datetime.date.today().isoformat()}\n"
+            f"- **Кто поднял:** runner\n- **Связанная задача:** agents/tasks/{slug}.md\n"
+            f"- **Какое решение пересмотреть:** agents/memory/decisions/0001-agent-pipeline.md\n\n"
+            "## Что не сошлось\n\nФакт: diff меняет защищённые пути: "
+            + ", ".join(f"`{t}`" for t in touched) + f". Ветка `{branch}`, PR не открыт.\n\n"
+            "## Почему это важно\n\nАгент не должен менять собственный гейт, релиз и контракты: "
+            "иначе он может ослабить проверки, которые его же и ограничивают.\n\n"
+            "## Нужно от владельца / planner\n\nПроверить правку вручную и открыть PR или отклонить.\n")
+        sh(["git", "add", "--", str(esc.relative_to(ROOT))])
+        sh(["git", *OWNER, "commit", "-q", "-m", f"task: эскалация по защищённым путям ({slug})"], check=False)
+        sh(["git", "push", "-q"], timeout=300, check=False)
+        sh(["gh", "issue", "comment", str(issue["number"]), "--body",
+            "Раннер: PR не открыт — diff трогает защищённые пути: " + ", ".join(f"`{t}`" for t in touched)
+            + f". Эскалация `agents/escalations/E-{slug}.md`."])
+        print("защищённые пути: " + ", ".join(touched), file=sys.stderr)
         return 1
 
     box = lambda ok: "x" if ok else " "  # noqa: E731

@@ -1,0 +1,71 @@
+name: agent-watchdog
+
+# Dead-man switch для конвейера агентов: если панель STATUS не обновлялась
+# дольше 3 часов, значит локальный раннер на proxmox не тикает (упал cron,
+# кончилась авторизация, грязное дерево, кончился диск). Проверка живёт в
+# GitHub, а не на том же хосте, поэтому переживает смерть proxmox.
+on:
+  schedule:
+    - cron: '40 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const MAX_AGE_H = 3;
+            const issues = await github.rest.issues.listForRepo({
+              owner, repo, state: 'open', labels: 'status', per_page: 5,
+            });
+            if (!issues.data.length) {
+              core.setFailed('Панель STATUS (issue с меткой status) не найдена — конвейер не отчитывается.');
+              return;
+            }
+            const last = issues.data[0];
+            const ageH = (Date.now() - Date.parse(last.updated_at)) / 3.6e6;
+            core.info(`STATUS #${last.number} обновлена ${ageH.toFixed(1)} ч назад`);
+            if (ageH <= MAX_AGE_H) {
+              core.info('Раннер жив.');
+              return;
+            }
+            const title = 'Раннер агентов не подаёт признаков жизни';
+            const existing = await github.rest.issues.listForRepo({
+              owner, repo, state: 'open', labels: 'needs-owner', per_page: 50,
+            });
+            const dup = existing.data.find((i) => i.title === title);
+            const body = [
+              `Панель STATUS (#${last.number}) не обновлялась **${ageH.toFixed(1)} ч** (порог ${MAX_AGE_H} ч).`,
+              '',
+              'Значит локальный раннер на proxmox не тикает. Проверять по порядку:',
+              '',
+              '```sh',
+              'tail -20 /var/log/n2s-agent-runner.log   # причина: грязное дерево? нет авторизации?',
+              'crontab -l | grep n2s-agent              # cron на месте?',
+              'cd /mnt/data/n2s-lab/src && git status --porcelain  # чужие незакоммиченные файлы',
+              'claude -p "OK" --output-format json | head -c 200   # авторизация жива?',
+              'df -h / /mnt/data                        # место',
+              '```',
+              '',
+              'Перезапуск вручную: `python3 scripts/agent/runner.py run --next --apply`.',
+              '',
+              'Заведено автоматически (`agent-watchdog.yml`). Закрыть после восстановления.',
+            ].join('\n');
+            if (dup) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: dup.number,
+                body: `Всё ещё не тикает: STATUS не обновлялась ${ageH.toFixed(1)} ч (${new Date().toISOString()}).`,
+              });
+              core.info(`Обновлён #${dup.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner, repo, title, body, labels: ['needs-owner'],
+              });
+              core.info(`Создан #${created.data.number}`);
+            }

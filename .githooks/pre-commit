@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Быстрый локальный гейт: секреты, запретные пути, синтаксис.
+# Полный гейт — scripts/agent/check.sh (запускается перед PR и в CI).
+set -uo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT" || exit 1
+STAGED=$(git diff --cached --name-only --diff-filter=d)
+[ -z "$STAGED" ] && exit 0
+# shellcheck disable=SC2086
+python3 scripts/agent/hygiene.py --base HEAD --files $STAGED
+rc=$?
+if [ $rc -ne 0 ]; then
+  echo
+  echo "Комарит отклонён: см. ошибки выше. Правила — AGENTS.md, контракты — docs/contracts.md"
+  exit 1
+fi
+exit 0

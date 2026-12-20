@@ -1,0 +1,41 @@
+name: agent-guard
+
+# Машинные контракты репозитория (docs/contracts.md): секреты в diff, запрет
+# правок legacy-Go, generated-пути, синтаксис shell/YAML/Python, CHANGELOG,
+# структура openspec, отсутствие AI-атрибуции в коммитах.
+# Дешёвый и быстрый джоб: дублирует то, что CI (rust/frontend) не проверяет.
+
+on:
+  pull_request:
+    branches: [n2s, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml
+      - name: Repository contract checks
+        env:
+          BASE: origin/${{ github.base_ref || 'n2s' }}
+        run: |
+          git fetch --quiet origin "${BASE#origin/}" || true
+          scripts/agent/check.sh --fast
+      - name: Gate summary
+        if: always()
+        run: |
+          echo "Контракты — docs/contracts.md, правила — AGENTS.md" >> "$GITHUB_STEP_SUMMARY"

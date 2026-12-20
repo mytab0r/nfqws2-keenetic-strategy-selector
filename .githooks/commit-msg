@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# C14: без AI-атрибуции; тема коммита — одна строка до 80 символов.
+set -uo pipefail
+MSG="$1"
+if grep -Eq '(Co-Authored-By:|Generated with|Created by Claude|noreply@anthropic\.com|🤖)' "$MSG"; then
+  echo "Коммит отклонён: AI-атрибуция запрещена (AGENTS.md §4)." >&2
+  exit 1
+fi
+SUBJ=$(head -1 "$MSG")
+[ ${#SUBJ} -gt 80 ] && { echo "Коммит отклонён: тема ${#SUBJ} символов, лимит 80." >&2; exit 1; }
+exit 0

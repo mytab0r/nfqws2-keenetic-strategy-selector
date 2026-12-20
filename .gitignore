@@ -24,3 +24,25 @@ build/
 # Local router backups, credentials, diagnostics and temporary test runtimes.
 /.tools/
 /.codex/
+
+# Данные с роутера и dev-мусор — не для коммита (контракт C16).
+# См. docs/runbook-secrets.md об инциденте с приватными ключами.
+/awg.json
+/awg2.json
+/awg3.json
+/store0.json
+/store0.json.raw
+/store1.json
+/store1.json.raw
+/store1_raw.json
+/test-config.json
+/bad_rules.json
+/restore_rules.json
+/geo_names.txt
+/.source-checksums.json
+/start_panel.py
+/start_panel_final.py
+/test_panel.py
+/rustc-ice-*.txt
+*.ipk
+*.bak

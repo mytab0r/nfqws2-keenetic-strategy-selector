@@ -58,3 +58,14 @@ cargo check --locked --no-default-features --features nfqws2-strategy/compact -p
 ```
 
 `--all-targets` ловит тестовые цели, `--features nfqws2-strategy/compact` — роутерную сборку. За 2026-12-11 три агента отчитались «зелёно», проверив одну цель без фич: дважды это стоило сломанной сборки, один раз — поломки в тестах.
+
+## Локальный гейт (обязателен для агентов)
+
+```sh
+scripts/agent/install-hooks.sh   # один раз на клон: включает .githooks
+scripts/agent/check.sh --fast    # перед каждым коммитом (хук делает это сам)
+scripts/agent/check.sh           # перед PR: + cargo fmt/clippy/compact/tests + frontend
+```
+
+Контракты и их проверки — `docs/contracts.md`. Правила для любого агента —
+`AGENTS.md`. Красный гейт = нет коммита и нет PR.

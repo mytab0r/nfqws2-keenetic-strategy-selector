@@ -46,3 +46,7 @@ build/
 /rustc-ice-*.txt
 *.ipk
 *.bak
+
+# Артефакты конвейера агентов (генерируются)
+/agents/audit-report.json
+/agents/evidence/*.agent-log.json

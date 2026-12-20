@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Пакет задачи из находки аудита. Контекст предзаполняется здесь.
+
+Планировщик (LLM) получает уже готовый контекст: файлы, строки, существующие
+тесты рядом, команды гейта, релевантные уроки. Исполнитель ничего не ищет.
+
+  python3 scripts/agent/task_packet.py --list
+  python3 scripts/agent/task_packet.py --finding <id> [--write]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+REPORT = ROOT / "agents" / "audit-report.json"
+TASKS = ROOT / "agents" / "tasks"
+LESSONS = ROOT / "agents" / "memory" / "lessons.md"
+
+SEV_ORDER = {"blocker": 0, "warn": 1, "info": 2}
+KIND_KEYWORDS = {
+    "security": ("security", "git"),
+    "regression": ("rust", "ci", "gate"),
+    "drift": ("agents", "pipeline", "docs"),
+    "contract": ("agents", "pipeline"),
+    "conflict": ("agents", "pipeline"),
+    "process": ("agents", "pipeline"),
+    "debt": ("rust", "legacy"),
+}
+
+
+def load_report() -> dict:
+    if not REPORT.is_file():
+        print("нет agents/audit-report.json — сначала python3 scripts/agent/audit.py", file=sys.stderr)
+        sys.exit(2)
+    return json.loads(REPORT.read_text())
+
+
+def lessons_for(finding: dict) -> list[str]:
+    if not LESSONS.is_file():
+        return []
+    blocks = ["## " + b for b in LESSONS.read_text().split("\n## ")[1:]]
+    hay = " ".join([finding.get("id", ""), finding.get("where", ""), finding.get("hint", "")]).lower()
+    kws = KIND_KEYWORDS.get(finding.get("kind", ""), ()) + tuple(k for k in ("rust", "awg", "git", "agents") if k in hay)
+    picked = []
+    for b in blocks:
+        m = re.search(r"\*\*Область:\*\*\s*(.+)", b)
+        area = m.group(1).lower() if m else ""
+        head = b.splitlines()[0].lstrip("# ").strip()
+        if any(k in area for k in kws):
+            picked.append(f"- {head} — правило и проверка в `agents/memory/lessons.md`")
+    return picked[:5]
+
+
+def context_rows(finding: dict) -> list[tuple[str, str, str]]:
+    """(файл, строки, почему важно) — из where находки."""
+    rows: list[tuple[str, str, str]] = []
+    for part in [p.strip() for p in finding.get("where", "").split(",") if p.strip()]:
+        rel = part.split(":")[0] if re.search(r":\d", part) else part
+        p = ROOT / rel
+        if p.is_dir():
+            files = sorted(f for f in p.rglob("*") if f.is_file())[:12]
+            for f in files:
+                rows.append((str(f.relative_to(ROOT)), "-", f"входит в {rel}"))
+        elif p.is_file():
+            lines = p.read_text(errors="ignore").splitlines()
+            n = len(lines)
+            rows.append((rel, f"1-{n}", finding.get("hint", "")[:120]))
+            # существующие тесты рядом
+            for cand in sorted(p.parent.glob("*test*.rs"))[:3]:
+                tl = cand.read_text(errors="ignore").splitlines()
+                rows.append((str(cand.relative_to(ROOT)), f"1-{len(tl)}", "существующие тесты рядом — переиспользовать"))
+        else:
+            rows.append((rel, "?", "путь из находки не существует — проверить формулировку находки"))
+    return rows
+
+
+def slug_of(fid: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", fid.lower()).strip("-")[:48]
+
+
+def build(finding: dict) -> str:
+    fid = finding["id"]
+    slug = slug_of(fid)
+    rows = context_rows(finding)
+    lessons = lessons_for(finding)
+    gate_fast = "scripts/agent/check.sh --fast"
+    full = "scripts/agent/check.sh"
+
+    out = [f"# Задача {slug}", ""]
+    out += ["> Пакет задачи. Контекст предзаполнен — исполнитель НЕ ищет информацию.",
+            "> Не хватает данных → `agents/escalations/E-<slug>.md` (`STATUS: OPEN`), не импровизация.", ""]
+    out += [f"- **Находка:** `{fid}` ({finding['kind']}, {finding['severity']})",
+            f"- **Роль:** implementer",
+            f"- **Ветка:** `task/{slug}` (от `n2s`)",
+            f"- **Оценка:** S | M | L (L — planner обязан разбить)", ""]
+    out += ["## Контекст (проверено аудитом)", "", "| Файл | Строки | Почему важно |", "|---|---|---|"]
+    for f, r, why in rows:
+        out.append(f"| `{f}` | {r} | {why} |")
+    out += ["", f"**Что именно не так:** {finding['hint']}", ""]
+    if lessons:
+        out += ["## Релевантные уроки", ""] + lessons + [""]
+    out += ["## Что сделать (Definition of Done)", "",
+            "- [ ] Тест воспроизводит проблему и **падает** на базе (без фикса)",
+            "- [ ] Фикс минимальный, одна причина изменения",
+            f"- [ ] `{gate_fast}` зелёный",
+            f"- [ ] `scripts/agent/red_green.sh --task {slug} --cmd '<тест>'` → `red_failed=true, green_passed=true`",
+            "- [ ] Полный гейт перед PR: `" + full + "`",
+            "- [ ] `CHANGELOG.md`, если поведение видно пользователю",
+            "- [ ] Урок в `agents/memory/lessons.md`, если выяснилось что-то новое", ""]
+    out += ["## Границы", "",
+            f"- **allowed_paths:** `{finding.get('where','').split(':')[0]}`",
+            "- **запрещено:** `cmd/`, `internal/`, `*.go`, `dist/`, `target/`, `*.ipk`, данные роутера",
+            "- **контракты:** `docs/contracts.md` C1, C2, C3, C8, C9, C12, C14", ""]
+    out += ["## Эскалация", "",
+            "Писать `agents/escalations/E-" + slug + ".md` если: контекст в пакете неверен;",
+            "нужен выход за `allowed_paths`; меняется публичный контракт или формат `awg.json`;",
+            "фикс требует решения владельца (живой роутер, ключи, legacy).", ""]
+    return "\n".join(out)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--finding")
+    ap.add_argument("--write", action="store_true", help="записать agents/tasks/<slug>.md")
+    args = ap.parse_args()
+
+    report = load_report()
+    findings = report["findings"]
+
+    if args.list:
+        for f in sorted(findings, key=lambda x: SEV_ORDER.get(x["severity"], 9)):
+            if f["severity"] == "info":
+                continue
+            print(f"{f['severity']:8} {f['owner']:12} {f['id']:40} {f['where']}")
+        return 0
+    if not args.finding:
+        ap.error("нужен --finding <id> или --list")
+    match = next((f for f in findings if f["id"] == args.finding), None)
+    if not match:
+        print(f"находка {args.finding} не найдена в audit-report.json", file=sys.stderr)
+        return 2
+    text = build(match)
+    if args.write:
+        TASKS.mkdir(parents=True, exist_ok=True)
+        dst = TASKS / f"{slug_of(args.finding)}.md"
+        dst.write_text(text)
+        print(dst.relative_to(ROOT))
+    else:
+        print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -21,6 +21,7 @@
 | C13 | Каждый change в `openspec/changes/*/` имеет `proposal.md` + `tasks.md` с чекбоксами | `hygiene.py` ✔ | нет |
 | C14 | В сообщениях коммитов нет AI-атрибуции (`Co-Authored-By`, `Generated with …`) | `hygiene.py` + `.githooks/commit-msg` ✔ | нет |
 | C15 | Коммиты подписаны личностью владельца (`mytab0r`) | `hygiene.py` (warning) | нет |
+| C17 | Пакет задачи (`agents/tasks/*.md`) содержит разделы «Контекст», «Что сделать», `allowed_paths` и не содержит слов-триггеров ресёрча («исследуй», «выясни», «разберись») | `hygiene.py` ✔ | нет |
 | C16 | Данные с роутера (`awg*.json`, `store*.json`, дампы) не отслеживаются | `hygiene.py` (warning до чистки) | план в `docs/runbook-secrets.md` |
 
 ## Инварианты данных панели (проверяются на устройстве, не в CI)

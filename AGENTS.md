@@ -26,6 +26,7 @@
 | `rust/` | **живой код** | workspace: `panel` (nfqws2-strategy), `awg-profile`, `awg-rules`, `core`, `store`, `dns`, `monitor`, `runs`, `geo`, `auth`, `trace`, `tools`… |
 | `frontend/` | **живой код** | UI, `npm test` + `npm run build:compact` |
 | `packaging/`, `scripts/` | **живой код** | установщик, сборка фидов, релизные скрипты |
+| `agents/` | **конвейер** | роли (`roles/`), пакеты задач (`tasks/`), журнал уроков (`memory/lessons.md`), ADR (`memory/decisions/`), эскалации (`escalations/`), доказательства тестов (`evidence/`). Точка входа — `agents/README.md` |
 | `openspec/` | **спецификации** | change-планы: `proposal.md`, `design.md`, `tasks.md`, `reviews/` |
 | `docs/` | **контракты и runbook-и** | `contracts.md` — инварианты, `agents-pr-policy.md` — PR-правила |
 | `.github/` | CI | `ci.yml`, `rust-release.yml` — обязательные гейты |
@@ -43,6 +44,22 @@ scripts/agent/check.sh          # полный: + cargo fmt/clippy/compact-check
 
 Полный гейт повторяет CI (`.github/workflows/ci.yml`) и добавляет то, что CI
 не ловит: запрет правок legacy-Go, скан секретов, валидацию YAML/шеллов.
+
+## 3.1 Конвейер агентов
+
+Автоматизированный контур: `audit → plan → implement → verify → integrate → learn`
+(`agents/pipeline.yml`). Детерминированные этапы — скрипты
+(`audit.py`, `check.sh`, `red_green.sh`), LLM — только в plan/implement/learn.
+Находки аудита попадают в GitHub Issues с меткой `agent:queue`; локальный раннер
+`scripts/agent/runner.py` превращает issue в пакет задачи и запускает агента.
+Не понял, что делать — пиши эскалацию (см. §3.2), а не импровизируй.
+
+## 3.2 Эскалация и самообучение
+
+- Не хватает контекста, конфликт с ранним решением, нужен выход за границы —
+  `agents/escalations/E-<slug>.md`, `STATUS: OPEN`. Открытая эскалация — blocker.
+- Новое знание — урок в `agents/memory/lessons.md` с полями «Правило» и «Проверка».
+  Архитектурное решение — ADR в `agents/memory/decisions/`.
 
 ## 4. Алгоритм работы над задачей (любой уровень модели)
 

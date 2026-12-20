@@ -38,6 +38,15 @@ else
   echo "ПРОВАЛ: гигиена"; FAILED+=("гигиена")
 fi
 
+echo
+echo "== Аудит репозитория (agents/audit.py)"
+if "$PY" scripts/agent/audit.py > /tmp/agent-audit.txt 2>&1; then
+  echo "OK: аудит (блокеров нет)"; tail -6 /tmp/agent-audit.txt | sed 's/^/   /'
+else
+  echo "ПРОВАЛ: аудит нашёл блокеры"; sed 's/^/   /' /tmp/agent-audit.txt
+  FAILED+=("аудит")
+fi
+
 if [ "$MODE" = "fast" ]; then
   echo
   [ ${#FAILED[@]} -eq 0 ] && { echo "FAST-ГЕЙТ ЗЕЛЁНЫЙ"; exit 0; }

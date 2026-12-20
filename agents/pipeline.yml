@@ -1,0 +1,75 @@
+# Конвейер разработки. Декларация этапов: кто, что берёт, что отдаёт,
+# чем проверяется, куда эскалирует. Исполняется scripts/agent/runner.py
+# и .github/workflows/agent-audit.yml; правила — AGENTS.md.
+version: 1
+
+triggers:
+  - id: schedule
+    cron: "17 3 * * *"          # ежедневно: аудит → issue → очередь агента
+    where: .github/workflows/agent-audit.yml
+  - id: manual
+    where: workflow_dispatch (agent-audit) или scripts/agent/runner.py --issue N
+  - id: queue
+    label: "agent:queue"        # локальный раннер на proxmox забирает задачи
+
+# Контракт этапа:
+#   consumes/produces — файлы-артефакты (только они передаются дальше)
+#   runner            — deterministic (скрипт, без LLM) | llm (claude -p)
+#   gate              — команда; ненулевой код = этап не сдан
+#   on_fail           — escalate | retry_once | stop
+stages:
+  - id: audit
+    role: agents/roles/auditor.md
+    runner: deterministic
+    command: python3 scripts/agent/audit.py
+    produces: [agents/audit-report.json]
+    gate: "blocker == 0"
+    on_fail: queue-task
+
+  - id: plan
+    role: agents/roles/planner.md
+    runner: llm
+    consumes: [agents/audit-report.json, agents/memory/lessons.md, openspec/changes/*]
+    produces: [agents/tasks/<slug>.md]
+    gate: "scripts/agent/check.sh --fast; в пакете задачи нет слова «исследуй»/«выясни»"
+    on_fail: escalate
+
+  - id: implement
+    role: agents/roles/implementer.md
+    runner: llm
+    consumes: [agents/tasks/<slug>.md]
+    produces: [правки в allowed_paths задачи, тест]
+    gate: "scripts/agent/check.sh --fast (red_green прогоняет verifier)"
+    on_fail: escalate
+
+  - id: verify
+    role: agents/roles/verifier.md
+    runner: deterministic
+    consumes: [agents/tasks/<slug>.md, diff]
+    produces: [agents/evidence/<slug>.json]
+    gate: "scripts/agent/red_green.sh --task <slug> --cmd '<тест>' && scripts/agent/check.sh"
+    on_fail: escalate
+
+  - id: integrate
+    role: agents/roles/integrator.md
+    runner: deterministic
+    consumes: [agents/evidence/<slug>.json, ветка task/<slug>]
+    produces: [PR в n2s]
+    gate: "agent-guard + rust + frontend зелёные; чеклист PR без пустых пунктов"
+    on_fail: stop
+
+  - id: learn
+    role: agents/roles/chronicler.md
+    runner: llm
+    consumes: [diff, agents/evidence/<slug>.json, agents/escalations/*]
+    produces: [agents/memory/lessons.md (append), agents/memory/decisions/*]
+    gate: "каждый новый урок имеет Правило и Проверку (audit: lessons.incomplete)"
+    on_fail: warn
+
+# Правила эскалации: этап, который не может выполнить контракт, НЕ импровизирует.
+# Он пишет agents/escalations/E-<slug>.md (STATUS: OPEN) и останавливается.
+# Открытая эскалация — blocker в аудите и в PR-чеклисте, пока не разобрана.
+escalation:
+  template: agents/escalations/TEMPLATE.md
+  blocks: "agents/escalations/E-*.md со STATUS: OPEN"
+  who_resolves: planner (пересмотр решения) → владелец (если меняется контракт)

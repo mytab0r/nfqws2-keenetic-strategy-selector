@@ -242,6 +242,31 @@ def check_changelog(files: list[str]) -> None:
         ok("C12", "код не менялся")
 
 
+RESEARCH_WORDS = re.compile(r"\b(исследуй|исследовать|выясни|разберись|разобраться|проверь, что не так|посмотри, что не так)\b", re.I)
+
+
+def check_tasks() -> None:
+    """C17: пакет задачи не должен отправлять исполнителя в ресёрч."""
+    d = ROOT / "agents" / "tasks"
+    if not d.is_dir():
+        return
+    bad = []
+    for f in sorted(d.glob("*.md")):
+        if f.name == "TEMPLATE.md":
+            continue
+        text = f.read_text(errors="ignore")
+        m = RESEARCH_WORDS.search(text)
+        if m:
+            bad.append(f"{f.name}: «{m.group(0)}»")
+        for need in ("## Контекст", "## Что сделать", "allowed_paths"):
+            if need not in text:
+                bad.append(f"{f.name}: нет раздела {need}")
+    if bad:
+        err("C17", "пакеты задач нарушают контракт: " + "; ".join(bad[:4]))
+    else:
+        ok("C17", "пакеты задач корректны")
+
+
 def check_openspec() -> None:
     base = ROOT / "openspec" / "changes"
     if not base.is_dir():
@@ -308,6 +333,7 @@ def main() -> int:
     check_yaml(files)
     check_python(files)
     check_changelog(files)
+    check_tasks()
     check_openspec()
     check_commit_messages(base)
 

@@ -15,7 +15,9 @@ agents/memory/lessons.md, agents/escalations/*.md, GitHub Issues/PR/Releases.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
+import os
 import re
 import subprocess
 import sys
@@ -122,6 +124,70 @@ def openspec_section() -> list[str]:
     return lines
 
 
+def pool_section() -> list[str]:
+    """Состояние пула агентов: слоты, расход, последние исходы, salvage."""
+    state = Path(os.environ.get("N2S_STATE", "/mnt/data/n2s-lab/agent-state"))
+    slots = int(os.environ.get("N2S_SLOTS", "2"))
+    busy, free = [], []
+    for n in range(1, slots + 1):
+        try:
+            with (state / "locks" / f"slot-{n}.lock").open("a") as fh:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fh, fcntl.LOCK_UN)
+                free.append(n)
+        except OSError:
+            try:
+                st = json.loads((state / "slots" / f"slot-{n}.json").read_text())
+                busy.append(f"слот {n} → #{st.get('issue', '?')}")
+            except (OSError, ValueError):
+                busy.append(f"слот {n} → занят")
+    spend, today = 0.0, datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    costs = state / "costs.jsonl"
+    if costs.is_file():
+        for line in costs.read_text(errors="ignore").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if str(row.get("at", "")).startswith(today):
+                spend += float(row.get("cost_usd") or 0)
+    outcomes = []
+    oc = state / "outcomes.jsonl"
+    if oc.is_file():
+        for line in oc.read_text(errors="ignore").splitlines()[-5:]:
+            try:
+                outcomes.append(json.loads(line))
+            except ValueError:
+                pass
+    salv = []
+    sf = state / "salvage.jsonl"
+    if sf.is_file():
+        for line in sf.read_text(errors="ignore").splitlines()[-3:]:
+            try:
+                salv.append(json.loads(line))
+            except ValueError:
+                pass
+    lines = ["## Пул агентов", "",
+             f"- слоты: занято {len(busy)}, свободно {len(free)} из {slots}"
+             + (f" ({'; '.join(busy)})" if busy else ""),
+             f"- расход LLM за сутки: **${spend:.2f}** из ${os.environ.get('N2S_DAILY_BUDGET', '15')}",
+             f"- вопросов владельцу (needs-owner): {len(sh(['gh', 'issue', 'list', '--state', 'open', '--label', 'needs-owner', '--json', 'number', '--jq', '.[].number']).splitlines())}",
+             ""]
+    if outcomes:
+        lines.append("Последние исходы задач:")
+        for o in outcomes:
+            mark = "ok" if o.get("ok") else "fail"
+            lines.append(f"- `#{o.get('issue', '?')}` {mark}: {o.get('reason', '—')}"
+                         + (f", ${float(o['cost']):.3f}" if o.get("cost") else ""))
+        lines.append("")
+    if salv:
+        lines.append("Salvage (спасённые висяки):")
+        for r in salv:
+            lines.append(f"- `{r.get('branch')}` — {len(r.get('paths', []))} файл(ов), {r.get('at', '')[:16]}")
+        lines.append("")
+    return lines
+
+
 def lessons_section() -> list[str]:
     p = ROOT / "agents" / "memory" / "lessons.md"
     txt = p.read_text(errors="ignore") if p.is_file() else ""
@@ -189,6 +255,7 @@ def main() -> int:
     lines += queue_section()
     lines += escalations_section()
     lines += openspec_section()
+    lines += pool_section()
     lines += lessons_section()
     lines += release_section()
 

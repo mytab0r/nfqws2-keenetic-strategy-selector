@@ -114,7 +114,7 @@ def check_secrets_files(paths: list[str]) -> None:
             lines = f.read_text(errors="ignore").splitlines()
         except OSError:
             continue
-        hits += scan_lines(p, list(enumerate(lines, 1)), errors_on_hit=False)
+        hits += scan_lines(p, list(enumerate(lines, 1)), errors_on_hit=True)
     if hits == 0:
         ok("C1", f"секретов в файлах нет ({len(paths)})")
 

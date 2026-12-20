@@ -183,8 +183,22 @@ fn redirect_args<'a>(proto: &'a str, bridge: &'a str, insert: bool) -> Vec<&'a s
         args.push("1");
     }
     args.extend([
-        "-i", bridge, "-p", proto, "-m", proto, "--dport", "53", "-m", "comment", "--comment",
-        DNS_REDIRECT_TAG, "-j", "REDIRECT", "--to-ports", "5354",
+        "-i",
+        bridge,
+        "-p",
+        proto,
+        "-m",
+        proto,
+        "--dport",
+        "53",
+        "-m",
+        "comment",
+        "--comment",
+        DNS_REDIRECT_TAG,
+        "-j",
+        "REDIRECT",
+        "--to-ports",
+        "5354",
     ]);
     args
 }
@@ -194,7 +208,8 @@ fn reconcile_dns_redirect(run: &dyn Runner, bridges: &[String]) -> io::Result<()
     // First, delete ALL existing rules with our comment (n2s-dns-5354).
     // Discover live rules from -S; this also removes leftovers of bridges
     // that no longer exist. Then reinsert our rules at the top of PREROUTING.
-    for line in run.run("iptables", &["-t", "nat", "-S", "PREROUTING"], deadline)?
+    for line in run
+        .run("iptables", &["-t", "nat", "-S", "PREROUTING"], deadline)?
         .lines()
         .filter(|line| line.contains(&format!("--comment {DNS_REDIRECT_TAG}")))
     {
@@ -384,7 +399,7 @@ impl Listeners {
         if !wanted.is_empty() {
             wanted.insert("lo");
         }
-        self.rebind(wanted, observer, live.as_ref()).await?;
+self.rebind(wanted, observer, live.as_ref()).await?;
         let bridges = bridges.to_vec();
         tokio::task::spawn_blocking(move || {
             reconcile_dns_redirect(&nfqws2_router_command::System, &bridges)

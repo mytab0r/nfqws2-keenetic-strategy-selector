@@ -1090,15 +1090,22 @@ impl Handler {
                     .await
                     .map(|v| Some(v.answer.wire))
             }
-            Self::Bridge { live, firmware, observer } => {
+            Self::Bridge {
+                live,
+                firmware,
+                observer,
+            } => {
                 let local = query_domain(q)
                     .map(|(domain, _)| super::redirect::is_local_suffix(&domain))
                     .unwrap_or(false);
                 if local {
                     // Local suffixes (lan, local, home.arpa, arpa, keenetic.net, keenetic.link, localdomain)
                     // must be answered by the firmware resolver (127.0.0.1:53), not the panel engine.
-                    return super::redirect::forward_with_observer(*firmware, observer, client, None, q).await
-                        .unwrap_or_else(|_| Some(response_error(q, 2)));
+                    return super::redirect::forward_with_observer(
+                        *firmware, observer, client, None, q,
+                    )
+                    .await
+                    .unwrap_or_else(|_| Some(response_error(q, 2)));
                 }
                 let engine = live.read().unwrap().clone();
                 engine
@@ -1121,10 +1128,7 @@ impl Handler {
 }
 async fn tcp_connection(mut stream: TcpStream, handler: Handler, client: IpAddr) -> io::Result<()> {
     // The transparent listener serves one query under a single wire deadline.
-    let intercept_deadline = matches!(
-        &handler,
-        Handler::Intercept { .. } | Handler::Bridge { .. }
-    )
+    let intercept_deadline = matches!(&handler, Handler::Intercept { .. } | Handler::Bridge { .. })
         .then(|| TokioInstant::now() + Duration::from_secs(6));
     loop {
         let read_deadline =
@@ -1695,7 +1699,12 @@ mod managed_replay_tests {
                 wire.extend([192, 12, 0, 1, 0, 1, 0, 0, 0, 45, 0, 4, 192, 0, 2, 10]);
             } else {
                 wire.extend([192, 12, 0, 28, 0, 1, 0, 0, 0, 29, 0, 16]);
-                wire.extend("2001:db8::10".parse::<std::net::Ipv6Addr>().unwrap().octets());
+                wire.extend(
+                    "2001:db8::10"
+                        .parse::<std::net::Ipv6Addr>()
+                        .unwrap()
+                        .octets(),
+                );
             }
         })
         .await;
@@ -1714,7 +1723,11 @@ mod managed_replay_tests {
             firmware_udp.send_to(&reply, peer).await.unwrap();
         });
 
-        let handler = Handler::Bridge { live, firmware, observer: routes.clone() };
+        let handler = Handler::Bridge {
+            live,
+            firmware,
+            observer: routes.clone(),
+        };
         let local_ip: IpAddr = "127.0.0.1".parse().unwrap();
         let local_query = nfqws2_dns::build_query("my.keenetic.net", 1, 1).unwrap();
         let local_reply = handler.reply(&local_query, local_ip, "udp").await.unwrap();

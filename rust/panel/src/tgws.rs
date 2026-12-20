@@ -389,7 +389,9 @@ impl Service {
                         state.stats = stats;
                     }
                     Err(again) => {
-                        state.error.push_str(". Перезапустить прежний TG WS не удалось");
+                        state
+                            .error
+                            .push_str(". Перезапустить прежний TG WS не удалось");
                         log("error", &format!("перезапуск TG WS: {again}"));
                     }
                 }

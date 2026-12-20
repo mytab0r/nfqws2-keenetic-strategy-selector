@@ -3,12 +3,6 @@ name: CI
 on:
   pull_request:
     branches: [n2s, main]
-    paths:
-      - 'rust/**'
-      - 'frontend/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '.github/workflows/ci.yml'
   push:
     branches: [n2s, main]
     paths:
@@ -46,6 +40,8 @@ jobs:
       - name: Lint with clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Run core tests
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules
       # Follow-up: panel tests (nfqws2-panel dnsserver) need real NFQUEUE/iptables and netns;
       # classify known failures in docs/ci-known-failures.md first, then add a nightly job.

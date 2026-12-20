@@ -27,6 +27,7 @@ flowchart LR
 | plan | planner | LLM | контекст заполнен, нет «исследуй» | `agents/tasks/<slug>.md` |
 | implement | implementer | LLM | `check.sh --fast` | diff + тест |
 | verify | verifier | `scripts/agent/red_green.sh` | red и green | `agents/evidence/<slug>.json` |
+| review | reviewer | LLM (другая модель, read-only) | вердикт APPROVE/CHANGES | комментарий в PR |
 | integrate | integrator | `scripts/agent/runner.py` | CI зелёный | PR в `n2s` |
 | learn | chronicler | LLM | урок с правилом и проверкой | `agents/memory/lessons.md` |
 

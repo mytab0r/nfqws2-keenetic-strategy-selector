@@ -50,3 +50,7 @@ build/
 # Артефакты конвейера агентов (генерируются)
 /agents/audit-report.json
 /agents/evidence/*.agent-log.json
+
+# Генерируемая панель прогресса (см. scripts/agent/status.py)
+/STATUS.md
+/.status-issue.md

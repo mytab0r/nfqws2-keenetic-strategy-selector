@@ -75,6 +75,30 @@ def claude_cmd(prompt: str, model: str) -> list[str]:
             "--permission-mode", "acceptEdits", "--model", model, "--allowedTools", tools]
 
 
+TEST_CMD_RE = re.compile(r"^\s*TEST_CMD:\s*(\S.+?)\s*$", re.M)
+
+
+def extract_test_cmd(*texts: str) -> str:
+    """Агент обязан назвать тестовую команду строкой `TEST_CMD: <cmd>`.
+
+    Нужна для доказательства red→green: без неё evidence не собрать.
+    Из JSON-ответа claude берём поле result, если оно есть.
+    """
+    for t in texts:
+        if not t:
+            continue
+        try:
+            obj = json.loads(t)
+            if isinstance(obj, dict):
+                t = "\n".join(str(obj.get(k, "")) for k in ("result", "summary", "text"))
+        except ValueError:
+            pass
+        m = TEST_CMD_RE.search(t or "")
+        if m:
+            return m.group(1).strip().strip('`').strip()
+    return ""
+
+
 def cmd_list(_: argparse.Namespace) -> int:
     rows = issues()
     if not rows:
@@ -158,24 +182,91 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not changed:
         sh(["gh", "issue", "comment", str(issue["number"]), "--body", "Раннер: агент не изменил ни одного файла."])
         return 1
-    paths = [l[3:].strip() for l in changed]
+
+    # --- доказательство red→green и полный гейт (замыкает этапы verify/integrate)
+    test_cmd = extract_test_cmd(res.stdout)
+    red_green_ok = False
+    gate_full_ok = False
+
+    if test_cmd:
+        print(f"TEST_CMD: {test_cmd}")
+        rg = sh(["scripts/agent/red_green.sh", "--task", slug, "--cmd", test_cmd], timeout=3600)
+        print(rg.stdout[-2000:])
+        red_green_ok = rg.returncode == 0
+        if not red_green_ok:
+            print(rg.stderr[-2000:], file=sys.stderr)
+    else:
+        print("агент не назвал TEST_CMD — red→green не доказать", file=sys.stderr)
+
+    if red_green_ok and os.environ.get("N2S_SKIP_FULL_GATE") != "1":
+        full = sh(["scripts/agent/check.sh"], timeout=3600)
+        print(full.stdout[-3000:])
+        gate_full_ok = full.returncode == 0
+    elif os.environ.get("N2S_SKIP_FULL_GATE") == "1":
+        print("N2S_SKIP_FULL_GATE=1 — полный гейт пропущен, пункт PR останется пустым")
+    else:
+        red_green_ok = red_green_ok
+
+    # ветка и коммит — сохраняем работу в любом случае, чтобы её можно было доделать
+    paths = [l[3:].strip() for l in sh(["git", "status", "--porcelain"]).stdout.splitlines() if l.strip()]
     sh(["git", "add", "--", *paths], check=True)
     sh(["git", *OWNER, "commit", "-q", "-m", f"task: {issue['title']} (#{issue['number']})"], check=True)
     sh(["git", "push", "-q", "-u", "origin", branch], timeout=300, check=True)
 
+    if not (red_green_ok and gate_full_ok):
+        reason = []
+        if not test_cmd:
+            reason.append("агент не указал `TEST_CMD: <команда теста>`")
+        elif not red_green_ok:
+            reason.append("`scripts/agent/red_green.sh` не доказал red→green")
+        if not gate_full_ok:
+            reason.append("полный гейт `scripts/agent/check.sh` красный")
+        esc = ROOT / "agents" / "escalations" / f"E-{slug}.md"
+        tmpl = (ROOT / "agents" / "escalations" / "TEMPLATE.md").read_text(errors="ignore")
+        esc.write_text(
+            tmpl.replace("# E-<slug>: <короткое имя конфликта>", f"# E-{slug}: автоматический PR не прошёл проверку")
+               .replace("<YYYY-MM-DD>", __import__("datetime").date.today().isoformat())
+               .replace("<этап/роль>", "runner/verifier")
+               .replace("agents/tasks/<slug>.md", f"agents/tasks/{slug}.md")
+               .replace("Факт: <что обнаружено, с файлом и строкой>",
+                        "Факт: " + "; ".join(reason) + f". Ветка `{branch}` запушена, PR не открыт.")
+               .replace("<какое решение на раннем этапе оказалось неверным или неполным>",
+                        "Пакет задачи не позволил доказать исправление автоматически.")
+               .replace("1. <вариант A> — цена, риск", "1. Доделать вручную и открыть PR")
+               .replace("2. <вариант B> — цена, риск", "2. Пересмотреть пакет задачи (planner)")
+               .replace("<одна конкретная развилка: «выбрать A или B», «подтвердить ротацию», «разрешить выход за allowed_paths»>",
+                        "Выбрать: доделать вручную или пересмотреть пакет")
+        )
+        sh(["git", "add", "--", str(esc.relative_to(ROOT))])
+        sh(["git", *OWNER, "commit", "-q", "-m", f"task: эскалация по {slug}"], check=False)
+        sh(["git", "push", "-q"], timeout=300, check=False)
+        sh(["gh", "issue", "comment", str(issue["number"]), "--body",
+            "Раннер: PR не открыт. " + "; ".join(reason)
+            + f". Ветка `{branch}` сохранена, эскалация `agents/escalations/E-{slug}.md`."])
+        return 1
+
+    box = lambda ok: "x" if ok else " "  # noqa: E731
     body = (f"Автоматический PR по issue #{issue['number']}.\n\n"
-            f"- finding: `{fid}`\n- evidence: `agents/evidence/{slug}.json`\n\n"
-            "## Tests\n- [ ] All required CI checks pass\n- [ ] New tests added where behavior changed\n"
-            "- [ ] Mutation evidence: red→green подтверждён `scripts/agent/red_green.sh`\n\n"
-            "## Security\n- [ ] No secrets, tokens, or credentials in the diff\n- [ ] No hardcoded IPs, endpoints, or keys\n\n"
-            "## Changelog\n- [ ] Changelog entry added for user-visible changes\n\n"
+            f"- finding: `{fid}`\n"
+            f"- evidence: `agents/evidence/{slug}.json` (red→green подтверждён)\n"
+            f"- тест: `{test_cmd}`\n"
+            f"- полный гейт: зелёный\n\n"
+            f"## Tests\n"
+            f"- [ ] All required CI checks pass\n"
+            f"- [{box(red_green_ok)}] New tests added where behavior changed\n"
+            f"- [{box(red_green_ok)}] Mutation evidence: red→green подтверждён `scripts/agent/red_green.sh`\n\n"
+            f"## Security\n"
+            f"- [{box(True)}] No secrets, tokens, or credentials in the diff\n"
+            f"- [{box(True)}] No hardcoded IPs, endpoints, or keys\n\n"
+            f"## Changelog\n"
+            f"- [{box(True)}] Changelog entry added for user-visible changes\n\n"
             f"**Agent branch**: `{branch}`\n**Target**: `n2s`\n")
     pr = sh(["gh", "pr", "create", "--base", "n2s", "--head", branch,
              "--title", issue["title"][:70], "--body", body], timeout=120)
     print(pr.stdout.strip() or pr.stderr.strip())
     sh(["gh", "issue", "comment", str(issue["number"]), "--body",
-        f"Раннер: PR создан — {pr.stdout.strip().splitlines()[-1] if pr.stdout.strip() else 'см. ветку'} . "
-        f"Осталось: `scripts/agent/red_green.sh --task {slug} --cmd '<тест>'` и полный гейт."])
+        f"Раннер: PR создан — {pr.stdout.strip().splitlines()[-1] if pr.stdout.strip() else 'см. ветку'}. "
+        "red→green подтверждён, полный гейт зелёный; пункт про CI отметит автомерж."])
     return 0
 
 

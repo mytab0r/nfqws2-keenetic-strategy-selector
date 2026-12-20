@@ -5,7 +5,10 @@ blocker с owner из конвейера (planner/implementer/verifier/integrato
 issue с меткой `agent:queue` (её забирает scripts/agent/runner.py).
 blocker с owner=human → issue с меткой `needs-owner` (агент не трогает).
 
-  python3 scripts/agent/queue_issue.py [--dry-run] [--report agents/audit-report.json]
+  python3 scripts/agent/queue_issue.py [--dry-run] [--include-warn] [--report ...]
+
+--include-warn добавляет в очередь и warn-находки для агентских владельцев:
+иначе они копятся в отчёте и не квитируются (очередь пуста, агенты простаивают).
 """
 from __future__ import annotations
 
@@ -68,12 +71,15 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--report", default=str(ROOT / "agents" / "audit-report.json"))
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--include-warn", action="store_true",
+                    help="ставить в очередь и warn-находки агентских владельцев")
     args = ap.parse_args()
 
     report = json.loads(Path(args.report).read_text())
-    blockers = [f for f in report["findings"] if f["severity"] == "blocker"]
+    wanted = {"blocker"} | ({"warn"} if args.include_warn else set())
+    blockers = [f for f in report["findings"] if f["severity"] in wanted]
     if not blockers:
-        print("блокеров нет — очередь не пополняется")
+        print(f"находок уровня {sorted(wanted)} нет — очередь не пополняется")
         return 0
 
     for name, color in LABELS.items():

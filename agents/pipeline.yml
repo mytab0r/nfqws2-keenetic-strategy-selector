@@ -49,6 +49,15 @@ stages:
     produces: [agents/evidence/<slug>.json]
     gate: "scripts/agent/red_green.sh --task <slug> --cmd '<тест>' && scripts/agent/check.sh"
     on_fail: escalate
+    note: "Выполняется автоматически в scripts/agent/runner.py: TEST_CMD из ответа агента → red_green → полный гейт. Красный результат = PR не открывается, пишется эскалация."
+
+  - id: review
+    role: agents/roles/reviewer.md
+    runner: llm            # другая модель, чем implementer; read-only
+    consumes: [diff ветки task/<slug>, agents/evidence/<slug>.json, docs/contracts.md]
+    produces: [вердикт в PR: APPROVE | CHANGES]
+    gate: "вердикт обязателен до мержа"
+    on_fail: retry_once
 
   - id: integrate
     role: agents/roles/integrator.md

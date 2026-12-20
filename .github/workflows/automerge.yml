@@ -43,8 +43,14 @@ jobs:
           fi
 
           body=$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH")
-          if printf '%s\n' "$body" | grep -Eq '^[[:space:]]*[-*+][[:space:]]+\[ \]'; then
-            summary "Automerge skipped: PR checklist has unchecked items."
+          # Пункт «All required CI checks pass» проставляет сам автомерж после того,
+          # как проверки стали зелёными: до создания PR он физически не может быть
+          # отмечен. Поэтому он не блокирует ожидание, но остальные пустые пункты — да.
+          remaining=$(printf '%s\n' "$body" | grep -E '^[[:space:]]*[-*+][[:space:]]+\[ \]' \
+            | grep -v 'All required CI checks pass' || true)
+          if [ -n "$remaining" ]; then
+            summary "Automerge skipped: PR checklist has unchecked items:"
+            printf '%s\n' "$remaining" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -91,6 +97,16 @@ jobs:
             if [ -z "$pending" ]; then
               mergeable=$(jq -r '.mergeable // "null"' <<<"$pr")
               if [ "$mergeable" = "true" ]; then
+                # Отмечаем пункт про CI: проверки зелёные, это подтверждено выше.
+                fresh_body=$(gh api "repos/$REPO/pulls/$PR" --jq '.body // ""')
+                if printf '%s\n' "$fresh_body" | grep -qE '^[[:space:]]*[-*+][[:space:]]+\[ \] All required CI checks pass'; then
+                  ticked=$(printf '%s\n' "$fresh_body" \
+                    | sed -E 's/^([[:space:]]*[-*+][[:space:]]+)\[ \] All required CI checks pass/\1[x] All required CI checks pass/')
+                  printf '%s\n' "$ticked" > /tmp/pr-body.md
+                  gh api -X PATCH "repos/$REPO/pulls/$PR" -F body=@/tmp/pr-body.md >/dev/null \
+                    && summary "Automerge: отметил пункт «All required CI checks pass»." \
+                    || summary "Automerge: не удалось отметить пункт про CI (продолжаю мерж)."
+                fi
                 merge_err=""
                 if ! merge_err=$(gh api -X PUT "repos/$REPO/pulls/$PR/merge" \
                   -f sha="$HEAD_SHA" -f merge_method=squash 2>&1); then

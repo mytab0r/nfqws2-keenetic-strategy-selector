@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Панель прогресса: собирает STATUS.md из фактов репозитория и GitHub.
+
+  python3 scripts/agent/status.py             # переписать STATUS.md и напечатать
+  python3 scripts/agent/status.py --stdout    # только напечатать
+  python3 scripts/agent/status.py --publish   # + обновить GitHub Issue с меткой `status`
+
+GitHub-issue — публичная панель: одна issue, тело перезаписывается каждой
+генерацией. Так прогресс виден с телефона без доступа к proxmox.
+
+Источники: agents/audit-report.json, git, openspec/changes/*/tasks.md,
+agents/memory/lessons.md, agents/escalations/*.md, GitHub Issues/PR/Releases.
+Работает без сети (GitHub-часть деградирует до «н/д»).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "STATUS.md"
+
+
+def sh(cmd: list[str], timeout: int = 40) -> str:
+    try:
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def read_json(p: Path) -> dict:
+    try:
+        return json.loads(p.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def git_state() -> dict:
+    head = sh(["git", "rev-parse", "--short", "HEAD"])
+    subject = sh(["git", "log", "-1", "--format=%s"])
+    dirty = bool(sh(["git", "status", "--porcelain"]))
+    behind = sh(["git", "rev-list", "--count", "HEAD..origin/n2s"])
+    today = sh(["git", "log", "--since=24 hours ago", "--oneline"]).splitlines()
+    return {"head": head, "subject": subject, "dirty": dirty,
+            "behind": int(behind) if behind.isdigit() else 0, "commits_24h": len(today)}
+
+
+def audit_section() -> list[str]:
+    rep = read_json(ROOT / "agents" / "audit-report.json")
+    if not rep:
+        return ["## Аудит", "", "_нет `agents/audit-report.json` — запустить `python3 scripts/agent/audit.py`_", ""]
+    c = rep.get("counts", {})
+    lines = ["## Аудит (детерминированный)", "",
+             f"Сформирован: `{rep.get('generated_at', '?')}`, голова `{rep.get('head', '?')}` — "
+             f"**blocker {c.get('blocker', 0)}**, warn {c.get('warn', 0)}, info {c.get('info', 0)}", ""]
+    warns = [f for f in rep.get("findings", []) if f.get("severity") in ("blocker", "warn")]
+    if warns:
+        lines += ["| Важность | Находка | Где | Владелец |", "|---|---|---|---|"]
+        for f in warns:
+            lines.append(f"| {f['severity']} | `{f['id']}` — {f['hint'][:90]} | `{f['where'][:60]}` | {f['owner']} |")
+        lines.append("")
+    return lines
+
+
+def queue_section() -> list[str]:
+    lines = ["## Очередь и вопросы владельцу", ""]
+    q = sh(["gh", "issue", "list", "--state", "open", "--label", "agent:queue",
+            "--json", "number,title", "--jq", ".[] | \"#\\(.number) \\(.title)\""])
+    h = sh(["gh", "issue", "list", "--state", "open", "--label", "needs-owner",
+            "--json", "number,title", "--jq", ".[] | \"#\\(.number) \\(.title)\""])
+    prs = sh(["gh", "pr", "list", "--state", "open", "--json", "number,title",
+              "--jq", ".[] | \"#\\(.number) \\(.title)\""])
+    for title, val in (("агент берёт сам (`agent:queue`)", q),
+                       ("нужно решение владельца (`needs-owner`)", h),
+                       ("открытые PR", prs)):
+        items = [l for l in val.splitlines() if l.strip()]
+        lines.append(f"**{title}:** {len(items)}")
+        lines += [f"- {i}" for i in items[:10]] or ["- —"]
+        lines.append("")
+    return lines
+
+
+def escalations_section() -> list[str]:
+    d = ROOT / "agents" / "escalations"
+    open_esc = []
+    if d.is_dir():
+        for f in sorted(d.glob("E-*.md")):
+            txt = f.read_text(errors="ignore")
+            if re.search(r"STATUS:\s*OPEN", txt):
+                first = next((l for l in txt.splitlines() if l.startswith("#")), f.name)
+                open_esc.append(f"{f.name}: {first.lstrip('# ').strip()}")
+    lines = ["## Эскалации (нужно решение)", ""]
+    if open_esc:
+        lines += [f"- `{e}`" for e in open_esc]
+    else:
+        lines.append("Открытых нет.")
+    lines.append("")
+    return lines
+
+
+def openspec_section() -> list[str]:
+    base = ROOT / "openspec" / "changes"
+    lines = ["## Изменения (openspec)", "", "| Change | Задач | Закрыто | Прогресс |", "|---|---|---|---|"]
+    if base.is_dir():
+        for d in sorted(p for p in base.iterdir() if p.is_dir()):
+            t = d / "tasks.md"
+            if not t.is_file():
+                continue
+            txt = t.read_text(errors="ignore")
+            done = len(re.findall(r"^\s*- \[x\]", txt, re.M))
+            total = done + len(re.findall(r"^\s*- \[ \]", txt, re.M))
+            pct = int(100 * done / total) if total else 0
+            bar = "█" * (pct // 10) + "░" * (10 - pct // 10)
+            lines.append(f"| `{d.name}` | {total} | {done} | `{bar}` {pct}% |")
+    lines.append("")
+    return lines
+
+
+def lessons_section() -> list[str]:
+    p = ROOT / "agents" / "memory" / "lessons.md"
+    txt = p.read_text(errors="ignore") if p.is_file() else ""
+    ids = re.findall(r"^## (L-\d+)\s*(.*)$", txt, re.M)
+    lines = ["## Память (уроки)", "", f"Всего уроков: **{len(ids)}**", ""]
+    for lid, title in ids[-3:]:
+        lines.append(f"- `{lid}` {title.strip()}")
+    lines.append("")
+    return lines
+
+
+def release_section() -> list[str]:
+    tag = sh(["git", "describe", "--tags", "--abbrev=0"])
+    rel = sh(["gh", "release", "list", "--limit", "1", "--json", "tagName,publishedAt,isDraft",
+              "--jq", '.[0] | "\\(.tagName) (draft=\\(.isDraft), \\(.publishedAt))"'])
+    lines = ["## Релиз", "", f"- последний тег в репозитории: `{tag or '—'}`",
+             f"- последний релиз GitHub: {rel or 'н/д'} (нужен токен/сеть)", ""]
+    return lines
+
+
+def publish(text: str) -> None:
+    """Обновляет единственную issue с меткой `status` (создаёт при отсутствии)."""
+    sh(["gh", "label", "create", "status", "--color", "1d76db",
+        "--description", "Панель прогресса (генерируется status.py)"])
+    num = sh(["gh", "issue", "list", "--state", "open", "--label", "status",
+              "--json", "number", "--jq", ".[0].number // empty"])
+    body_file = ROOT / ".status-issue.md"
+    body_file.write_text(text)
+    if num.strip().isdigit():
+        r = sh(["gh", "issue", "edit", num.strip(), "--body-file", str(body_file)])
+        print(f"issue #{num.strip()} обновлена")
+    else:
+        r = sh(["gh", "issue", "create", "--title", "STATUS — панель прогресса",
+                "--body-file", str(body_file), "--label", "status"])
+        print(f"issue создана: {r}")
+    body_file.unlink(missing_ok=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--stdout", action="store_true")
+    ap.add_argument("--publish", action="store_true", help="обновить GitHub Issue с меткой status")
+    args = ap.parse_args()
+
+    g = git_state()
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    head_url = "https://github.com/mytab0r/nfqws2-keenetic-strategy-selector/commit/" + g["head"]
+
+    lines = [
+        "# STATUS — панель прогресса",
+        "",
+        f"> Генерируется `scripts/agent/status.py` в {now}. Руками не править.",
+        f"> Цель проекта и критерии готовности — `docs/goal.md`.",
+        "",
+        "## Гейт и репозиторий",
+        "",
+        f"- коммит: [`{g['head']}`]({head_url}) — {g['subject']}",
+        f"- рабочее дерево: {'ГРЯЗНОЕ (чужие правки)' if g['dirty'] else 'чистое'}",
+        f"- отставание от `origin/n2s`: {g['behind']} коммитов",
+        f"- коммитов за 24 часа: {g['commits_24h']}",
+        "- полный гейт: `scripts/agent/check.sh` (локально) / `ci.yml` (PR)",
+        "",
+    ]
+    lines += audit_section()
+    lines += queue_section()
+    lines += escalations_section()
+    lines += openspec_section()
+    lines += lessons_section()
+    lines += release_section()
+
+    text = "\n".join(lines).rstrip() + "\n"
+    if not args.stdout:
+        OUT.write_text(text)
+        print(f"записано: {OUT} ({len(text)} байт)")
+    else:
+        print(text)
+    if args.publish:
+        publish(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

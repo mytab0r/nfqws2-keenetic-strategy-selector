@@ -126,6 +126,20 @@ scripts/agent/check.sh          # полный: + cargo fmt/clippy/compact-check
 Документы, коммиты, отчёты — по-русски. Термины кода (имена функций, пути,
 флаги) не переводить.
 
+## 10. Где смотреть прогресс
+
+| Что | Где |
+|---|---|
+| Цель и критерии готовности | `docs/goal.md`, контекст — `openspec/project.md` |
+| Панель прогресса (гейт, очередь, эскалации, openspec, уроки, релиз) | `python3 scripts/agent/status.py` → `STATUS.md`; публикуется в GitHub Issue с меткой `status` |
+| Очередь задач для агента | GitHub Issues с меткой `agent:queue` |
+| Вопросы, требующие решения владельца | GitHub Issues с меткой `needs-owner`, `agents/escalations/E-*.md` (`STATUS: OPEN`) |
+| Память и экспертиза | `agents/memory/lessons.md`, `agents/memory/decisions/` |
+| Доказательства тестов | `agents/evidence/<slug>.json` |
+| Находки аудита | `agents/audit-report.json` |
+
+Хочешь понять «что сейчас происходит» — запусти `status.py`, не спрашивай.
+
 ---
 
 ### Архив старых указаний (историческая часть, не удалено намеренно)

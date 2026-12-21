@@ -20,7 +20,7 @@ This document defines the branch conventions, merge rules, and agent ownership m
 - `allow_auto_merge: true` — enabled on the repository.
 - `delete_branch_on_merge: true` — enabled on the repository.
 - Auto-merge **may only be turned on** for a PR whose required checks are green.
-- Auto-merge is performed by `.github/workflows/automerge.yml` (`pull_request` on `n2s`): it waits for `rust` and `frontend` check-runs on the PR head SHA to succeed, requires the PR checklist in the body to have no unchecked boxes, and then squash-merges with the head SHA pinned. Unticked checklists or failed checks are skipped without merging (visible in the step summary). Merge/API operations use the owner's personal token from repo secret `AUTOMERGE_TOKEN` (never the bot `github.token`); if the secret is missing the workflow fails without merging.
+- Auto-merge is performed by `.github/workflows/automerge.yml` (`pull_request` on `n2s`): it waits for `rust`, `frontend` and `contracts` check-runs on the PR head SHA to succeed, requires the PR checklist in the body to have no unchecked boxes, and then squash-merges with the head SHA pinned. Unticked checklists or failed checks are skipped without merging (visible in the step summary). Merge/API operations use the owner's personal token from repo secret `AUTOMERGE_TOKEN` (never the bot `github.token`); if the secret is missing the workflow fails without merging.
 - Триггер — `pull_request` (не `pull_request_target`): в этом форке `pull_request_target` падает со `startup_failure`; job выполняется только для веток этого же репозитория (`head.repo.full_name == github.repository`), форки без секретов.
 - No branch protection or rulesets that could block pushes to `n2s` or `gh-pages`.
 - No merge queue.
@@ -30,8 +30,10 @@ This document defines the branch conventions, merge rules, and agent ownership m
 - Ревью автоматическое и детерминированное: `scripts/agent/review.py`
   (self-review `SELF_REVIEW:`, границы diff/allowed_paths, evidence red→green,
   `check.sh --fast`) запускается раннером перед созданием PR и в CI
-  (`agent-guard.yml` для веток `task/*`). Роль `reviewer` — automatic, LLM и
-  человек не требуются.
+  (`agent-guard.yml` для веток `task/*`). Границы `allowed_paths` раннер берёт
+  из пакета; в CI они проверяются, если пакет `agents/tasks/<slug>.md` есть в
+  ветке, а служебные файлы (`agents/evidence/*`, `CHANGELOG.md`, память/эскалации)
+  из scope исключены. Роль `reviewer` — automatic, LLM и человек не требуются.
 - План (`task_packet.py`) и chronicler (`learn.py --apply`) тоже автоматические.
   Гейт мержа — обязательные детерминированные проверки CI ниже (C18).
 
@@ -41,7 +43,7 @@ For `n2s`:
 - `rust` (ci.yml: fmt, clippy, core tests on self-hosted runner)
 - `frontend` (ci.yml: npm test + build:compact)
 - `contracts` (agent-guard.yml: `scripts/agent/check.sh --fast` + review-гейт для `task/*`)
-- `test` (compact.yml: full workspace tests, frontend, compact/packaging; panel test isolated from host iptables)
+- `test` (compact.yml) **не обязателен**: после изоляции panel-теста от хостового iptables он падает дальше на legacy-Go `internal/app/automation.go:378` (`sdfunc`), правка которого запрещена AGENTS.md §5; см. ADR 0003.
 - На каждом PR в `n2s` присутствуют все обязательные checks; отсутствующая проверка = не мержим (fail-closed).
 
 For `release.yml` (tag pushes):

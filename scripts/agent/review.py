@@ -40,6 +40,17 @@ def _text(raw: str) -> str:
         pass
     return raw
 
+SERVICE_PREFIXES = ("agents/evidence/", "agents/memory/", "agents/escalations/", "agents/tasks/")
+SERVICE_FILES = ("CHANGELOG.md",)
+
+def allowed_from_packet(root: Path, slug: str) -> str:
+    try:
+        text = (root / "agents" / "tasks" / f"{slug}.md").read_text()
+    except OSError:
+        return ""
+    m = re.search(r"\*\*allowed_paths:\*\*\s*`([^`]+)`", text)
+    return m.group(1).strip() if m else ""
+
 def validate_files(root: Path, files: list[str], allowed: str = "") -> list[str]:
     errors: list[str] = []
     allowed = (allowed or "").strip().strip("/")
@@ -48,7 +59,8 @@ def validate_files(root: Path, files: list[str], allowed: str = "") -> list[str]
             if rx.search(f):
                 errors.append(f"{f}: запрещённый путь ({why})")
                 break
-        if allowed and not (f == allowed or f.startswith(allowed + "/")):
+        if allowed and not (f == allowed or f.startswith(allowed + "/")) \
+                and not f.startswith(SERVICE_PREFIXES) and f not in SERVICE_FILES:
             errors.append(f"{f}: вне allowed_paths `{allowed}`")
     return errors
 
@@ -76,13 +88,14 @@ def self_review_source(root: Path, slug: str, agent_log: str = "") -> str:
         log = root / log
     if agent_log and log.is_file():
         raw = log.read_text(errors="ignore")
-    if not raw:
-        try:
-            value = json.loads((root / "agents" / "evidence" / f"{slug}.json").read_text()).get("self_review", "")
-            if isinstance(value, str) and value.strip():
-                raw = "SELF_REVIEW: " + value.strip()
-        except (OSError, ValueError):
-            raw = ""
+    if raw and SELF_REVIEW_RE.search(_text(raw)):
+        return raw
+    try:
+        value = json.loads((root / "agents" / "evidence" / f"{slug}.json").read_text()).get("self_review", "")
+        if isinstance(value, str) and value.strip():
+            return "SELF_REVIEW: " + value.strip()
+    except (OSError, ValueError):
+        pass
     return raw
 
 def changed_files(root: Path, base: str) -> list[str]:
@@ -111,7 +124,8 @@ def main() -> int:
     args = ap.parse_args()
     root = Path(args.root)
     errors: list[str] = []
-    errors += validate_files(root, changed_files(root, args.base), args.allowed)
+    allowed = args.allowed.strip() or allowed_from_packet(root, args.slug)
+    errors += validate_files(root, changed_files(root, args.base), allowed)
     errors += validate_evidence(root, args.slug)
     raw = self_review_source(root, args.slug, args.agent_log)
     if not validate_self_review(raw):

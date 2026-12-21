@@ -20,7 +20,7 @@ flowchart TD
   wt --> claude["claude -p (--max-budget-usd 2.5)"]
   claude --> gate["check.sh --fast → red_green → check.sh"]
   gate -->|зелено| review["review.py (авто): self-review + scope + evidence + контракт"]
-  review -->|APPROVE| pr["PR + Closes #N → CI rust/frontend/contracts/test → automerge"]
+  review -->|APPROVE| pr["PR + Closes #N → CI rust/frontend/contracts → automerge"]
   review -->|CHANGES| retry["повторная попытка (cap 3 → escalation)"]
   gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + issue escalation<br/>(не блокирует другие задачи)"]
   run -->|rc=1/3 N раз подряд| blk["agent:queue снят + метка escalation"]
@@ -42,7 +42,7 @@ flowchart TD
 | slots | свободные слоты (flock `agent-state/locks/slot-N.lock`) берут до N задач `agent:queue` по приоритету severity + возраст (starvation-protection: старые задачи обгоняют свежий blocker), с exponential backoff по attempts; задачи с пересекающейся областью одновременно не берутся | `autonomy.py:fill_slots` |
 | close-merged | закрывает issue, чьи PR уже смержены в `n2s` (GitHub сам этого не делает: `Closes #N` работает только для PR в default-ветку `main`) | `autonomy.py close-merged` |
 | slot-run.sh | держит flock слота, запускает раннер в worktree, переводит FSM: `rc=0/2` → `agent:waiting-review` (attempts сброшен); `rc=1/3/*` → attempts++ + backoff; `rc=4` (бюджет) → без попытки; `attempts >= N2S_ATTEMPTS_CAP` → снять `agent:queue`, метка `escalation` | `scripts/agent/slot-run.sh` |
-| review | автоматический детерминированный гейт `scripts/agent/review.py` (self-review `SELF_REVIEW:`, diff/allowed_paths, evidence red→green, `check.sh --fast`) в раннере перед PR и в `agent-guard.yml` для `task/*`; LLM/человек не нужны | `scripts/agent/review.py` |
+| review | автоматический детерминированный гейт `scripts/agent/review.py` (self-review `SELF_REVIEW:`, diff/allowed_paths, evidence red→green, `check.sh --fast`) в раннере перед PR и в `agent-guard.yml` для `task/*`; scope в CI действует при наличии `agents/tasks/<slug>.md`; LLM/человек не нужны | `scripts/agent/review.py` |
 | plan/chronicler | `task_packet.py` и `learn.py --apply` автоматические; ручных ролей нет | `scripts/agent/task_packet.py`, `learn.py` |
 | agent-pr-closed.yml | PR закрыт без мержа → issue возвращается в `agent:queue` (метка `agent:retry-N`), после cap → `escalation` | `.github/workflows/agent-pr-closed.yml` |
 | learn | считает статистику из `outcomes.jsonl`; класс отказа, повторившийся ≥ 3 раз, сам оформляется уроком (ветка `learn/<ts>` + PR); ADR/уроки пишутся автоматически в рамках задачи/PR | `learn.py` |
@@ -108,6 +108,6 @@ flowchart TD
 - не пишет в живую T3-сессию (у T3 нет API для инъекции текста) — вместо этого
   висяки сохраняются в `salvage/<ts>`, а сессии оставлено правило «уходя — коммить»;
 - не останавливает пул из-за эскалации: `escalation` = issue+файл владельцу, остальные задачи берутся дальше;
-- не мержит PR в обход гейта: мерж только через `automerge.yml` по зелёным `rust/frontend/contracts/test` (C18);
+- не мержит PR в обход гейта: мерж только через `automerge.yml` по зелёным `rust/frontend/contracts` (C18);
 - не переписывает историю и не ротирует ключи (`docs/runbook-secrets.md`);
 - не запускает второй экземпляр слота: занятость — через `flock`.

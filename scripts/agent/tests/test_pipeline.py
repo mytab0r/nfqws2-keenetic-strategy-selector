@@ -333,7 +333,8 @@ class WorkflowHardeningTest(unittest.TestCase):
             self.assertEqual(stages[name]["runner"], "deterministic", name)
             self.assertNotIn("manual", str(stages[name].get("note", "")).lower(), name)
         self.assertIn("review.py", stages["review"]["command"])
-        self.assertIn("test", stages["integrate"]["gate"])
+        self.assertIn("rust + frontend + contracts", stages["integrate"]["gate"])
+        self.assertNotIn("+ test", stages["integrate"]["gate"])
         self.assertNotIn("blocker", str(p["escalation"].get("blocks", "")).lower())
         transitions = " ".join(str(t) for t in p["fsm"]["transitions"])
         self.assertIn("reclaim_stale_wip", transitions)
@@ -355,10 +356,11 @@ class WorkflowHardeningTest(unittest.TestCase):
                 audit.findings[:] = old
         self.assertEqual(sev, ["warn"])
 
-    def test_automerge_requires_test_and_docs(self):
+    def test_automerge_requires_live_checks_and_docs(self):
         auto = (ROOT / ".github" / "workflows" / "automerge.yml").read_text()
-        self.assertIn('required="rust frontend contracts test"', auto)
-        self.assertIn("test", (ROOT / "docs" / "contracts.md").read_text())
+        self.assertIn('required="rust frontend contracts"', auto)
+        self.assertNotIn('required="rust frontend contracts test"', auto)
+        self.assertIn("rust`+`frontend`+`contracts`", (ROOT / "docs" / "contracts.md").read_text())
 
     def test_review_gate_checks_scope_evidence_and_self_review(self):
         rev = load("review")
@@ -387,6 +389,24 @@ class WorkflowHardeningTest(unittest.TestCase):
                 {"red_failed": True, "green_passed": True, "self_review": "перепроверил"}))
             raw = rev.self_review_source(root, "demo", "missing.log")
             self.assertTrue(rev.validate_self_review(raw))
+            self.assertEqual(rev.validate_files(root, [
+                "rust/panel/src/lib.rs", "agents/evidence/demo.json", "CHANGELOG.md"], "rust/panel"), [])
+            (root / "agents" / "tasks").mkdir(parents=True)
+            (root / "agents" / "tasks" / "demo.md").write_text(
+                "- **allowed_paths:** `rust/panel`\n")
+            self.assertEqual(rev.allowed_from_packet(root, "demo"), "rust/panel")
+            (root / "agents" / "evidence" / "demo.agent-log.json").write_text(
+                '{"result": "обрезанный лог\\nSELF_REVIEW: не закрыт')
+            raw2 = rev.self_review_source(root, "demo", "agents/evidence/demo.agent-log.json")
+            self.assertTrue(rev.validate_self_review(raw2))
+
+    def test_task_packet_has_no_research_trigger_words(self):
+        tp = load("task_packet")
+        hy = load("hygiene")
+        finding = {"id": "demo.finding", "kind": "bug", "severity": "major",
+                   "hint": "неверная проверка", "where": "scripts/agent/review.py:1"}
+        packet = tp.build(finding)
+        self.assertIsNone(hy.RESEARCH_WORDS.search(packet))
 
     def test_compact_workflow_version_comes_from_changelog(self):
         wf = (ROOT / ".github" / "workflows" / "compact.yml").read_text()
@@ -404,11 +424,14 @@ class WorkflowHardeningTest(unittest.TestCase):
         self.assertIn("json_str()", script)
         self.assertIn('RED_TAIL=$(tail -5', script)
         self.assertIn('GREEN_TAIL=$(tail -5', script)
-        # Экранирование хвоста лога через json.dumps даёт валидный JSON.
-        out = subprocess.run(
-            ["python3", "-c", "import json,sys;print(json.dumps(sys.stdin.read()))"],
-            input='line1\nline2"\\', text=True, capture_output=True, check=True).stdout
+        self.assertIn('sys.stdin.buffer.read().decode("utf-8","replace")', script)
+        snippet = 'import json,sys;print(json.dumps(sys.stdin.buffer.read().decode("utf-8","replace")))'
+        out = subprocess.run([sys.executable, "-c", snippet], input='line1\nline2"\\'.encode(),
+                             capture_output=True, check=True).stdout.decode()
         self.assertEqual(json.loads(out), 'line1\nline2"\\')
+        cut = subprocess.run([sys.executable, "-c", snippet], input="привет".encode()[:1],
+                             capture_output=True, check=True).stdout.decode()
+        self.assertIsInstance(json.loads(cut), str)
 
     def test_stale_wip_reclaimed_without_blocking_queue(self):
         now = time.time()

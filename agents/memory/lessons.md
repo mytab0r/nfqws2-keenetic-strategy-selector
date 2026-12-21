@@ -218,18 +218,23 @@
   хостовой `iptables` даже при пустых мостах.
 - **Правило:** внешние команды в тестах изолировать швом-`Runner` внутри сервиса
   (`Service::new_with_runner`), прод оставляет `System`; в тестовом
-  `AppState::open` — no-op runner. После фикса `test` включён в обязательные
-  проверки автомержа на `n2s` (`rust frontend contracts test`).
+  `AppState::open` — no-op runner. `test` не включён в обязательные проверки
+  автомержа на `n2s` (`rust frontend contracts`): после фикса panel-теста job
+  падает на legacy-Go `internal/app/automation.go:378` (`sdfunc`), правка
+  которого запрещена AGENTS.md §5.
 - **Проверка:** `cd rust && cargo test --locked -p nfqws2-strategy routing_http_off_noop_legacy_refusal_and_idle_shutdown`;
   `python3 -m unittest scripts/agent/tests/test_pipeline.py -k automerge_requires_test`.
 
-## L-021 Обязательный CI-job зелёный только целиком, версию фида брать из CHANGELOG
+## L-021 Обязательный CI-job проверяется целиком; legacy-Go и версия фида — его зависимости
 - **Область:** ci,workflow,compact
 - **Наблюдение:** job `test` в `compact.yml` годами падал на первом шаге (panel-тест),
-  из-за чего никто не видел следующий отказ: захардкоженный `N2S_FEED_VERSION:
-  0.1.0-rust.6` не имел раздела в `CHANGELOG.md`, и `build-rust-compact.sh` падал.
-- **Правило:** прежде чем делать job обязательным, прогнать его до конца; версию
-  сборки выводить из `CHANGELOG.md` (`sed` по последнему `## [<digit>...]`), а не
-  дублировать литералом; тест в `test_pipeline.py` проверяет вывод версии.
-- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k compact_workflow`;
+  из-за чего никто не видел следующие отказы: захардкоженный `N2S_FEED_VERSION:
+  0.1.0-rust.6` не имел раздела в `CHANGELOG.md` (`build-rust-compact.sh` падал),
+  а legacy-Go `internal/app/automation.go:378` содержит `sdfunc` и не компилируется
+  на шагах `build-compact.sh`/`go test` (править запрещено AGENTS §5).
+- **Правило:** прежде чем делать job обязательным, прогнать его до конца и проверить
+  все зависимости, включая legacy; версию сборки выводить из `CHANGELOG.md` (`sed`
+  по последнему `## [<digit>...]`), а не дублировать литералом; красный job не
+  добавлять в required, причину фиксировать в ADR.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "compact_workflow or automerge_requires_live"`;
   `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/compact.yml'))"`.

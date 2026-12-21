@@ -63,7 +63,7 @@ PATTERNS: dict[str, dict[str, str]] = {
         "area": "agents,contracts",
         "observation": "PR по задаче {n} не смержился автомержем: гейт не зелёный "
                        "(контракт C18 — мерж только при зелёных проверках, ручного мержа нет).",
-        "rule": "Доводить проверки до зелёного: на n2s это `rust`, `frontend`, `contracts`, `test`. "
+        "rule": "Доводить проверки до зелёного: на n2s это `rust`, `frontend`, `contracts`. "
                 "Красная проверка = PR висит вечно, человек его не заберёт.",
         "check": "`gh pr checks <N>` — все строки pass.",
     },

@@ -48,7 +48,7 @@ GREEN_PASSED=false; [ "$GREEN_RC" -eq 0 ] && GREEN_PASSED=true
 
 mkdir -p agents/evidence
 JSON="agents/evidence/${TASK}.json"
-json_str() { python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))'; }
+json_str() { python3 -c 'import json,sys;print(json.dumps(sys.stdin.buffer.read().decode("utf-8","replace")))'; }
 CMD_JSON=$(printf '%s' "$CMD" | json_str)
 RED_TAIL=$(tail -5 /tmp/rg-red.log 2>/dev/null | head -c 400 | json_str)
 GREEN_TAIL=$(tail -5 /tmp/rg-green.log 2>/dev/null | head -c 400 | json_str)

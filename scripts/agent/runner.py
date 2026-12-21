@@ -219,10 +219,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("\nзапуск: --apply")
         return 0
 
-    if sh(["git", "rev-parse", "--verify", branch]).returncode == 0:
-        print(f"ветка {branch} уже существует — сначала закройте/удалите её (rc=3)", file=sys.stderr)
-        return 3
-
     # --- бюджет на сутки: не запускаем LLM, если дневной лимит уже выбран
     spent = spend_today()
     if spent >= DAILY_BUDGET:

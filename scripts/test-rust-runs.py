@@ -56,7 +56,7 @@ def check(panel, worker, root):
 
     with instance() as fetch:
         caps = api(fetch, "/api/runs/capabilities")
-        assert caps["modes"] == ["current_https"] and caps["installed"]
+        assert "current_https" in caps["modes"] and set(caps["modes"]) <= {"current_https", "strategy_matrix"} and caps["installed"]
         saved = api(fetch, "/api/lists", {"name": "Local fixture", "domains": ["ok.test", "reject.test"]})
         started = launch(fetch, list_id=saved["id"])
         report = wait_for(lambda: finished(fetch, started["id"]))

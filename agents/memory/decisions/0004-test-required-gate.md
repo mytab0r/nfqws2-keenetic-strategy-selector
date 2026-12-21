@@ -40,3 +40,4 @@
 - `python3 -m unittest scripts/agent/tests/test_pipeline.py` — зелёный.
 - `scripts/agent/check.sh` — полный гейт зелёный.
 - CI job `test` (`.github/workflows/compact.yml`) на PR ветки `task/test-required-gate` — зелёный.
+- Интеграционные скрипты `test-rust-tgws.py`, `test-rust-runs.py`, `test-rust-panel.py` — зелёные локально на release- и compact-release-бинарях (L-024).

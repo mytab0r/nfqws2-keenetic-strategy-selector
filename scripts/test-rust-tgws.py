@@ -1,10 +1,12 @@
 """Exercise the panel and its real TG WS subprocess using only loopback sockets."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
 import socket
 import ssl
+import subprocess
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,19 @@ def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+def invalid_mtproto_header(secret):
+    head = bytearray(range(2, 66))
+    seed = bytes(head[8:56])
+    key = hashlib.sha256(seed[:32] + bytes.fromhex(secret)).hexdigest()
+    plain = bytearray(head)
+    plain[56:60] = b"\0" * 4
+    plain[60:62] = (2).to_bytes(2, "little")
+    encrypted = subprocess.run(
+        ["openssl", "enc", "-aes-256-ctr", "-K", key, "-iv", seed[32:48].hex(), "-nopad"],
+        input=bytes(plain), stdout=subprocess.PIPE, check=True).stdout
+    head[56:64] = encrypted[56:64]
+    return bytes(head)
 
 
 def exercise(panel, directory):
@@ -55,13 +70,23 @@ def exercise(panel, directory):
         api("/config", cfg)
         started = api("/start", {})
         assert started["running"] and started["stats"]["connections"]["total"] == 0
-        # An incomplete handshake is rejected locally before any upstream dial.
+        # EOF before a complete header is not counted as a bad MTProto handshake.
         with socket.create_connection(("127.0.0.1", cfg["port"]), timeout=2):
             pass
         deadline = time.monotonic() + 5
+        while api()["stats"]["connections"]["total"] < 1:
+            if time.monotonic() >= deadline:
+                raise AssertionError("TG WS did not count the closed local connection")
+            time.sleep(0.02)
+        assert api()["stats"]["connections"]["bad"] == 0
+        # A complete header with an invalid tag is rejected and counted as bad.
+        with socket.create_connection(("127.0.0.1", cfg["port"]), timeout=2) as sock:
+            sock.sendall(b"PROXY TCP4 127.0.0.1 127.0.0.1 12345 443\r\n" + invalid_mtproto_header(cfg["secret"]))
+            sock.shutdown(socket.SHUT_WR)
+        deadline = time.monotonic() + 5
         while api()["stats"]["connections"]["bad"] != 1:
             if time.monotonic() >= deadline:
-                raise AssertionError("TG WS did not account for the closed local connection")
+                raise AssertionError("TG WS did not account for the invalid MTProto header")
             time.sleep(0.02)
         with opener.open(f"http://127.0.0.1:{port}/api/dashboard", timeout=10) as response:
             tgws = json.load(response)["tgws"]

@@ -264,3 +264,20 @@
   хардкодить давние релизы. Полный локальный гейт panel-тесты не запускает —
   после правок в `rust/panel` гонять `cargo test -p nfqws2-strategy`.
 - **Проверка:** `cargo test -p nfqws2-strategy --locked --offline` (431 passed).
+
+## L-024 Интеграционные скрипты после миграции Go→Rust сверять с Rust-семантикой
+- **Область:** ci,scripts,panel,tgws,runs
+- **Наблюдение:** job `test` впервые дошёл до `scripts/test-rust-tgws.py` и
+  `scripts/test-rust-runs.py` и упал: скрипты ждали старое Go-поведение
+  (`bad` инкрементится на закрытом сокете без заголовка; `capabilities.modes ==
+  ["current_https"]`), а Rust-панель считает `bad` только для полного
+  невалидного MTProto-заголовка и добавляет режим `strategy_matrix`.
+- **Правило:** при включении job в обязательный гейт прогонять все его
+  интеграционные скрипты локально против release-бинарей; ожидания скриптов
+  сверять с Rust-юнит-тестами и кодом, а не с историческим Go-поведением.
+  В `test-rust-tgws.py` полный невалидный заголовок собирается через
+  `openssl enc -aes-256-ctr` (SHA-256 ключ как в `rust/tgws/src/crypto.rs`).
+- **Проверка:** `python3 scripts/test-rust-tgws.py <release>/nfqws2-strategy`;
+  `python3 scripts/test-rust-runs.py --panel <release>/nfqws2-strategy`;
+  `python3 scripts/test-rust-panel.py --panel <compact-release>/nfqws2-strategy --runs <release>/nfqws2-runs`;
+  `python3 scripts/test-rust-runs.py --panel <compact-release>/nfqws2-strategy --worker <release>/nfqws2-runs`.

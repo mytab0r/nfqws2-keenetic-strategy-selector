@@ -555,6 +555,50 @@ fn standby_transport_keeps_ordinary_host_route_and_requires_mark_if_active() {
 }
 
 #[test]
+fn zone_prefix_carves_out_standby_transport_endpoint_instead_of_blocking_apply() {
+    let (_root, db, _) = setup();
+    let mut doc = nfqws2_awg_profile::read(&db).unwrap();
+    let reserve: std::net::IpAddr = "188.114.97.100".parse().unwrap();
+    doc["servers"][0]["config"]["endpoint"] = json!("162.159.195.50:2408");
+    let mut standby = doc["servers"][0].clone();
+    standby["id"] = json!("warp2");
+    standby["config"]["client_iface"] = json!("awg1");
+    standby["config"]["endpoint"] = json!("188.114.97.100:2408");
+    standby["config"]["client"]["standby"] = json!(true);
+    standby["config"]["routing"]["zones"] = json!([]);
+    doc["servers"].as_array_mut().unwrap().push(standby);
+    doc["routing"]["domain_source"] = json!("dnsproxy");
+    doc["routing"]["killswitch"] = json!(false);
+    let cfg = &mut doc["servers"][0]["config"];
+    cfg["routing"]["zones"] = json!([
+        {"name":"cloudflare","enabled":true,"route":"tunnel","ips":["188.114.96.0/20"]}
+    ]);
+    cfg["client"]["fallback_tunnel_ids"] = json!(["warp2"]);
+    let plan = plan::compile(&doc, None, false).unwrap();
+    assert!(!plan.prefixes.keys().any(|p| p.contains(reserve)));
+    assert!(plan
+        .prefixes
+        .keys()
+        .any(|p| p.contains("188.114.96.1".parse().unwrap())));
+    assert!(plan::resolve(&doc, plan, false, None, |cfg, _iface| {
+        Ok(LivePeer {
+            ipv6_reachable: true,
+            nested_mtu: None,
+            prefer_ordinary: false,
+            nested_transport: None,
+            direct_backup: None,
+            endpoint_predecessor: None,
+            fresh_bound_ipv6_probe: None,
+            active_replacement_peer: None,
+            endpoint: cfg["endpoint"].as_str().unwrap().parse().unwrap(),
+            allowed: vec!["0.0.0.0/0".into()],
+            socket_mark: 0,
+        })
+    })
+    .is_ok());
+}
+
+#[test]
 fn large_keenetic_handoff_adds_dns_with_constant_process_count_and_rejects_foreign_members() {
     let (_root, db, _) = setup();
     let addr = |n: u32| Ipv4Addr::from(u32::from(Ipv4Addr::new(77, 80, 0, 0)) + n);

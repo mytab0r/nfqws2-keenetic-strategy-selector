@@ -982,6 +982,7 @@ struct Selection<'a> {
     global: bool,
     ordered_default: bool,
     scope: Option<&'a BTreeSet<Prefix>>,
+    all_transport: &'a BTreeSet<IpAddr>,
 }
 fn select_zone(
     z: &crate::Zone,
@@ -996,6 +997,7 @@ fn select_zone(
         global,
         ordered_default,
         scope,
+        all_transport,
     } = selection;
     let max_nets = super::packed::ZONE_LIMIT;
     let mut sources = if let Some(reps) = scope {
@@ -1045,7 +1047,7 @@ fn select_zone(
     // whether it came from z.ips, an IP domain, a learned member or a DNS answer.
     // A zone left with no destination at all is reported instead of silently dropped.
     let before = dests.len();
-    exclude_transport(&mut dests, tunnel_endpoints);
+    exclude_transport(&mut dests, tunnel_endpoints, all_transport);
     if before > 0 && dests.is_empty() {
         return Err(err(format!(
             "зона {} маршрутизирует только транспортный адрес своего туннеля",
@@ -2022,9 +2024,10 @@ pub(super) fn compile_saved_policy(
         } else {
             &[]
         };
-        // Only this zone's own transport is excluded from its destinations. A
-        // standby tunnel's endpoint must keep an ordinary route: it is reached
-        // through the carrying tunnel, and excluding it would strand that entry.
+        // This zone's own transport is removed everywhere, including exact host
+        // entries. Other tunnels' endpoints only need carving out of ranges: an
+        // explicit host entry is an intentional route (standby transport uses the
+        // socket mark), while a range covering a transport address would loop.
         let tunnel_endpoints: BTreeSet<IpAddr> = rows
             .iter()
             .find(|r| r["id"] == z.tunnel_id)
@@ -2032,6 +2035,8 @@ pub(super) fn compile_saved_policy(
             .and_then(|s| s.parse::<SocketAddr>().ok())
             .map(|sa| BTreeSet::from([sa.ip()]))
             .unwrap_or_default();
+        let mut all_transport = endpoints_for(doc, false, |_| true).unwrap_or_default();
+        all_transport.extend(tunnel_endpoints.iter().copied());
         let pending = match select_zone(
             z,
             snapshot.zip(families),
@@ -2042,6 +2047,7 @@ pub(super) fn compile_saved_policy(
                 global,
                 ordered_default,
                 scope: classes.as_ref().and_then(|c| c.by_zone.get(&index)),
+                all_transport: &all_transport,
             },
             &tunnel_endpoints,
         ) {
@@ -2232,19 +2238,26 @@ pub(super) fn endpoints_for(
 }
 
 /// Remove tunnel transport addresses from a zone's destinations: traffic to a
-/// tunnel's own endpoint must not be routed back into it. A host equal to one is
-/// dropped; a narrower range is split around it. A catch-all is left untouched —
-/// splitting it would emit reserved ranges the plan rejects — and its endpoint is
-/// handled by the source check in `check_endpoints`.
-fn exclude_transport(dests: &mut BTreeSet<Prefix>, transport: &BTreeSet<IpAddr>) {
-    if transport.is_empty() {
+/// transport endpoint must not be routed back into a tunnel. Exact hosts equal
+/// to the zone's own endpoint are dropped (other explicit hosts stay, standby
+/// transport uses the socket mark); ranges are split around every endpoint.
+/// A catch-all is left untouched — splitting it would emit reserved ranges the
+/// plan rejects — and its endpoint is handled by the source check in `check_endpoints`.
+fn exclude_transport(dests: &mut BTreeSet<Prefix>, own: &BTreeSet<IpAddr>, all: &BTreeSet<IpAddr>) {
+    if own.is_empty() && all.is_empty() {
         return;
     }
     let mut out = BTreeSet::new();
     for dest in std::mem::take(dests) {
+        if dest.is_host() {
+            if !own.iter().any(|ip| Prefix::host(*ip) == dest) {
+                out.insert(dest);
+            }
+            continue;
+        }
         let mut pieces = vec![dest];
         if !dest.any() {
-            for ip in transport {
+            for ip in all {
                 let host = Prefix::host(*ip);
                 let mut next = Vec::new();
                 for piece in pieces {
@@ -3698,7 +3711,11 @@ mod exclude_transport_tests {
         let endpoint: IpAddr = Ipv4Addr::new(162, 159, 195, 5).into();
         let other: IpAddr = Ipv4Addr::new(104, 16, 0, 1).into();
         let mut dests = BTreeSet::from([Prefix::host(endpoint), Prefix::host(other)]);
-        exclude_transport(&mut dests, &BTreeSet::from([endpoint]));
+        exclude_transport(
+            &mut dests,
+            &BTreeSet::from([endpoint]),
+            &BTreeSet::from([endpoint]),
+        );
         assert_eq!(dests, BTreeSet::from([Prefix::host(other)]));
     }
 
@@ -3707,7 +3724,11 @@ mod exclude_transport_tests {
         let endpoint: IpAddr = Ipv4Addr::new(162, 159, 195, 5).into();
         let range: Prefix = "162.159.0.0/16".parse().unwrap();
         let mut dests = BTreeSet::from([range]);
-        exclude_transport(&mut dests, &BTreeSet::from([endpoint]));
+        exclude_transport(
+            &mut dests,
+            &BTreeSet::from([endpoint]),
+            &BTreeSet::from([endpoint]),
+        );
         assert_eq!(
             dests.len(),
             16,
@@ -3730,10 +3751,29 @@ mod exclude_transport_tests {
     }
 
     #[test]
+    fn range_carves_out_other_transport_but_keeps_explicit_standby_host() {
+        let own: IpAddr = Ipv4Addr::new(162, 159, 195, 5).into();
+        let reserve: IpAddr = Ipv4Addr::new(188, 114, 97, 100).into();
+        let all = BTreeSet::from([own, reserve]);
+        let range: Prefix = "188.114.96.0/20".parse().unwrap();
+        let mut dests = BTreeSet::from([range, Prefix::host(reserve)]);
+        exclude_transport(&mut dests, &BTreeSet::from([own]), &all);
+        assert!(!dests.iter().any(|p| !p.is_host() && p.contains(reserve)));
+        assert!(dests.contains(&Prefix::host(reserve)));
+        assert!(dests
+            .iter()
+            .any(|p| !p.is_host() && p.contains("188.114.96.1".parse().unwrap())));
+    }
+
+    #[test]
     fn catch_all_is_left_for_the_source_check() {
         let endpoint: IpAddr = Ipv4Addr::new(162, 159, 195, 5).into();
         let mut dests = BTreeSet::from([Family::V4.any()]);
-        exclude_transport(&mut dests, &BTreeSet::from([endpoint]));
+        exclude_transport(
+            &mut dests,
+            &BTreeSet::from([endpoint]),
+            &BTreeSet::from([endpoint]),
+        );
         assert_eq!(dests, BTreeSet::from([Family::V4.any()]));
     }
 }

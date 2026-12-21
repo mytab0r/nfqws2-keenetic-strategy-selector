@@ -2,7 +2,7 @@
 
 Как n2s-lab делает задачи сам: без человека, без «спросить разрешения»,
 но с предохранителями. Всё, что описано ниже, живёт в репозитории;
-на proxmox — только cron и два shell-скрипта.
+на proxmox — только cron и `n2s-agent-runner.sh` (тонкая обёртка).
 
 ```mermaid
 flowchart TD
@@ -20,6 +20,7 @@ flowchart TD
   claude --> gate["check.sh --fast → red_green → check.sh"]
   gate -->|зелено| pr["PR + Closes #N → automerge"]
   gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + agent:queue"]
+  run -->|rc=3 N раз подряд| blk["agent:queue снят + метка escalation"]
   tick --> cm["5. close-merged: закрыть issue смерженных PR"]
   cm --> learn["6. learn.py: статистика, авто-уроки"]
   tick --> st["6. status.py: панель STATUS + issue"]
@@ -34,6 +35,7 @@ flowchart TD
 | leftovers | если дерево грязное и сессии нет, а файлы старше 3 ч — сохраняет их в ветку `salvage/<ts>`, чистит дерево, заводит issue; если сессия жива — не трогает | `autonomy.py:handle_leftovers` |
 | slots | свободные слоты (flock `agent-state/locks/slot-N.lock`) берут до N задач `agent:queue`; задачи с пересекающейся областью одновременно не берутся | `autonomy.py:fill_slots` |
 | close-merged | закрывает issue, чьи PR уже смержены в `n2s` (GitHub сам этого не делает: `Closes #N` работает только для PR в default-ветку `main`) | `autonomy.py close-merged` |
+| slot-run.sh | держит flock слота, запускает раннер в worktree, разводит метки по коду возврата; `rc=3` подряд `N2S_ATTEMPTS_CAP` (3) раз → задача снимается с `agent:queue` и получает метку `escalation` (иначе крутится вечно, issue #18) | `scripts/agent/slot-run.sh` |
 | learn | считает статистику из `outcomes.jsonl`; класс отказа, повторившийся ≥ 3 раз, сам оформляется уроком (ветка `learn/<ts>` + PR) | `learn.py` |
 | status | обновляет `STATUS.md` и issue с меткой `status` | `status.py --publish` |
 
@@ -63,6 +65,7 @@ flowchart TD
 
 | Переменная | По умолчанию | Смысл |
 |---|---|---|
+| `N2S_ATTEMPTS_CAP` | 3 | сколько `rc=3` подряд терпим, потом эскалация |
 | `N2S_SLOTS` | 2 | сколько задач параллельно |
 | `N2S_ACTIVE_MIN` | 15 | сессия считается живой, если писала меньше N минут назад |
 | `N2S_STALE_MIN` | 180 | висяк: файлы без сессии старше N минут |

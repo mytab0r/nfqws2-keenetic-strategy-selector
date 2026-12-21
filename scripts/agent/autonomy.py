@@ -46,7 +46,7 @@ STALE_MIN = int(os.environ.get("N2S_STALE_MIN", "30"))
 DAILY_BUDGET = float(os.environ.get("N2S_DAILY_BUDGET", "15"))
 MIN_FREE_GB = float(os.environ.get("N2S_MIN_FREE_GB", "5"))
 MODEL = os.environ.get("N2S_AGENT_MODEL", "sonnet")
-SLOT_RUN = Path(os.environ.get("N2S_SLOT_RUN", "/opt/hermes-ops/slot-run.sh"))
+SLOT_RUN = Path(os.environ.get("N2S_SLOT_RUN", str(REPO / "scripts" / "agent" / "slot-run.sh")))
 IDENTITY = ["-c", "user.name=mytab0r", "-c", "user.email=mytab0r@users.noreply.github.com"]
 BRAIN = "n2s-agent-autonomy"  # метка-подпись issue, которые заводит сам супервизор
 

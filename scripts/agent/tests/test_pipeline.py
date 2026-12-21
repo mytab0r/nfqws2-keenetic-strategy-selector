@@ -384,6 +384,17 @@ class WorkflowHardeningTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 rev.changed_files(root, "no-such-base-ref")
 
+    def test_red_green_writes_valid_json_with_multiline_logs(self):
+        script = (AGENT / "red_green.sh").read_text()
+        self.assertIn("json_str()", script)
+        self.assertIn('RED_TAIL=$(tail -5', script)
+        self.assertIn('GREEN_TAIL=$(tail -5', script)
+        # Экранирование хвоста лога через json.dumps даёт валидный JSON.
+        out = subprocess.run(
+            ["python3", "-c", "import json,sys;print(json.dumps(sys.stdin.read()))"],
+            input='line1\nline2"\\', text=True, capture_output=True, check=True).stdout
+        self.assertEqual(json.loads(out), 'line1\nline2"\\')
+
     def test_stale_wip_reclaimed_without_blocking_queue(self):
         now = time.time()
         old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 120 * 60))

@@ -69,6 +69,22 @@ def self_review_text(raw: str) -> str:
     m = SELF_REVIEW_RE.search(_text(raw or ""))
     return m.group(1).strip() if m else ""
 
+def self_review_source(root: Path, slug: str, agent_log: str = "") -> str:
+    raw = ""
+    log = Path(agent_log)
+    if agent_log and not log.is_absolute():
+        log = root / log
+    if agent_log and log.is_file():
+        raw = log.read_text(errors="ignore")
+    if not raw:
+        try:
+            value = json.loads((root / "agents" / "evidence" / f"{slug}.json").read_text()).get("self_review", "")
+            if isinstance(value, str) and value.strip():
+                raw = "SELF_REVIEW: " + value.strip()
+        except (OSError, ValueError):
+            raw = ""
+    return raw
+
 def changed_files(root: Path, base: str) -> list[str]:
     r = subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD"],
                        cwd=root, capture_output=True, text=True)
@@ -97,17 +113,7 @@ def main() -> int:
     errors: list[str] = []
     errors += validate_files(root, changed_files(root, args.base), args.allowed)
     errors += validate_evidence(root, args.slug)
-    raw = ""
-    log = Path(args.agent_log)
-    if args.agent_log and not log.is_absolute():
-        log = root / log
-    if args.agent_log and log.is_file():
-        raw = log.read_text(errors="ignore")
-    if not raw:
-        try:
-            raw = json.loads((root / "agents" / "evidence" / f"{args.slug}.json").read_text()).get("self_review", "")
-        except (OSError, ValueError):
-            raw = ""
+    raw = self_review_source(root, args.slug, args.agent_log)
     if not validate_self_review(raw):
         errors.append("нет саморевью: строка `SELF_REVIEW: <что перепроверено>` в ответе агента")
     if not args.skip_contract_check:

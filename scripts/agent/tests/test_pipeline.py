@@ -383,6 +383,10 @@ class WorkflowHardeningTest(unittest.TestCase):
             self.assertTrue(rev.validate_evidence(root, "demo"))
             with self.assertRaises(RuntimeError):
                 rev.changed_files(root, "no-such-base-ref")
+            (root / "agents" / "evidence" / "demo.json").write_text(json.dumps(
+                {"red_failed": True, "green_passed": True, "self_review": "перепроверил"}))
+            raw = rev.self_review_source(root, "demo", "missing.log")
+            self.assertTrue(rev.validate_self_review(raw))
 
     def test_red_green_writes_valid_json_with_multiline_logs(self):
         script = (AGENT / "red_green.sh").read_text()

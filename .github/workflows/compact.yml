@@ -135,7 +135,10 @@ jobs:
           rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
           sudo apt-get update
           sudo apt-get install -y qemu-user
-          cargo test -p nfqws2-strategy --locked --no-default-features --features compact
+          mkdir -p "$RUNNER_TEMP/n2s-modules/strategies" "$RUNNER_TEMP/n2s-modules/runs"
+          cp target/release/nfqws2-strategies "$RUNNER_TEMP/n2s-modules/strategies/"
+          cp target/release/nfqws2-runs "$RUNNER_TEMP/n2s-modules/runs/"
+          N2S_MODULE_DIR="$RUNNER_TEMP/n2s-modules" cargo test -p nfqws2-strategy --locked --no-default-features --features compact
           python3 scripts/test-rust-tgws.py target/release/nfqws2-strategy
           python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy
           CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \

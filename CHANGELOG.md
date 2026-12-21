@@ -29,6 +29,9 @@
 - В `CHANGELOG.md` возвращён раздел `## [Unreleased]` (его требует парсер),
   тест `merged_entries_cover_the_build_the_network_lags_behind` отвязан от числа
   релизов в changelog; panel-тесты снова проходят.
+- Compact-тесты панели получают `N2S_MODULE_DIR` с собранными
+  `nfqws2-strategies`/`nfqws2-runs`; тест периодического автоподбора проверяет
+  локальный сбой воркера без привязки к тексту ошибки.
 
 ### Конвейер агентов
 

@@ -376,6 +376,9 @@ class WorkflowHardeningTest(unittest.TestCase):
             self.assertIn(f"-p {pkg}", text)
         self.assertIn("CARGO_PROFILE_RELEASE_LTO", text)
         self.assertIn("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", text)
+        self.assertIn("N2S_MODULE_DIR", text)
+        self.assertIn("$RUNNER_TEMP/n2s-modules/strategies", text)
+        self.assertIn("$RUNNER_TEMP/n2s-modules/runs", text)
 
     def test_review_gate_checks_scope_evidence_and_self_review(self):
         rev = load("review")

@@ -5,7 +5,7 @@
 Результат: agents/audit-report.json и человекочитаемая сводка.
 
 Находка (finding) = {id, kind, severity, where, hint, owner, auto_fix}.
-  owner: planner | implementer | verifier | integrator | human
+  owner: planner | implementer | verifier | integrator (human → тоже в agent:queue)
   severity: blocker | warn | info
 
 Аудит отвечает на вопрос «где агенты могут ошибиться», а не «что нам сделать».

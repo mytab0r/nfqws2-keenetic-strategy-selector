@@ -151,7 +151,7 @@ def report_problems(problems: list[str]) -> None:
         "",
         f"Тик: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
     ])
-    num = gh_issue("Агенты: супервизор не может работать", body, "needs-owner")
+    num = gh_issue("Агенты: супервизор не может работать", body, "agent:queue")
     if num:
         say(f"doctor: заведён/обновлён issue #{num} для владельца")
 
@@ -266,7 +266,7 @@ def salvage(paths: list[str], dry: bool) -> None:
         "Правило на будущее: сессия, которая уходит, оставляет дерево чистым — "
         "иначе тик агента пропускается (см. `docs/agent-autonomy.md`).",
     ])
-    num = gh_issue(f"Висяки в рабочем дереве — сохранены в {branch}", body, "needs-owner")
+    num = gh_issue(f"Висяки в рабочем дереве — сохранены в {branch}", body, "agent:queue")
     say(f"salvage: сохранено в {branch}, issue #{num}")
 
 

@@ -37,7 +37,7 @@ jobs:
             }
             const title = 'Раннер агентов не подаёт признаков жизни';
             const existing = await github.rest.issues.listForRepo({
-              owner, repo, state: 'open', labels: 'needs-owner', per_page: 50,
+              owner, repo, state: 'open', labels: 'agent:queue', per_page: 50,
             });
             const dup = existing.data.find((i) => i.title === title);
             const body = [
@@ -65,7 +65,7 @@ jobs:
               core.info(`Обновлён #${dup.number}`);
             } else {
               const created = await github.rest.issues.create({
-                owner, repo, title, body, labels: ['needs-owner'],
+                owner, repo, title, body, labels: ['agent:queue'],
               });
               core.info(`Создан #${created.data.number}`);
             }

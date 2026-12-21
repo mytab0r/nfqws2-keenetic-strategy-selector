@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Постановка находок аудита в очередь GitHub Issues.
 
-blocker с owner из конвейера (planner/implementer/verifier/integrator) →
+Любая находка (владелец planner/implementer/verifier/integrator/human) →
 issue с меткой `agent:queue` (её забирает scripts/agent/runner.py).
-blocker с owner=human → issue с меткой `needs-owner` (агент не трогает).
 
   python3 scripts/agent/queue_issue.py [--dry-run] [--include-warn] [--report ...]
 
@@ -19,8 +18,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-AGENT_OWNERS = {"planner", "implementer", "verifier", "integrator"}
-LABELS = {"agent:queue": "0e8a16", "needs-owner": "d93f0b", "escalation": "b60205"}
+LABELS = {"agent:queue": "0e8a16", "escalation": "b60205"}
 
 
 def gh(*a: str, timeout: int = 60) -> subprocess.CompletedProcess:
@@ -85,33 +83,25 @@ def main() -> int:
     for name, color in LABELS.items():
         ensure_label(name, color, args.dry_run)
 
-    known_agent = existing("agent:queue")
-    known_human = existing("needs-owner")
-    # finding ищем среди всех открытых issue, независимо от метки: иначе смена
-    # владельца (needs-owner → agent:queue) плодила дубли одной находки.
-    known = {**known_human, **known_agent}
+    known = existing("agent:queue")
     created = commented = 0
 
     for f in blockers:
-        label = "agent:queue" if f["owner"] in AGENT_OWNERS else "needs-owner"
         title = f"Аудит: {f['id']}"[:90]
-        body = body_for(f, report)
         if f["id"] in known:
             n = known[f["id"]]
-            cur = "agent:queue" if f["id"] in known_agent else "needs-owner"
-            move = cur != label
             if args.dry_run:
-                print(f"[dry-run] comment #{n} {f['id']}" + (f" (+метка {label})" if move else ""))
+                print(f"[dry-run] comment #{n} {f['id']}")
             else:
-                gh("issue", "comment", str(n), "--body", f"Повторно в аудите {report['generated_at']}: {f['hint']}")
-                if move:
-                    gh("issue", "edit", str(n), "--add-label", label, "--remove-label", cur)
+                gh("issue", "comment", str(n), "--body",
+                   f"Повторно в аудите {report['generated_at']}: {f['hint']}")
             commented += 1
             continue
         if args.dry_run:
-            print(f"[dry-run] create [{label}] {title}")
+            print(f"[dry-run] create {title}")
         else:
-            r = gh("issue", "create", "--title", title, "--body", body, "--label", label)
+            r = gh("issue", "create", "--title", title, "--body",
+                   body_for(f, report), "--label", "agent:queue")
             print(r.stdout.strip() or r.stderr.strip())
         created += 1
 

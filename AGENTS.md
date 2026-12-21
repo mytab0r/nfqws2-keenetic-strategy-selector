@@ -133,7 +133,7 @@ scripts/agent/check.sh          # полный: + cargo fmt/clippy/compact-check
 | Цель и критерии готовности | `docs/goal.md`, контекст — `openspec/project.md` |
 | Панель прогресса (гейт, очередь, эскалации, openspec, уроки, релиз) | `python3 scripts/agent/status.py` → `STATUS.md`; публикуется в GitHub Issue с меткой `status` |
 | Очередь задач для агента | GitHub Issues с меткой `agent:queue` |
-| Вопросы, требующие решения владельца | GitHub Issues с меткой `needs-owner`, `agents/escalations/E-*.md` (`STATUS: OPEN`) |
+| Блокеры и решения, ждущие разбора | GitHub Issues с меткой `agent:queue`, `agents/escalations/E-*.md` (`STATUS: OPEN`) |
 | Память и экспертиза | `agents/memory/lessons.md`, `agents/memory/decisions/` |
 | Доказательства тестов | `agents/evidence/<slug>.json` |
 | Находки аудита | `agents/audit-report.json` |

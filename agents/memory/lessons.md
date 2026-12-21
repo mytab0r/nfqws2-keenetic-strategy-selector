@@ -185,3 +185,56 @@
   в `agents/pipeline.yml` (гейт мержа — обязательные CI-проверки, C18).
 - **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k Workflow`;
   `python3 -c "import yaml,glob; [yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/*.yml')]"`.
+
+## L-018 Контракт непрерывности: не «спроси/остановись», а сам выясни и продолжай
+- **Область:** agents,pipeline,docs
+- **Наблюдение:** контракт и роли предписывали «не уверен — не делай шаг», «что
+  НЕ проверено», `manual`-роли и эскалацию-blocker; агент останавливался, а пул
+  простаивал.
+- **Правило:** не уверен — выясни сам (код/тесты/логи/API/документы/сеть), проверь
+  дешёвую гипотезу, действуй, зафиксируй ADR; отчёт — «что проверено и какими
+  командами»; эскалация (`E-*.md`+issue) не блокирует конвейер (severity warn) и
+  не останавливает остальную работу; запускай сабагентов, основная сессия
+  оркестрирует до доказанного тестами результата; planner/reviewer/chronicler —
+  автоматические (`task_packet.py`, `review.py`, `learn.py`).
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "automatic or escalation_is_not_blocker"`.
+
+## L-019 Автоматический review-гейт и возврат зависшего `agent:wip`
+- **Область:** agents,runner,autonomy
+- **Наблюдение:** между verify и PR не было автоматического reviewer, а задача с
+  `agent:wip` после смерти слота/раннера навсегда исключалась из `candidates()`.
+- **Правило:** `scripts/agent/review.py` проверяет self-review (`SELF_REVIEW:`),
+  scope/allowed_paths, запретные пути, evidence red→green и `check.sh --fast`;
+  запускается в `runner.py` и в `agent-guard.yml` для `task/*`. `autonomy.py
+  reclaim_stale_wip` возвращает зависший `agent:wip` старше `N2S_WIP_STALE_MIN`
+  в очередь с attempts/backoff, на cap — `escalation`. Любой отказ = повторная
+  попытка, после 3 — эскалация, но другие задачи продолжают идти.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "review_gate or stale_wip or SlotRun"`.
+
+## L-020 Panel-тест не должен зависеть от хостового iptables
+- **Область:** rust,panel,ci,agents
+- **Наблюдение:** `routing_http_off_noop_legacy_refusal_and_idle_shutdown` на CI
+  падал с `iptables exit status: 4`, потому что `dnsserver::redirect` вызывал
+  хостовой `iptables` даже при пустых мостах.
+- **Правило:** внешние команды в тестах изолировать швом-`Runner` внутри сервиса
+  (`Service::new_with_runner`), прод оставляет `System`; в тестовом
+  `AppState::open` — no-op runner. `test` не включён в обязательные проверки
+  автомержа на `n2s` (`rust frontend contracts`): после фикса panel-теста job
+  падает на legacy-Go `internal/app/automation.go:378` (`sdfunc`), правка
+  которого запрещена AGENTS.md §5.
+- **Проверка:** `cd rust && cargo test --locked -p nfqws2-strategy routing_http_off_noop_legacy_refusal_and_idle_shutdown`;
+  `python3 -m unittest scripts/agent/tests/test_pipeline.py -k automerge_requires_test`.
+
+## L-021 Обязательный CI-job проверяется целиком; legacy-Go и версия фида — его зависимости
+- **Область:** ci,workflow,compact
+- **Наблюдение:** job `test` в `compact.yml` годами падал на первом шаге (panel-тест),
+  из-за чего никто не видел следующие отказы: захардкоженный `N2S_FEED_VERSION:
+  0.1.0-rust.6` не имел раздела в `CHANGELOG.md` (`build-rust-compact.sh` падал),
+  а legacy-Go `internal/app/automation.go:378` содержит `sdfunc` и не компилируется
+  на шагах `build-compact.sh`/`go test` (править запрещено AGENTS §5).
+- **Правило:** прежде чем делать job обязательным, прогнать его до конца и проверить
+  все зависимости, включая legacy; версию сборки выводить из `CHANGELOG.md` (`sed`
+  по последнему `## [<digit>...]`), а не дублировать литералом; красный job не
+  добавлять в required, причину фиксировать в ADR.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "compact_workflow or automerge_requires_live"`;
+  `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/compact.yml'))"`.

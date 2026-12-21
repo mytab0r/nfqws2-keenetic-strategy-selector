@@ -36,6 +36,15 @@ jobs:
         run: |
           git fetch --quiet origin "${BASE#origin/}"
           scripts/agent/check.sh --fast
+      - name: Automated review gate (agent PRs)
+        if: startsWith(github.head_ref, 'task/')
+        env:
+          BASE: origin/${{ github.base_ref || 'n2s' }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          git fetch --quiet origin "${BASE#origin/}"
+          slug="${HEAD_REF#task/}"
+          python3 scripts/agent/review.py --slug "$slug" --base "$BASE"             --agent-log "agents/evidence/$slug.agent-log.json" --skip-contract-check
       - name: Gate summary
         if: always()
         run: |

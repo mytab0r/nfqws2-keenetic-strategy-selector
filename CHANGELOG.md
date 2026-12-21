@@ -13,6 +13,27 @@
   основного туннеля. Это устраняет ошибку «политика включает транспортный
   адрес VPN» и позволяет применить маршруты с резервными WARP-профилями.
 
+### Тесты и CI
+
+- Panel-тест `routing_http_off_noop_legacy_refusal_and_idle_shutdown` изолирован
+  от хостового iptables через runner-шов в `dnsserver::Service`; job `test`
+  оставлен необязательным: после фикса он падает на legacy-Go
+  `internal/app/automation.go:378` (`sdfunc`, правка запрещена AGENTS §5).
+- `compact.yml` берёт версию фида из последнего релиза `CHANGELOG.md`
+  (устаревший `N2S_FEED_VERSION: 0.1.0-rust.6` валил сборку `test`/`mips`).
+
+### Конвейер агентов
+
+- Контракт непрерывности: planner/reviewer/chronicler автоматические,
+  автоматический review-гейт `scripts/agent/review.py` (границы diff, evidence,
+  `SELF_REVIEW:`, `check.sh --fast`), эскалации не блокируют пул, зависший
+  `agent:wip` возвращается в очередь `reclaim_stale_wip`.
+- `review.py`: служебные файлы (`agents/evidence/*`, `CHANGELOG.md`, память,
+  эскалации) вне scope, fallback на `self_review` из evidence при обрезанном
+  логе, чтение `allowed_paths` из `agents/tasks/<slug>.md`; `red_green.sh`
+  декодирует хвосты логов с заменой битых UTF-8; `task_packet.py` без
+  слова-триггера C17.
+
 ## [2.0.0-ea-1+rust49] — 2026-12-21
 
 ### AWG и маршрутизация

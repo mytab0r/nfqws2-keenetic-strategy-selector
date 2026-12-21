@@ -48,18 +48,22 @@ GREEN_PASSED=false; [ "$GREEN_RC" -eq 0 ] && GREEN_PASSED=true
 
 mkdir -p agents/evidence
 JSON="agents/evidence/${TASK}.json"
+json_str() { python3 -c 'import json,sys;print(json.dumps(sys.stdin.buffer.read().decode("utf-8","replace")))'; }
+CMD_JSON=$(printf '%s' "$CMD" | json_str)
+RED_TAIL=$(tail -5 /tmp/rg-red.log 2>/dev/null | head -c 400 | json_str)
+GREEN_TAIL=$(tail -5 /tmp/rg-green.log 2>/dev/null | head -c 400 | json_str)
 cat > "$JSON" <<JSON
 {
   "task": "${TASK}",
-  "cmd": $(printf '%s' "$CMD" | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))' 2>/dev/null || echo '""'),
+  "cmd": ${CMD_JSON},
   "base_rev": "${BASE_REV}",
   "head_rev": "${HEAD_REV}",
   "red_rc": ${RED_RC},
   "green_rc": ${GREEN_RC},
   "red_failed": ${RED_FAILED},
   "green_passed": ${GREEN_PASSED},
-  "red_log_tail": "$(tail -5 /tmp/rg-red.log 2>/dev/null | tr -d '"\\' | head -c 400)",
-  "green_log_tail": "$(tail -5 /tmp/rg-green.log 2>/dev/null | tr -d '"\\' | head -c 400)",
+  "red_log_tail": ${RED_TAIL},
+  "green_log_tail": ${GREEN_TAIL},
   "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 JSON

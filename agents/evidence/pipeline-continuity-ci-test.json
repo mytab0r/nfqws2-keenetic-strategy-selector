@@ -1,0 +1,14 @@
+{
+  "task": "pipeline-continuity-ci-test",
+  "cmd": "test -f scripts/agent/review.py && grep -q \"def reclaim_stale_wip\" scripts/agent/autonomy.py && python3 -m unittest scripts/agent/tests/test_pipeline.py",
+  "base_rev": "76bce6c10750ad4bf6de4f550341d0d69ae87a94",
+  "head_rev": "7f532e257e2b320771eb490017c82e6425263136",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": ".\n----------------------------------------------------------------------\nRan 23 tests in 0.245s\n\nOK\n",
+  "generated_at": "2026-12-21T15:43:44Z",
+  "self_review": "Проверил ревью-гейт (validate_files/evidence/SELF_REVIEW, fail-closed git diff), автоматические роли pipeline.yml, неблокирующую эскалацию, reclaim_stale_wip, JSON-экранирование red_green.sh; panel-тест изолирован (strace: 0 iptables); check.sh --fast и полный check.sh зелёные."
+}

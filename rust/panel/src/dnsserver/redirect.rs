@@ -388,6 +388,7 @@ impl Listeners {
         bridges: &[String],
         observer: &Arc<Observer>,
         live: Option<Arc<RwLock<Arc<Engine>>>>,
+        runner: &Arc<dyn Runner>,
     ) -> io::Result<()> {
         let mut wanted = BTreeSet::new();
         for name in bridges {
@@ -404,11 +405,10 @@ impl Listeners {
         }
         self.rebind(wanted, observer, live.as_ref()).await?;
         let bridges = bridges.to_vec();
-        tokio::task::spawn_blocking(move || {
-            reconcile_dns_redirect(&nfqws2_router_command::System, &bridges)
-        })
-        .await
-        .map_err(io::Error::other)??;
+        let runner = runner.clone();
+        tokio::task::spawn_blocking(move || reconcile_dns_redirect(runner.as_ref(), &bridges))
+            .await
+            .map_err(io::Error::other)??;
         Ok(())
     }
 }

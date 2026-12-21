@@ -8,9 +8,6 @@ on:
 permissions:
   contents: read
 
-env:
-  N2S_FEED_VERSION: 0.1.0-rust.6
-
 jobs:
   openwrt:
     runs-on: ubuntu-24.04
@@ -147,7 +144,8 @@ jobs:
           cargo build --locked --release -p nfqws2-strategy --no-default-features --features compact
           python3 scripts/test-rust-panel.py --panel target/release/nfqws2-strategy --runs target/release/nfqws2-runs
           python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy --worker target/release/nfqws2-runs
-          version="$N2S_FEED_VERSION"
+          version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)
+          test -n "$version"
           sh scripts/build-rust-compact.sh arm64 aarch64-3.10_kn "$version"
           sh scripts/build-rust-compact.sh armv7 armv7-3.2 "$version"
           python3 scripts/test-compact-feed.py --verify-native "dist/rust-feeds/aarch64-3.10_kn/$version" target/aarch64-unknown-linux-musl/release
@@ -207,7 +205,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-user llvm
           npm --prefix frontend ci
-          version="$N2S_FEED_VERSION"
+          version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)
+          test -n "$version"
           sh scripts/build-rust-compact.sh "$N2S_MIPS_TARGET" "$OPKG_ARCH" "$version"
           bin="target/${N2S_MIPS_TARGET}-unknown-linux-musl/release"
           python3 scripts/test-compact-feed.py --verify-native "dist/rust-feeds/$OPKG_ARCH/$version" "$bin"

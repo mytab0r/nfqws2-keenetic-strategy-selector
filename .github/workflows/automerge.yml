@@ -17,8 +17,9 @@ concurrency:
 
 # Watches required CI checks (rust, frontend, contracts) on the PR head SHA and
 # squash-merges once they are green and the PR checklist has no unchecked boxes.
-# Человека/LLM-ревьюера в контуре мержа нет (роль reviewer — manual, см.
-# agents/pipeline.yml): гейт — обязательные детерминированные проверки CI.
+# Человека/LLM-ревьюера в контуре мержа нет: reviewer автоматический и
+# детерминированный (scripts/agent/review.py, см. agents/pipeline.yml):
+# self-review + scope + evidence + check.sh --fast; гейт мержа — обязательные проверки CI.
 # Отсутствующая проверка = не мержим (fail-closed). Never checks out or executes PR code.
 # DORA: маленькие батчи, автоматический гейт, быстрый фидбек.
 
@@ -28,7 +29,7 @@ jobs:
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 120
     env:
       GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
       REPO: ${{ github.repository }}

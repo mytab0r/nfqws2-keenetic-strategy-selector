@@ -24,6 +24,7 @@
 | C17 | Пакет задачи (`agents/tasks/*.md`) содержит разделы «Контекст», «Что сделать», `allowed_paths` и не содержит слов-триггеров ресёрча («исследуй», «выясни», «разберись») | `hygiene.py` ✔ | нет |
 | C16 | Данные с роутера (`awg*.json`, `store*.json`, дампы) не отслеживаются | `hygiene.py` (warning до чистки) | план в `docs/runbook-secrets.md` |
 | C18 | PR мержится только автоматически и только при зелёном гейте (`rust`+`frontend`+`contracts` на `n2s`, все проверки на `main`); ручной мерж не требуется, отсутствующая проверка = не мержим | `.github/workflows/automerge.yml` ✔ | нет |
+| C19 | Ревью автоматическое (`scripts/agent/review.py`): self-review `SELF_REVIEW:`, scope/allowed_paths (раннер всегда; CI — если есть `agents/tasks/<slug>.md`), evidence red→green, `check.sh --fast` | `review.py` + `test_review_gate_*` ✔ | нет |
 | C19 | Пул агентов работает только в отдельных worktree `worktrees/slot-N`; главное дерево — территория сессий, задачи в пересекающихся областях одновременно не берутся | `autonomy.py` (flock слотов + `conflicting()`) ✔ | нет |
 
 ## Инварианты данных панели (проверяются на устройстве, не в CI)

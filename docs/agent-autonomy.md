@@ -8,7 +8,7 @@
 flowchart TD
   cron["cron */10: n2s-agent-runner.sh"] --> tick["autonomy.py tick"]
   tick --> doc["1. doctor: gh, claude, диск, git"]
-  doc -->|проблемы| own["issue needs-owner<br/>«супервизор не может работать»"]
+  doc -->|проблемы| own["issue agent:queue<br/>«супервизор не может работать»"]
   doc -->|ок| sess["2. sessions: кто сейчас пишет в репо"]
   sess --> left["3. leftovers: висяки без сессии"]
   left -->|старше 3 ч| salv["salvage/&lt;ts&gt;: сохранить и очистить"]
@@ -19,7 +19,7 @@ flowchart TD
   wt --> claude["claude -p (--max-budget-usd 2.5)"]
   claude --> gate["check.sh --fast → red_green → check.sh"]
   gate -->|зелено| pr["PR + Closes #N → automerge"]
-  gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + needs-owner"]
+  gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + agent:queue"]
   tick --> cm["5. close-merged: закрыть issue смерженных PR"]
   cm --> learn["6. learn.py: статистика, авто-уроки"]
   tick --> st["6. status.py: панель STATUS + issue"]
@@ -29,7 +29,7 @@ flowchart TD
 
 | Шаг | Что делает | Где код |
 |---|---|---|
-| doctor | `gh auth`, `claude --version`, свободное место ≥ 5 ГБ, `git fetch`; при сбое — issue `needs-owner` (дедуп по заголовку) | `autonomy.py:doctor` |
+| doctor | `gh auth`, `claude --version`, свободное место ≥ 5 ГБ, `git fetch`; при сбое — issue `agent:queue` (дедуп по заголовку) | `autonomy.py:doctor` |
 | sessions | ищет живые сессии: процессы `claude`/`t3` с cwd в репозитории и транскрипты `~/.claude/projects/-mnt-data-n2s-lab-src/*.jsonl`, изменённые < 15 мин назад | `autonomy.py:live_sessions` |
 | leftovers | если дерево грязное и сессии нет, а файлы старше 3 ч — сохраняет их в ветку `salvage/<ts>`, чистит дерево, заводит issue; если сессия жива — не трогает | `autonomy.py:handle_leftovers` |
 | slots | свободные слоты (flock `agent-state/locks/slot-N.lock`) берут до N задач `agent:queue`; задачи с пересекающейся областью одновременно не берутся | `autonomy.py:fill_slots` |

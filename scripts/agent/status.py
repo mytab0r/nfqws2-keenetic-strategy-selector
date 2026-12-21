@@ -71,15 +71,12 @@ def audit_section() -> list[str]:
 
 
 def queue_section() -> list[str]:
-    lines = ["## Очередь и вопросы владельцу", ""]
+    lines = ["## Очередь задач", ""]
     q = sh(["gh", "issue", "list", "--state", "open", "--label", "agent:queue",
-            "--json", "number,title", "--jq", ".[] | \"#\\(.number) \\(.title)\""])
-    h = sh(["gh", "issue", "list", "--state", "open", "--label", "needs-owner",
             "--json", "number,title", "--jq", ".[] | \"#\\(.number) \\(.title)\""])
     prs = sh(["gh", "pr", "list", "--state", "open", "--json", "number,title",
               "--jq", ".[] | \"#\\(.number) \\(.title)\""])
     for title, val in (("агент берёт сам (`agent:queue`)", q),
-                       ("нужно решение владельца (`needs-owner`)", h),
                        ("открытые PR", prs)):
         items = [l for l in val.splitlines() if l.strip()]
         lines.append(f"**{title}:** {len(items)}")
@@ -171,7 +168,7 @@ def pool_section() -> list[str]:
              f"- слоты: занято {len(busy)}, свободно {len(free)} из {slots}"
              + (f" ({'; '.join(busy)})" if busy else ""),
              f"- расход LLM за сутки: **${spend:.2f}** из ${os.environ.get('N2S_DAILY_BUDGET', '15')}",
-             f"- вопросов владельцу (needs-owner): {len(sh(['gh', 'issue', 'list', '--state', 'open', '--label', 'needs-owner', '--json', 'number', '--jq', '.[].number']).splitlines())}",
+             f"- задач в очереди (agent:queue): {len(sh(['gh', 'issue', 'list', '--state', 'open', '--label', 'agent:queue', '--json', 'number', '--jq', '.[].number']).splitlines())}",
              ""]
     if outcomes:
         lines.append("Последние исходы задач:")

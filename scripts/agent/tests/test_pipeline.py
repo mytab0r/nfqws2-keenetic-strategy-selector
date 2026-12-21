@@ -360,6 +360,8 @@ class WorkflowHardeningTest(unittest.TestCase):
         self.assertIn('required="rust frontend contracts test"', auto)
         self.assertNotIn('required="rust frontend contracts"', auto)
         self.assertIn("rust`+`frontend`+`contracts`+`test`", (ROOT / "docs" / "contracts.md").read_text())
+        self.assertIn("+ 7200", auto)
+        self.assertIn("timeout-minutes: 180", auto)
 
     def test_compact_test_job_has_no_legacy_go_and_builds_only_needed_binaries(self):
         import yaml
@@ -376,6 +378,7 @@ class WorkflowHardeningTest(unittest.TestCase):
             self.assertIn(f"-p {pkg}", text)
         self.assertIn("CARGO_PROFILE_RELEASE_LTO", text)
         self.assertIn("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", text)
+        self.assertIn("export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16", text)
         self.assertIn("N2S_MODULE_DIR", text)
         self.assertIn("$RUNNER_TEMP/n2s-modules/strategies", text)
         self.assertIn("$RUNNER_TEMP/n2s-modules/runs", text)

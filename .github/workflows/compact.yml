@@ -131,6 +131,7 @@ jobs:
           CC_armv7_unknown_linux_musleabihf: clang
           AR_armv7_unknown_linux_musleabihf: llvm-ar
         run: |
+          export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
           rustup component add rust-docs rust-src
           rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
           sudo apt-get update
@@ -141,8 +142,7 @@ jobs:
           N2S_MODULE_DIR="$RUNNER_TEMP/n2s-modules" cargo test -p nfqws2-strategy --locked --no-default-features --features compact
           python3 scripts/test-rust-tgws.py target/release/nfqws2-strategy
           python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy
-          CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-            cargo build --locked --release -p nfqws2-strategy --no-default-features --features compact
+          cargo build --locked --release -p nfqws2-strategy --no-default-features --features compact
           python3 scripts/test-rust-panel.py --panel target/release/nfqws2-strategy --runs target/release/nfqws2-runs
           python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy --worker target/release/nfqws2-runs
           version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)

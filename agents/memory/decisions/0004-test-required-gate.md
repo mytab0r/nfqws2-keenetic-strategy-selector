@@ -22,12 +22,15 @@
    собираются только нужные тестам host-бинари (`nfqws2-strategy`, `nfqws2-runs`,
    `nfqws2-strategies`, `nfqws2-tgws`, `nfqws2-geo`) с
    `CARGO_PROFILE_RELEASE_LTO=false` и
-   `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; host compact-сборка для тестов панели
-   тоже без LTO. Продуктовые cross-сборки `build-rust-compact.sh` /
-   `build-rust-full.py` сохраняют release-профиль (`lto=true`, `codegen-units=1`).
+   `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; host compact-сборка и тестовые
+   cross-сборки ARM64/armv7 (`build-rust-compact.sh`, `build-rust-full.py` в job
+   `test`) тоже без LTO — иначе шаг 7 шёл дольше часа. Продуктовые релизные
+   сборки сохраняют release-профиль (`lto=true`, `codegen-units=1`).
    Это стабилизация времени/памяти CI, а не ослабление проверок.
 3. **`test` добавлен в required автомержа `n2s`:**
-   `automerge.yml` → `required="rust frontend contracts test"`. C18, роли, README,
+   `automerge.yml` → `required="rust frontend contracts test"`; окно ожидания
+   проверок поднято до 2ч (`deadline + 7200`, `timeout-minutes: 180`), потому что
+   `test` идёт дольше часа. C18, роли, README,
    `docs/agent-autonomy.md`, `docs/agents-pr-policy.md`, `agents/pipeline.yml`,
    PR-шаблон и `learn.py` обновлены; тесты
    `test_automerge_requires_live_checks_and_docs`,

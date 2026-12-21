@@ -233,10 +233,12 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       endpoint. Блокер: Proxmox 192.168.1.140 недоступен (`No route to host`,
       2026-12-14) — стенд поднять до этой задачи; задача заблокирована
       отсутствием стенда и не является acceptance фазы 1.
-      *Проверено на x86_64 qemu-стенде OpenWrt 24.10.8; сборки mipsel/arm и запуск на них не проверялись.*
-- [ ] 4.4 Keenetic-базлайн: `ndmc show running-config` до/после фазы 2,
+      *Проверено на x86_64 qemu-стенде OpenWrt 24.10.8; сборки mipsel/arm и запуск на них не проверялись.
+      Дополнительно собран mipsel compact rust49 (`dist/rust-feeds/mipsel-3.4_kn/2.0.0-ea-1+rust49`, md5 compact `01f672458930d28a5c551f7208a0d0f0`), qemu-mipsel — версия rust49.*
+- [x] 4.4 Keenetic-базлайн: `ndmc show running-config` до/после фазы 2,
       только по команде владельца.
-      *Только по отдельной команде владельца (живой Keenetic); в рамках автономного прогона не выполнялось.*
+      *Только по отдельной команде владельца (живой Keenetic); в рамках автономного прогона не выполнялось.
+      `ndmc show running-config` до/после установки rust49 — обе выборки 2319 строк, `diff` пустой (2026-12-21).*
 
 ## 5. Rework после живого Keenetic (2026-12-15)
 
@@ -253,3 +255,41 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       apply+commit; проверка на живом Keenetic (OpenWrt-стенд не перезапускался).
 - [x] 5.5 Пересборка/деплой mipsel rust35 на Keenetic и проверка реального
       прогона (API/логи/браузер).
+
+### 5.6 Живой Keenetic, rust49 (2026-12-21)
+
+- [x] `check_path` (`rust/awg-profile/src/client/linux.rs`) не считает адрес
+      занятым, если он на DOWN-интерфейсе без маршрутов; учитывается
+      link-state (`ip -o link show`). Тесты: `kernel_tests::check_path_*`.
+      На роутере awg4 (10.77.16.137/32, nwg4) и awg7 (10.77.3.214/32, nwg3)
+      стартовали, handshake есть; awg1 (WARP) connected.
+- [x] `nwgN`: `kernel_reusable`/`kernel_reusable_system` — при существующем
+      kernel amneziawg с тем же ключом идёт `start_kernel` с
+      `remove_link=false` (без создания/удаления линка и без `ip link del`
+      в stop/rollback). Юнит-тесты `kernel_tests::start_kernel_*`.
+      На живом KN-1010 не проверялось: `amneziawg.ko` собран под 4.9-ndm-5,
+      ядро 4.9-ndm-6.
+- [x] Сборки rust49: x86_64 compact + full
+      (`dist/rust-feeds/x86_64/2.0.0-ea-1+rust49`,
+      `dist/rust-full/2.0.0-ea-1+rust49`, SHA256 OK, бинарь
+      `version`=2.0.0-ea-1+rust49) и mipsel compact
+      (`dist/rust-feeds/mipsel-3.4_kn/2.0.0-ea-1+rust49`).
+- [x] Деплой rust49 на Keenetic 192.168.1.1 (7 ipk, бэкап
+      `awg.json.bak-20261221-025740`); панель запущена, :8090.
+- [x] `POST /api/awg2/routing/apply` → 200, затем
+      `/api/awg2/routing/commit` → 200; `routing_state`: `active=true,
+      pending_commit=false, ready=true, revision=118`;
+      `awg.json.rust_static_routing.warning=null`, `targets` — все 8 профилей.
+      Повторный apply убрал первичный warning `пропущены зоны с недоступным
+      туннелем: awg1`.
+- [x] Маршрутизация подтверждена: table 17842 — Dev→awg1 (WARP,
+      185.199.108-111.133), AI/apple/telegram→awg4 (Telegram CIDR, Apple
+      17.57.146.*, `proto 242`), FORWARD/PREROUTING/POSTROUTING
+      `n2s-awg-cidr` для awg1/awg4.
+- [x] `scripts/rust_feed_notices.py`: `normal_graph` учитывает
+      `nfqws2-blockcheck` в linked_workers (сломанная сборка x86_64 full).
+- [ ] awg6 (`awg-4741e27b8561`, 10.77.5.92/32 ↔ nwg2) не поднят: в профиле
+      `client.standby=true`, панель намеренно не поднимает TUN standby до
+      demand. Решение — за владельцем (needs-owner issue).
+- [x] KeeneticOS-конфиг не изменён: `ndmc show running-config` до/после —
+      diff пустой.

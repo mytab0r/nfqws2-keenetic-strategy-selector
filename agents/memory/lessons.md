@@ -222,3 +222,14 @@
   проверки автомержа на `n2s` (`rust frontend contracts test`).
 - **Проверка:** `cd rust && cargo test --locked -p nfqws2-strategy routing_http_off_noop_legacy_refusal_and_idle_shutdown`;
   `python3 -m unittest scripts/agent/tests/test_pipeline.py -k automerge_requires_test`.
+
+## L-021 Обязательный CI-job зелёный только целиком, версию фида брать из CHANGELOG
+- **Область:** ci,workflow,compact
+- **Наблюдение:** job `test` в `compact.yml` годами падал на первом шаге (panel-тест),
+  из-за чего никто не видел следующий отказ: захардкоженный `N2S_FEED_VERSION:
+  0.1.0-rust.6` не имел раздела в `CHANGELOG.md`, и `build-rust-compact.sh` падал.
+- **Правило:** прежде чем делать job обязательным, прогнать его до конца; версию
+  сборки выводить из `CHANGELOG.md` (`sed` по последнему `## [<digit>...]`), а не
+  дублировать литералом; тест в `test_pipeline.py` проверяет вывод версии.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k compact_workflow`;
+  `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/compact.yml'))"`.

@@ -24,6 +24,11 @@
    `test` — единственная проверка, которая гоняет полный workspace/panel/compact/
    packaging/frontend-тесты. `automerge.yml` теперь требует
    `rust frontend contracts test` (fail-closed; отсутствие проверки = не мержим).
+   Устаревший `N2S_FEED_VERSION: 0.1.0-rust.6` в `compact.yml` также валил
+   шаг сборки `test` (и job `mips`): `build-rust-compact.sh` требует раздел
+   `## [<version>]` в `CHANGELOG.md`. Версия теперь выводится из последнего
+   релизного заголовка `CHANGELOG.md`; тест `test_compact_workflow_version_comes_from_changelog`
+   не даёт вернуться к захардкоженному значению.
    Другие jobs (`mips`, `openwrt`) остаются необязательными: они собирают
    релизные артефакты и исторически падают на несвязанных с PR ветках.
 3. Контракт C18 обновлён (`rust`+`frontend`+`contracts`+`test`), тест

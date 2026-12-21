@@ -10,6 +10,8 @@
 - Panel-тест `routing_http_off_noop_legacy_refusal_and_idle_shutdown` изолирован
   от хостового iptables через runner-шов в `dnsserver::Service`; job `test`
   добавлен в обязательные гейты автомержа на `n2s`.
+- `compact.yml` берёт версию фида из последнего релиза `CHANGELOG.md`
+  (устаревший `N2S_FEED_VERSION: 0.1.0-rust.6` валил сборку `test`/`mips`).
 
 ### Конвейер агентов
 

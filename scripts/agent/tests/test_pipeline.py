@@ -388,6 +388,17 @@ class WorkflowHardeningTest(unittest.TestCase):
             raw = rev.self_review_source(root, "demo", "missing.log")
             self.assertTrue(rev.validate_self_review(raw))
 
+    def test_compact_workflow_version_comes_from_changelog(self):
+        wf = (ROOT / ".github" / "workflows" / "compact.yml").read_text()
+        self.assertNotIn("N2S_FEED_VERSION", wf)
+        cmd = "sed -n 's/^## \\[\\([0-9][^]]*\\)\\].*/\\1/p' CHANGELOG.md | head -n1"
+        version = subprocess.run(
+            ["sh", "-c", cmd], cwd=ROOT, text=True, capture_output=True, check=True
+        ).stdout.strip()
+        self.assertTrue(version)
+        self.assertIn(f"version=$({cmd})", wf)
+        self.assertIn(f"## [{version}]", (ROOT / "CHANGELOG.md").read_text())
+
     def test_red_green_writes_valid_json_with_multiline_logs(self):
         script = (AGENT / "red_green.sh").read_text()
         self.assertIn("json_str()", script)

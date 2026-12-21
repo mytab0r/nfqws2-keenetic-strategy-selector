@@ -35,7 +35,8 @@ def normal_graph(metadata, name, *, compact=True):
         if compact and ("compact" not in features or features & embedded_features or linked_workers):
             raise ValueError("compact panel includes an optional worker or lacks the compact feature")
         if not compact and ("compact" in features or not embedded_features.issubset(features)
-                            or linked_workers != {"nfqws2-geo", "nfqws2-runs", "nfqws2-strategies"}):
+                            or linked_workers != {"nfqws2-geo", "nfqws2-runs", "nfqws2-strategies",
+                                                   "nfqws2-blockcheck"}):
             raise ValueError("standalone panel must embed runs, Geo and strategy services")
     return {i: packages[i] for i in found if packages[i]["source"]}
 

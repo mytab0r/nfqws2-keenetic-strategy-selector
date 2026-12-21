@@ -3,7 +3,7 @@
 Все заметные изменения проекта. Формат — [Keep a Changelog](https://keepachangelog.com/ru/),
 версионирование приближено к SemVer.
 
-## [Unreleased]
+## [2.0.0-ea-1+rust50] — 2026-12-21
 
 ### AWG и маршрутизация
 

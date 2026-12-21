@@ -24,12 +24,12 @@ flowchart LR
 | Этап | Кто | Как | Гейт | Артефакт |
 |---|---|---|---|---|
 | audit | auditor | `scripts/agent/audit.py` | нет blocker | `agents/audit-report.json` |
-| plan | planner | LLM | контекст заполнен, нет «исследуй» | `agents/tasks/<slug>.md` |
+| plan | task_packet.py (planner — manual) | детерминированно | контекст заполнен, нет «исследуй» | `agents/tasks/<slug>.md` |
 | implement | implementer | LLM | `check.sh --fast` | diff + тест |
 | verify | verifier | `scripts/agent/red_green.sh` | red и green | `agents/evidence/<slug>.json` |
-| review | reviewer | LLM (другая модель, read-only) | вердикт APPROVE/CHANGES | комментарий в PR |
+| review | reviewer | manual (LLM-ревьюер не вызывается автоматически) | автоматического гейта нет; мерж по CI (C18) | комментарий в PR |
 | integrate | integrator | `scripts/agent/runner.py` | CI зелёный | PR в `n2s` |
-| learn | chronicler | LLM | урок с правилом и проверкой | `agents/memory/lessons.md` |
+| learn | learn.py (chronicler — manual) | детерминированно | урок с правилом и проверкой | `agents/memory/lessons.md` |
 
 Полная декларация — `agents/pipeline.yml`. Правила для агента — `AGENTS.md`.
 Контракты — `docs/contracts.md`.

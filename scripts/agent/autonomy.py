@@ -49,6 +49,10 @@ MODEL = os.environ.get("N2S_AGENT_MODEL", "sonnet")
 SLOT_RUN = Path(os.environ.get("N2S_SLOT_RUN", str(REPO / "scripts" / "agent" / "slot-run.sh")))
 IDENTITY = ["-c", "user.name=mytab0r", "-c", "user.email=mytab0r@users.noreply.github.com"]
 BRAIN = "n2s-agent-autonomy"  # метка-подпись issue, которые заводит сам супервизор
+# Приоритет очереди: severity + возраст (FIFO), старые задачи получают
+# starvation-protection: age-бонус растёт до 96 ч и перекрывает свежий blocker.
+STARVATION_CAP_H = 96.0
+SEVERITY_WEIGHT = {"blocker": 50.0, "warn": 10.0, "info": 0.0}
 
 
 # --------------------------------------------------------------- утилиты
@@ -84,7 +88,8 @@ def append_jsonl(path: Path, row: dict) -> None:
 
 
 def gh_issue(title: str, body: str, label: str) -> str:
-    """Создаёт issue, если с таким заголовком открытой нет. Возвращает номер или ''."""
+    """Создаёт issue, если с таким заголовком открытой нет. Возвращает номер или ''.
+    label='escalation' — то, что требует человека/planner, НЕ попадает в agent:queue."""
     r = sh(["gh", "issue", "list", "--state", "open", "--label", label,
             "--json", "number,title", "--limit", "100"])
     try:
@@ -94,7 +99,8 @@ def gh_issue(title: str, body: str, label: str) -> str:
                 return str(i["number"])
     except ValueError:
         pass
-    sh(["gh", "label", "create", label, "--color", "d93f0b", "--force"])
+    sh(["gh", "label", "create", label, "--color",
+        "b60205" if label == "escalation" else "d93f0b", "--force"])
     c = sh(["gh", "issue", "create", "--title", title, "--body", body[:60000], "--label", label])
     return (c.stdout or "").strip().rsplit("/", 1)[-1]
 
@@ -151,7 +157,7 @@ def report_problems(problems: list[str]) -> None:
         "",
         f"Тик: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
     ])
-    num = gh_issue("Агенты: супервизор не может работать", body, "agent:queue")
+    num = gh_issue("Агенты: супервизор не может работать", body, "escalation")
     if num:
         say(f"doctor: заведён/обновлён issue #{num} для владельца")
 
@@ -266,7 +272,7 @@ def salvage(paths: list[str], dry: bool) -> None:
         "Правило на будущее: сессия, которая уходит, оставляет дерево чистым — "
         "иначе тик агента пропускается (см. `docs/agent-autonomy.md`).",
     ])
-    num = gh_issue(f"Висяки в рабочем дереве — сохранены в {branch}", body, "agent:queue")
+    num = gh_issue(f"Висяки в рабочем дереве — сохранены в {branch}", body, "escalation")
     say(f"salvage: сохранено в {branch}, issue #{num}")
 
 
@@ -339,24 +345,64 @@ def spend_today() -> float:
     return total
 
 
-def candidates() -> list[dict]:
+def attempts_state(issue: int) -> tuple[int, int]:
+    """(число попыток, epoch следующей попытки) из STATE/attempts/<issue>[.next]."""
+    try:
+        n = int((STATE / "attempts" / str(issue)).read_text().strip())
+    except (OSError, ValueError):
+        n = 0
+    try:
+        nxt = int((STATE / "attempts" / f"{issue}.next").read_text().strip())
+    except (OSError, ValueError):
+        nxt = 0
+    return n, nxt
+
+
+def priority_score(severity: str, created_at: str, now: float) -> float:
+    """severity + 2 балла за час ожидания (не больше STARVATION_CAP_H).
+
+    Старая warn-задача (>= 72 ч) обгоняет свежий blocker: starvation-protection,
+    очереди с WIP-лимитом иначе морят голодом всё, что не blocker.
+    """
+    base = SEVERITY_WEIGHT.get((severity or "").lower(), 0.0)
+    try:
+        created = datetime.fromisoformat((created_at or "").replace("Z", "+00:00")).timestamp()
+        age_h = max(0.0, (now - created) / 3600.0)
+    except ValueError:
+        age_h = 0.0
+    return base + 2.0 * min(age_h, STARVATION_CAP_H)
+
+
+def candidates(now: float | None = None) -> list[dict]:
     r = sh(["gh", "issue", "list", "--state", "open", "--label", "agent:queue",
-            "--json", "number,title,body,labels", "--limit", "30"])
+            "--json", "number,title,body,labels,createdAt", "--limit", "100"])
     try:
         issues = json.loads(r.stdout or "[]")
     except ValueError:
         return []
+    now = time.time() if now is None else now
     out = []
     for i in issues:
         names = {l["name"] for l in i.get("labels", [])}
-        if "agent:wip" in names or "agent:waiting-review" in names:
+        # Терминальные/служебные состояния: задача не берётся снова.
+        if names & {"agent:wip", "agent:waiting-review", "escalation"}:
             continue
+        _, nxt = attempts_state(i["number"])
+        if nxt and nxt > now:
+            continue  # exponential backoff после отказа
         where = ""
+        severity = ""
         for line in (i.get("body") or "").splitlines():
             if line.startswith("where: "):
                 where = line.split(":", 1)[1].strip().split(":")[0].strip()
-        out.append({"number": i["number"], "title": i["title"], "where": where})
-    out.sort(key=lambda x: x["number"])
+            elif line.startswith("severity: "):
+                severity = line.split(":", 1)[1].strip().lower()
+        out.append({
+            "number": i["number"], "title": i["title"], "where": where,
+            "severity": severity,
+            "score": priority_score(severity, i.get("createdAt", ""), now),
+        })
+    out.sort(key=lambda x: (-x["score"], x["number"]))
     return out
 
 
@@ -389,6 +435,9 @@ def spawn(n: int, issue: int, where: str, dry: bool) -> bool:
     if not SLOT_RUN.exists():
         say(f"слот {n}: нет {SLOT_RUN} — запуск невозможен")
         return False
+    # wip ставим ДО старта процесса: иначе быстрый rc=2 успевал снять wip,
+    # а супервизор потом возвращал его навсегда (утечка состояния).
+    sh(["gh", "issue", "edit", str(issue), "--add-label", "agent:wip"])
     write_slot_state(n, {"issue": issue, "where": where, "model": MODEL,
                          "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
     try:
@@ -397,8 +446,12 @@ def spawn(n: int, issue: int, where: str, dry: bool) -> bool:
                          start_new_session=True, close_fds=True)
     except OSError as e:
         say(f"слот {n}: не удалось запустить: {e}")
+        sh(["gh", "issue", "edit", str(issue), "--remove-label", "agent:wip"])
+        try:
+            slot_state_path(n).unlink()
+        except OSError:
+            pass
         return False
-    sh(["gh", "issue", "edit", str(issue), "--add-label", "agent:wip"])
     return True
 
 

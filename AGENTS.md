@@ -50,7 +50,7 @@ scripts/agent/check.sh          # полный: + cargo fmt/clippy/compact-check
 Автоматизированный контур: `audit → plan → implement → verify → integrate → learn`
 (`agents/pipeline.yml`). Детерминированные этапы — скрипты
 (`audit.py`, `check.sh`, `red_green.sh`), LLM — только в plan/implement/learn.
-Находки аудита попадают в GitHub Issues с меткой `agent:queue`; локальный раннер
+Находки аудита с owner=implementer/verifier/integrator попадают в GitHub Issues с меткой `agent:queue` (planner/human — `escalation`); локальный раннер
 `scripts/agent/runner.py` превращает issue в пакет задачи и запускает агента.
 Не понял, что делать — пиши эскалацию (см. §3.2), а не импровизируй.
 
@@ -133,7 +133,7 @@ scripts/agent/check.sh          # полный: + cargo fmt/clippy/compact-check
 | Цель и критерии готовности | `docs/goal.md`, контекст — `openspec/project.md` |
 | Панель прогресса (гейт, очередь, эскалации, openspec, уроки, релиз) | `python3 scripts/agent/status.py` → `STATUS.md`; публикуется в GitHub Issue с меткой `status` |
 | Очередь задач для агента | GitHub Issues с меткой `agent:queue` |
-| Блокеры и решения, ждущие разбора | GitHub Issues с меткой `agent:queue`, `agents/escalations/E-*.md` (`STATUS: OPEN`) |
+| Блокеры и решения, ждущие разбора | GitHub Issues с меткой `escalation`, `agents/escalations/E-*.md` (`STATUS: OPEN`) |
 | Память и экспертиза | `agents/memory/lessons.md`, `agents/memory/decisions/` |
 | Доказательства тестов | `agents/evidence/<slug>.json` |
 | Находки аудита | `agents/audit-report.json` |

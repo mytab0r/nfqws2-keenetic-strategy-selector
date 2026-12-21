@@ -119,3 +119,69 @@
   мерж — не гнать их «починку» в PR задачи, а считать отдельной задачей.
 - **Проверка:** `gh pr checks N` — `rust`/`frontend` success → PR мержится
   (`gh pr view N --json state` → `MERGED`).
+
+## L-012 Дедуп находок — по всем состояниям и по fingerprint, fail-closed
+- **Область:** agents,queue
+- **Наблюдение:** `queue_issue.py` искал только OPEN issue с меткой `agent:queue`.
+  Закрытая или перемаркированная находка (`openspec.stale.rust-awg-openwrt`, #18)
+  воскресала новым issue на каждом прогоне аудита.
+- **Правило:** искать `finding: <id>` и `<!-- n2s-fingerprint: sha256 -->` среди
+  `--state all`; открытый issue с целевой меткой — комментарий, закрытый/чужой —
+  пропуск (новый issue не создаётся). Ошибка `gh` — `SystemExit`, а не «думаем,
+  что дублей нет».
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k QueueIssue`;
+  живой `python3 scripts/agent/queue_issue.py --dry-run --include-warn` →
+  `comment #18 ... создано 0`.
+
+## L-013 Ретраи, backoff и dead-letter — единый FSM для `slot-run.sh`
+- **Область:** agents,slot-run
+- **Наблюдение:** счётчик попыток рос только при rc=3; rc=1 сразу эскалировал,
+  rc=0/2 его не сбрасывали; между тиками счётчик не жил.
+- **Правило:** состояние попыток в `$STATE/attempts/<issue>` (+ `.next` epoch);
+  rc=1/3 инкремент и backoff `base<<(n-1)` (cap 60 мин, `N2S_ATTEMPTS_CAP=3`,
+  `N2S_RETRY_BASE_MIN=5`), на кап — метка `escalation`; rc=0/2 снимают
+  `agent:queue`+`agent:wip`, ставят `agent:waiting-review`, сбрасывают попытки;
+  rc=4 (бюджет) — освободить wip без инкремента.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k SlotRun`.
+
+## L-014 Любой сбой раннера → E-*.md + комментарий, аудит/статус видят bold STATUS
+- **Область:** agents,runner,audit
+- **Наблюдение:** ранние выходы (`timeout`, `fast_gate_red`, `no_changes`,
+  `pr_create_failed`) не писали эскалацию; `audit.py`/`status.py` искали
+  `STATUS: OPEN`, а шаблон писал `- **STATUS:** OPEN` — эскалации были невидимы.
+- **Правило:** все отказы идут через `fail_task()` (коммит ветки при нужде,
+  `agents/escalations/E-<slug>.md` со `STATUS: OPEN`, comment в issue,
+  `record_outcome`, rc=1); regex `STATUS:\**\s*OPEN\b` — один для audit и status.
+- **Проверка:** тесты `test_audit_detects_generated_escalation`, `test_fail_task_writes_escalation`.
+
+## L-015 Приоритет очереди и защита от голодания; wip ставится до запуска
+- **Область:** agents,queue
+- **Наблюдение:** `candidates()` сортировал по номеру: warn мог вытеснить blocker,
+  старый issue — голодать; метка `agent:wip` ставилась после `Popen` — гонка двух тиков.
+- **Правило:** score = `severity (blocker 50, warn 10) + 2*min(age_h, 96)`
+  (`N2S_STARVATION_H`), tie — номер (FIFO); исключать `agent:wip`,
+  `agent:waiting-review`, `escalation` и issue с `.next > now`; `spawn()` ставит
+  `agent:wip` до старта и откатывает метку+слот при `OSError`.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k Autonomy`.
+
+## L-016 Владелец находки определяет метку: только implementer/verifier/integrator в очередь
+- **Область:** agents,queue,watchdog
+- **Наблюдение:** находки с owner=human/planner и служебные issue watchdog/salvage
+  попадали в `agent:queue` — агенты их не решали, очередь засорялась.
+- **Правило:** `AGENT_OWNERS` → `agent:queue`, остальное → `escalation` + метка
+  владельца; закрытый немерженный PR возвращает issue в `agent:queue` с
+  `agent:retry-N` (workflow `agent-pr-closed.yml`) и на капе `N2S_ATTEMPTS_CAP`
+  переводит в `escalation`.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "owner or pr_closed"`.
+
+## L-017 Workflow hardening: SHA-pin, least privilege, concurrency, fail-closed
+- **Область:** agents,ci
+- **Наблюдение:** `uses:` по тегам, `permissions` шире нужного, нет `concurrency`
+  и `timeout-minutes`, audit-workflow мог «пройти» без свежего отчёта.
+- **Правило:** `actions/*` — полный 40-символьный SHA с `# vN`; `permissions`
+  минимальные (automerge — `{}` + `AUTOMERGE_TOKEN`); `concurrency` на workflow/PR;
+  `timeout-minutes`; audit проверяет mtime отчёта и допускает только rc 0/1;
+  gh-API ретраи с backoff; роли `planner/reviewer/chronicler` явно `manual`
+  в `agents/pipeline.yml` (гейт мержа — обязательные CI-проверки, C18).
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k Workflow`;
+  `python3 -c "import yaml,glob; [yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/*.yml')]"`.

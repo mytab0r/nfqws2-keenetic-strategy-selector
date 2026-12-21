@@ -22,6 +22,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+def has_open_status(text: str) -> bool:
+    """Маркдаун-устойчиво: `STATUS: OPEN` и `- **STATUS:** OPEN` (шаблон E-*)."""
+    return bool(re.search(r"STATUS:\**\s*OPEN\b", text))
 BASELINE = ROOT / "agents" / "baseline.json"
 REPORT = ROOT / "agents" / "audit-report.json"
 
@@ -160,7 +164,7 @@ def audit_escalations() -> None:
         return
     for f in sorted(d.glob("E-*.md")):
         text = f.read_text(errors="ignore")
-        if "STATUS: OPEN" in text:
+        if has_open_status(text):
             add(f"escalation.open.{f.stem}", "conflict", "blocker", f"agents/escalations/{f.name}",
                 "Открытая эскалация блокирует связанные решения до разбора владельцем/planner.", "planner")
 

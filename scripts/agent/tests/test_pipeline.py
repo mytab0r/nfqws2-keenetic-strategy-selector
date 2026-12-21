@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""Регрессионные тесты конвейера агентов (stdlib unittest, без сети).
+
+Покрывают FSM/идемпотентность, приоритеты, эскалации и hardening workflow.
+Запуск: python3 -m unittest discover -s scripts/agent/tests -p 'test_*.py'
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[3]
+AGENT = ROOT / "scripts" / "agent"
+
+
+def load(name: str):
+    spec = importlib.util.spec_from_file_location(f"agent_{name}", AGENT / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader
+    spec.loader.exec_module(mod)
+    return mod
+
+
+qi = load("queue_issue")
+aut = load("autonomy")
+status = load("status")
+audit = load("audit")
+runner = load("runner")
+
+
+class QueueIssueTest(unittest.TestCase):
+    def test_existing_covers_closed_and_relabelled(self):
+        payload = [
+            {"number": 17, "state": "CLOSED", "labels": [{"name": "agent:waiting-review"}],
+             "body": "finding: openspec.nodesign.mihomo-rust\n"},
+            {"number": 18, "state": "OPEN", "labels": [{"name": "escalation"}],
+             "body": "finding: openspec.stale.rust-awg-openwrt\n"},
+            {"number": 19, "state": "OPEN", "labels": [],
+             "body": f"x\n<!-- n2s-fingerprint: {qi.fingerprint_of('f.fp')} -->\n"},
+        ]
+        calls = []
+
+        def fake_gh(*a, **k):
+            calls.append(a)
+            return subprocess.CompletedProcess(["gh", *a], 0, json.dumps(payload), "")
+
+        with mock.patch.object(qi, "gh", fake_gh):
+            known = qi.existing()
+        self.assertIn("--state", calls[0])
+        self.assertIn("all", calls[0])
+        self.assertEqual(known["openspec.nodesign.mihomo-rust"][0], 17)
+        self.assertEqual(known["openspec.nodesign.mihomo-rust"][1], "CLOSED")
+        self.assertEqual(known["openspec.stale.rust-awg-openwrt"][0], 18)
+        self.assertIn(qi.fingerprint_of("f.fp"), known)
+
+    def test_existing_fail_closed_on_error(self):
+        with mock.patch.object(qi, "gh", lambda *a, **k: subprocess.CompletedProcess(["gh"], 1, "", "boom")):
+            with self.assertRaises(SystemExit):
+                qi.existing()
+
+    def test_owner_routing_and_no_resurrection(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            known_payload = [
+                {"number": 18, "state": "OPEN", "labels": [{"name": "escalation"}],
+                 "body": "finding: old.human\n"},
+                {"number": 17, "state": "CLOSED", "labels": [],
+                 "body": "finding: old.closed\n"},
+            ]
+            calls = []
+
+            def fake_gh(*a, **k):
+                calls.append(a)
+                if a[:2] == ("issue", "list"):
+                    return subprocess.CompletedProcess(["gh", *a], 0, json.dumps(known_payload), "")
+                return subprocess.CompletedProcess(["gh", *a], 0, "ok", "")
+
+            report = {
+                "head": "abc", "generated_at": "2026-12-21T00:00:00Z",
+                "findings": [
+                    {"id": "old.human", "severity": "warn", "kind": "drift", "owner": "planner",
+                     "where": "x", "hint": "h"},
+                    {"id": "old.closed", "severity": "warn", "kind": "drift", "owner": "implementer",
+                     "where": "x", "hint": "h"},
+                    {"id": "new.human", "severity": "blocker", "kind": "security", "owner": "human",
+                     "where": "x", "hint": "h"},
+                    {"id": "new.agent", "severity": "blocker", "kind": "drift", "owner": "implementer",
+                     "where": "x", "hint": "h"},
+                ],
+            }
+            rp = tmp / "report.json"
+            rp.write_text(json.dumps(report))
+            argv = ["queue_issue.py", "--report", str(rp), "--dry-run", "--include-warn"]
+            buf = []
+            with mock.patch.object(qi, "gh", fake_gh), \
+                 mock.patch.object(sys, "argv", argv), \
+                 mock.patch("builtins.print", lambda *a, **k: buf.append(" ".join(map(str, a)))):
+                self.assertEqual(qi.main(), 0)
+            out = "\n".join(buf)
+        self.assertIn("[dry-run] create [escalation] Аудит: new.human", out)
+        self.assertIn("[dry-run] create [agent:queue] Аудит: new.agent", out)
+        self.assertNotIn("old.human", "\n".join(l for l in out.splitlines() if "create" in l))
+        self.assertNotIn("old.closed", "\n".join(l for l in out.splitlines() if "create" in l))
+        self.assertIn("[dry-run] comment #18 old.human", out)
+        self.assertNotIn("create [escalation] Аудит: old.human", out)
+        self.assertIn("skip #17 old.closed", out)
+
+    def test_body_has_fingerprint(self):
+        body = qi.body_for({"id": "x.y", "severity": "warn", "kind": "drift", "owner": "planner",
+                            "where": "a", "hint": "h"},
+                           {"head": "h", "generated_at": "t"})
+        m = qi.FINGERPRINT_RE.search(body)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), qi.fingerprint_of("x.y"))
+        self.assertIn("finding: x.y", body)
+
+
+class AutonomyTest(unittest.TestCase):
+    def test_priority_starvation(self):
+        now = 1_800_000_000.0
+        fresh_blocker = aut.priority_score("blocker", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), now)
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 100 * 3600))
+        old_warn = aut.priority_score("warn", old, now)
+        self.assertGreater(old_warn, fresh_blocker)
+
+    def test_candidates_filters_and_orders(self):
+        now = time.time()
+        def iso(age_h):
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - age_h * 3600))
+        issues = [
+            {"number": 1, "title": "fresh blocker", "createdAt": iso(0),
+             "labels": [], "body": "severity: blocker\nwhere: rust/a\n"},
+            {"number": 2, "title": "old warn", "createdAt": iso(100),
+             "labels": [], "body": "severity: warn\nwhere: rust/b\n"},
+            {"number": 3, "title": "wip", "createdAt": iso(1),
+             "labels": [{"name": "agent:wip"}], "body": "severity: blocker\n"},
+            {"number": 4, "title": "esc", "createdAt": iso(1),
+             "labels": [{"name": "escalation"}], "body": "severity: blocker\n"},
+            {"number": 5, "title": "review", "createdAt": iso(1),
+             "labels": [{"name": "agent:waiting-review"}], "body": "severity: blocker\n"},
+            {"number": 6, "title": "backoff", "createdAt": iso(500),
+             "labels": [], "body": "severity: blocker\n"},
+            {"number": 7, "title": "fresh warn", "createdAt": iso(0),
+             "labels": [], "body": "severity: warn\n"},
+        ]
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(aut, "STATE", Path(td)):
+            (Path(td) / "attempts").mkdir()
+            (Path(td) / "attempts" / "6.next").write_text(str(int(now + 3600)))
+            with mock.patch.object(aut, "sh", lambda *a, **k: aut.R(0, json.dumps(issues), "")):
+                cands = aut.candidates(now=now)
+        self.assertEqual([c["number"] for c in cands], [2, 1, 7])
+
+    def test_spawn_adds_wip_before_and_rolls_back(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            repo.mkdir()
+            slot = repo / "slot.sh"
+            slot.write_text("#!/bin/sh\n")
+            with mock.patch.object(aut, "SLOT_RUN", slot), \
+                 mock.patch.object(aut, "STATE", Path(td) / "state"), \
+                 mock.patch.object(aut, "sh", lambda cmd, **k: (calls.append(cmd), aut.R(0, "", ""))[1]), \
+                 mock.patch.object(aut.subprocess, "Popen", side_effect=OSError("boom")):
+                ok = aut.spawn(1, 42, "", dry=False)
+        self.assertFalse(ok)
+        flat = [" ".join(c) for c in calls]
+        self.assertTrue(any("--add-label agent:wip" in c for c in flat))
+        self.assertTrue(any("--remove-label agent:wip" in c for c in flat))
+        idx_add = next(i for i, c in enumerate(flat) if "--add-label agent:wip" in c)
+        idx_rm = next(i for i, c in enumerate(flat) if "--remove-label agent:wip" in c)
+        self.assertLess(idx_add, idx_rm)
+
+
+class StatusAuditTest(unittest.TestCase):
+    def test_queue_section_excludes_done_states(self):
+        def fake_sh(cmd, timeout=40):
+            if cmd[:3] == ["gh", "issue", "list"] and "agent:queue" in cmd:
+                return json.dumps([
+                    {"number": 1, "title": "waiting", "labels": [{"name": "agent:queue"}, {"name": "agent:waiting-review"}]},
+                    {"number": 2, "title": "wip", "labels": [{"name": "agent:queue"}, {"name": "agent:wip"}]},
+                    {"number": 3, "title": "queued", "labels": [{"name": "agent:queue"}]},
+                    {"number": 4, "title": "esc", "labels": [{"name": "agent:queue"}, {"name": "escalation"}]},
+                ])
+            if cmd[:3] == ["gh", "issue", "list"] and "agent:waiting-review" in cmd:
+                return json.dumps([{"number": 1, "title": "waiting", "labels": [{"name": "agent:waiting-review"}]}])
+            if cmd[:2] == ["gh", "pr"]:
+                return "#9 open pr"
+            return "[]"
+
+        with mock.patch.object(status, "sh", fake_sh):
+            text = "\n".join(status.queue_section())
+        self.assertIn("**в очереди (`agent:queue`):** 1", text)
+        self.assertIn("- #3 queued", text)
+        self.assertNotIn("- #1 waiting", text.split("**в работе")[0])
+        self.assertIn("**в работе (`agent:wip`):** 1", text)
+        self.assertIn("**ждут ревью/мержа (`agent:waiting-review`):** 1", text)
+
+    def test_escalation_detection_markdown_bold(self):
+        self.assertTrue(audit.has_open_status("- **STATUS:** OPEN            <!-- -->"))
+        self.assertTrue(status.has_open_status("- **STATUS:** OPEN"))
+        self.assertFalse(audit.has_open_status("- **STATUS:** RESOLVED"))
+        self.assertFalse(audit.has_open_status(""))
+
+    def test_runner_escalation_text_seen_by_audit(self):
+        txt = runner.escalation_text("demo-slug", "task/demo-slug", ["гейт красный"])
+        self.assertTrue(audit.has_open_status(txt), txt)
+        self.assertIn("E-demo-slug", txt)
+        self.assertIn("Ветка `task/demo-slug`", txt)
+
+    def test_audit_detects_generated_escalation(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            d = root / "agents" / "escalations"
+            d.mkdir(parents=True)
+            (d / "E-demo.md").write_text(runner.escalation_text("demo", "task/demo", ["гейт"]))
+            old = audit.findings[:]
+            audit.findings.clear()
+            try:
+                with mock.patch.object(audit, "ROOT", root):
+                    audit.audit_escalations()
+                ids = [f["id"] for f in audit.findings]
+            finally:
+                audit.findings[:] = old
+        self.assertIn("escalation.open.E-demo", ids)
+
+    def test_fail_task_writes_escalation(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            esc = root / "agents" / "escalations"
+            esc.mkdir(parents=True)
+            (esc / "TEMPLATE.md").write_text(
+                (ROOT / "agents/escalations/TEMPLATE.md").read_text())
+            calls = []
+            with mock.patch.object(runner, "ROOT", root), \
+                 mock.patch.object(runner, "sh", lambda cmd, **k: (calls.append(cmd), subprocess.CompletedProcess(cmd, 0, "", ""))[1]), \
+                 mock.patch.object(runner, "record_outcome", lambda **kw: calls.append(["outcome", kw])):
+                rc = runner.fail_task(42, "demo-slug", "task/demo-slug", "no_changes", ["нет изменений"])
+            self.assertEqual(rc, 1)
+            text = (esc / "E-demo-slug.md").read_text()
+            self.assertTrue(audit.has_open_status(text))
+            self.assertTrue(any(c[:2] == ["gh", "issue"] for c in calls))
+            self.assertTrue(any(c[:2] == ["git", "push"] for c in calls))
+
+
+class SlotRunTest(unittest.TestCase):
+    def _run(self, rc, attempts=None, cap="2"):
+        td = tempfile.mkdtemp()
+        base = Path(td)
+        repo = base / "repo"
+        (repo / "scripts" / "agent").mkdir(parents=True)
+        (repo / "scripts" / "agent" / "runner.py").write_text(
+            "import os, sys\nsys.exit(int(os.environ['FAKE_RC']))\n")
+        (base / "state" / "attempts").mkdir(parents=True)
+        if attempts is not None:
+            (base / "state" / "attempts" / "42").write_text(str(attempts))
+        bindir = base / "bin"
+        bindir.mkdir()
+        ghlog = base / "gh.log"
+        gh = bindir / "gh"
+        gh.write_text(f"#!/bin/sh\necho \"$@\" >> {ghlog}\nexit 0\n")
+        gh.chmod(0o755)
+        env = dict(os.environ, N2S_REPO=str(repo), N2S_STATE=str(base / "state"),
+                   N2S_SLOT_LOG=str(base / "slot.log"), N2S_ATTEMPTS_CAP=cap,
+                   N2S_RETRY_BASE_MIN="5", FAKE_RC=str(rc),
+                   PATH=f"{bindir}:{os.environ['PATH']}")
+        subprocess.run(["sh", str(AGENT / "slot-run.sh"), "1", "42"], env=env, timeout=30)
+        att = (base / "state" / "attempts" / "42")
+        nextf = (base / "state" / "attempts" / "42.next")
+        return (att.read_text().strip() if att.exists() else None,
+                nextf.exists(),
+                ghlog.read_text() if ghlog.exists() else "")
+
+    def test_rc1_counts_and_escalates_at_cap(self):
+        n, nxt, log = self._run(1, attempts=None, cap="2")
+        self.assertEqual(n, "1")
+        self.assertTrue(nxt)
+        self.assertNotIn("--add-label escalation", log)
+        n, nxt, log = self._run(1, attempts=1, cap="2")
+        self.assertIsNone(n)
+        self.assertFalse(nxt)
+        self.assertIn("--add-label escalation", log)
+        self.assertIn("--remove-label agent:queue", log)
+
+    def test_rc2_waiting_review_removes_queue_and_resets(self):
+        n, nxt, log = self._run(2, attempts=2, cap="2")
+        self.assertIsNone(n)
+        self.assertIn("--remove-label agent:queue", log)
+        self.assertIn("--remove-label agent:wip", log)
+        self.assertIn("--add-label agent:waiting-review", log)
+
+    def test_rc0_resets_attempts(self):
+        n, nxt, log = self._run(0, attempts=1, cap="2")
+        self.assertIsNone(n)
+        self.assertIn("--add-label agent:waiting-review", log)
+
+    def test_rc4_deferred_no_attempt(self):
+        n, nxt, log = self._run(4, attempts=1, cap="2")
+        self.assertEqual(n, "1")
+        self.assertNotIn("--add-label escalation", log)
+        self.assertIn("--remove-label agent:wip", log)
+
+
+class WorkflowHardeningTest(unittest.TestCase):
+    def test_actions_pinned_and_pr_closed_handler(self):
+        import yaml
+        wf = ROOT / ".github" / "workflows"
+        for name in ("agent-audit.yml", "agent-guard.yml", "agent-watchdog.yml",
+                     "agent-pr-closed.yml", "issue-triage.yml"):
+            text = (wf / name).read_text()
+            for line in text.splitlines():
+                if "uses:" in line:
+                    self.assertRegex(line, r"@[0-9a-f]{40}( # v\d+)?$", f"{name}: {line}")
+        pr_closed = yaml.safe_load((wf / "agent-pr-closed.yml").read_text())
+        on = pr_closed.get("on", pr_closed.get(True))
+        self.assertIn("closed", on["pull_request"]["types"])
+        self.assertIn("agent:queue", (wf / "agent-pr-closed.yml").read_text())
+        auto = yaml.safe_load((wf / "automerge.yml").read_text())
+        self.assertEqual(auto.get("permissions"), {})
+
+    def test_pipeline_declares_manual_roles(self):
+        import yaml
+        p = yaml.safe_load((ROOT / "agents" / "pipeline.yml").read_text())
+        stages = {s["id"]: s for s in p["stages"]}
+        self.assertEqual(stages["review"]["runner"], "manual")
+        self.assertEqual(stages["learn"]["runner"], "deterministic")
+        self.assertEqual(stages["plan"]["runner"], "deterministic")
+        self.assertIn("manual", stages["review"]["note"])
+        self.assertIn("fsm", p)
+
+
+if __name__ == "__main__":
+    unittest.main()

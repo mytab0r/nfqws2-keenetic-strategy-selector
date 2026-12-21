@@ -7,8 +7,9 @@ on:
     branches: [n2s, main]
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
-permissions:
-  contents: read
+# Токен для merge — только личный AUTOMERGE_TOKEN из секретов; GITHUB_TOKEN
+# не даём прав на запись (hardening: least privilege).
+permissions: {}
 
 concurrency:
   group: automerge-pr-${{ github.event.pull_request.number }}
@@ -16,8 +17,10 @@ concurrency:
 
 # Watches required CI checks (rust, frontend, contracts) on the PR head SHA and
 # squash-merges once they are green and the PR checklist has no unchecked boxes.
-# Человека в контуре мержа нет: отсутствующая проверка = не мержим (fail-closed).
-# Never checks out or executes PR code.
+# Человека/LLM-ревьюера в контуре мержа нет (роль reviewer — manual, см.
+# agents/pipeline.yml): гейт — обязательные детерминированные проверки CI.
+# Отсутствующая проверка = не мержим (fail-closed). Never checks out or executes PR code.
+# DORA: маленькие батчи, автоматический гейт, быстрый фидбек.
 
 jobs:
   automerge:
@@ -38,6 +41,16 @@ jobs:
         run: |
           set -euo pipefail
           summary() { printf '%s\n' "$*" >> "$GITHUB_STEP_SUMMARY"; }
+          # Retry с backoff на транзиентных ошибках/rate-limit GitHub API.
+          api() {
+            local attempt out
+            for attempt in 1 2 3; do
+              if out=$(gh api "$@" 2>&1); then printf '%s' "$out"; return 0; fi
+              echo "gh api failed (try $attempt): ${out:+$out}" >&2
+              sleep $(( attempt * 10 ))
+            done
+            return 1
+          }
 
           if [ -z "${GH_TOKEN:-}" ]; then
             summary "Automerge failed: AUTOMERGE_TOKEN secret is not configured"
@@ -67,7 +80,7 @@ jobs:
           deadline=$(( $(date +%s) + 3600 ))
 
           while :; do
-            pr=$(gh api "repos/$REPO/pulls/$PR")
+            pr=$(api "repos/$REPO/pulls/$PR")
             state=$(jq -r '.state' <<<"$pr")
             draft=$(jq -r '.draft' <<<"$pr")
             live_sha=$(jq -r '.head.sha' <<<"$pr")
@@ -76,7 +89,7 @@ jobs:
               exit 0
             fi
 
-            checks=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?filter=latest&per_page=100")
+            checks=$(api "repos/$REPO/commits/$HEAD_SHA/check-runs?filter=latest&per_page=100")
             pending=""
             failed=""
             # На n2s — фиксированный набор гейта (отсутствие проверки = ждём дальше).
@@ -113,7 +126,7 @@ jobs:
               mergeable=$(jq -r '.mergeable // "null"' <<<"$pr")
               if [ "$mergeable" = "true" ]; then
                 # Отмечаем пункт про CI: проверки зелёные, это подтверждено выше.
-                fresh_body=$(gh api "repos/$REPO/pulls/$PR" --jq '.body // ""')
+                fresh_body=$(api "repos/$REPO/pulls/$PR" --jq '.body // ""')
                 if printf '%s\n' "$fresh_body" | grep -qE '^[[:space:]]*[-*+][[:space:]]+\[ \] All required CI checks pass'; then
                   ticked=$(printf '%s\n' "$fresh_body" \
                     | sed -E 's/^([[:space:]]*[-*+][[:space:]]+)\[ \] All required CI checks pass/\1[x] All required CI checks pass/')

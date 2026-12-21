@@ -1,0 +1,21 @@
+{
+  "task": "pipeline-fsm",
+  "cmd": "python3 -m unittest discover -s scripts/agent/tests -p 'test_*.py'",
+  "base_rev": "842ea714569571834c96adee536ab990e138698b",
+  "head_rev": "6fb0bfb4b0b872f353527fe8ba5322389d71b671",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    self.test = loader.discover(self.start, self.pattern, self.top)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File /usr/lib/python3.11/unittest/loader.py, line 320, in discover
+    raise ImportError('Start directory is not importable: %r' % start_dir)
+ImportError: Start directory is not importable: 'scripts/agent/tests'",
+  "green_log_tail": ".............
+----------------------------------------------------------------------
+Ran 18 tests in 0.203s
+
+OK",
+  "generated_at": "2026-12-21T14:19:10Z"
+}

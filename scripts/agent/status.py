@@ -25,6 +25,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+def has_open_status(text: str) -> bool:
+    """Маркдаун-устойчиво: `STATUS: OPEN` и `- **STATUS:** OPEN` (шаблон E-*)."""
+    return bool(re.search(r"STATUS:\**\s*OPEN\b", text))
 OUT = ROOT / "STATUS.md"
 
 
@@ -70,15 +74,51 @@ def audit_section() -> list[str]:
     return lines
 
 
+def gh_json(args: list[str]) -> list:
+    out = sh(["gh", *args])
+    try:
+        data = json.loads(out or "[]")
+        return data if isinstance(data, list) else []
+    except ValueError:
+        return []
+
+
+def label_names(i: dict) -> set[str]:
+    return {l["name"] for l in i.get("labels", []) if isinstance(l, dict)}
+
+
+def queue_items() -> tuple[list[str], list[str], list[str]]:
+    """(в очереди, wip, waiting-review) — только открытые задачи, без сделанных."""
+    items = gh_json(["issue", "list", "--state", "open", "--label", "agent:queue",
+                     "--json", "number,title,labels", "--limit", "100"])
+    waiting = gh_json(["issue", "list", "--state", "open", "--label", "agent:waiting-review",
+                       "--json", "number,title,labels", "--limit", "100"])
+    queued, wip, review = [], [], []
+    seen_wait = set()
+    for i in items:
+        names, line = label_names(i), f"#{i['number']} {i['title']}"
+        if names & {"agent:waiting-review", "escalation"}:
+            if "agent:waiting-review" in names and i["number"] not in seen_wait:
+                seen_wait.add(i["number"]); review.append(line)
+        elif "agent:wip" in names:
+            wip.append(line)
+        else:
+            queued.append(line)
+    for i in waiting:
+        if i["number"] not in seen_wait:
+            seen_wait.add(i["number"]); review.append(f"#{i['number']} {i['title']}")
+    return queued, wip, review
+
+
 def queue_section() -> list[str]:
-    lines = ["## Очередь задач", ""]
-    q = sh(["gh", "issue", "list", "--state", "open", "--label", "agent:queue",
-            "--json", "number,title", "--jq", ".[] | \"#\\(.number) \\(.title)\""])
+    queued, wip, review = queue_items()
     prs = sh(["gh", "pr", "list", "--state", "open", "--json", "number,title",
               "--jq", ".[] | \"#\\(.number) \\(.title)\""])
-    for title, val in (("агент берёт сам (`agent:queue`)", q),
-                       ("открытые PR", prs)):
-        items = [l for l in val.splitlines() if l.strip()]
+    lines = ["## Очередь задач", ""]
+    for title, items in (("в очереди (`agent:queue`)", queued),
+                         ("в работе (`agent:wip`)", wip),
+                         ("ждут ревью/мержа (`agent:waiting-review`)", review),
+                         ("открытые PR", [l for l in prs.splitlines() if l.strip()])):
         lines.append(f"**{title}:** {len(items)}")
         lines += [f"- {i}" for i in items[:10]] or ["- —"]
         lines.append("")
@@ -91,12 +131,15 @@ def escalations_section() -> list[str]:
     if d.is_dir():
         for f in sorted(d.glob("E-*.md")):
             txt = f.read_text(errors="ignore")
-            if re.search(r"STATUS:\s*OPEN", txt):
+            if has_open_status(txt):
                 first = next((l for l in txt.splitlines() if l.startswith("#")), f.name)
                 open_esc.append(f"{f.name}: {first.lstrip('# ').strip()}")
+    issues = gh_json(["issue", "list", "--state", "open", "--label", "escalation",
+                      "--json", "number,title", "--limit", "100"])
     lines = ["## Эскалации (нужно решение)", ""]
-    if open_esc:
+    if open_esc or issues:
         lines += [f"- `{e}`" for e in open_esc]
+        lines += [f"- issue #{i['number']}: {i['title']}" for i in issues]
     else:
         lines.append("Открытых нет.")
     lines.append("")
@@ -168,7 +211,7 @@ def pool_section() -> list[str]:
              f"- слоты: занято {len(busy)}, свободно {len(free)} из {slots}"
              + (f" ({'; '.join(busy)})" if busy else ""),
              f"- расход LLM за сутки: **${spend:.2f}** из ${os.environ.get('N2S_DAILY_BUDGET', '15')}",
-             f"- задач в очереди (agent:queue): {len(sh(['gh', 'issue', 'list', '--state', 'open', '--label', 'agent:queue', '--json', 'number', '--jq', '.[].number']).splitlines())}",
+             f"- задач в очереди (agent:queue): {len(queue_items()[0])}",
              ""]
     if outcomes:
         lines.append("Последние исходы задач:")

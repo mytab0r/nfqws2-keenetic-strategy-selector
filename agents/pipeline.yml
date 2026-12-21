@@ -93,7 +93,7 @@ stages:
     runner: deterministic
     consumes: [agents/evidence/<slug>.json, ветка task/<slug>, вердикт review]
     produces: [PR в n2s]
-    gate: "automerge.yml: rust + frontend + contracts зелёные; отсутствующая проверка = не мержим (fail-closed)"
+    gate: "automerge.yml: rust + frontend + contracts + test зелёные; отсутствующая проверка = не мержим (fail-closed)"
     on_fail: stop
 
   - id: learn

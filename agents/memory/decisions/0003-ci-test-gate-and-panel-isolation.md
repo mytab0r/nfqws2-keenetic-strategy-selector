@@ -1,6 +1,6 @@
 # ADR 0003: изоляция panel-теста от хостового iptables и статус `test`
 
-- **Статус:** принято (2026-12-21)
+- **Статус:** принято (2026-12-21); п. 2 и 4 заменены ADR 0004 — `test` включён в required
 - **Контекст:** CI job `test` (`compact.yml`, ubuntu-latest) падал на
   `rust/panel: tests::routing_http_off_noop_legacy_refusal_and_idle_shutdown`
   с `iptables exit status: 4` (левая сторона 400, правая 200) при 430 зелёных

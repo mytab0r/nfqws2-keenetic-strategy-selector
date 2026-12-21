@@ -16,9 +16,12 @@
 ### Тесты и CI
 
 - Panel-тест `routing_http_off_noop_legacy_refusal_and_idle_shutdown` изолирован
-  от хостового iptables через runner-шов в `dnsserver::Service`; job `test`
-  оставлен необязательным: после фикса он падает на legacy-Go
-  `internal/app/automation.go:378` (`sdfunc`, правка запрещена AGENTS §5).
+  от хостового iptables через runner-шов в `dnsserver::Service`. Job `test`
+  стабилизирован и включён в обязательные проверки автомержа на `n2s`
+  (`rust frontend contracts test`): из `compact.yml` убраны legacy-Go шаги
+  (`internal/app/automation.go:378` `sdfunc`, правка запрещена AGENTS §5),
+  host-бинари для тестов собираются без LTO, продуктовые cross-сборки сохраняют
+  release-профиль (ADR 0004).
 - `compact.yml` берёт версию фида из последнего релиза `CHANGELOG.md`
   (устаревший `N2S_FEED_VERSION: 0.1.0-rust.6` валил сборку `test`/`mips`).
 

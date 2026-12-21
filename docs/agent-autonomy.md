@@ -20,7 +20,7 @@ flowchart TD
   wt --> claude["claude -p (--max-budget-usd 2.5)"]
   claude --> gate["check.sh --fast → red_green → check.sh"]
   gate -->|зелено| review["review.py (авто): self-review + scope + evidence + контракт"]
-  review -->|APPROVE| pr["PR + Closes #N → CI rust/frontend/contracts → automerge"]
+  review -->|APPROVE| pr["PR + Closes #N → CI rust/frontend/contracts/test → automerge"]
   review -->|CHANGES| retry["повторная попытка (cap 3 → escalation)"]
   gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + issue escalation<br/>(не блокирует другие задачи)"]
   run -->|rc=1/3 N раз подряд| blk["agent:queue снят + метка escalation"]
@@ -108,6 +108,6 @@ flowchart TD
 - не пишет в живую T3-сессию (у T3 нет API для инъекции текста) — вместо этого
   висяки сохраняются в `salvage/<ts>`, а сессии оставлено правило «уходя — коммить»;
 - не останавливает пул из-за эскалации: `escalation` = issue+файл владельцу, остальные задачи берутся дальше;
-- не мержит PR в обход гейта: мерж только через `automerge.yml` по зелёным `rust/frontend/contracts` (C18);
+- не мержит PR в обход гейта: мерж только через `automerge.yml` по зелёным `rust/frontend/contracts/test` (C18);
 - не переписывает историю и не ротирует ключи (`docs/runbook-secrets.md`);
 - не запускает второй экземпляр слота: занятость — через `flock`.

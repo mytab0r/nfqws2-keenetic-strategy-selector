@@ -333,8 +333,7 @@ class WorkflowHardeningTest(unittest.TestCase):
             self.assertEqual(stages[name]["runner"], "deterministic", name)
             self.assertNotIn("manual", str(stages[name].get("note", "")).lower(), name)
         self.assertIn("review.py", stages["review"]["command"])
-        self.assertIn("rust + frontend + contracts", stages["integrate"]["gate"])
-        self.assertNotIn("+ test", stages["integrate"]["gate"])
+        self.assertIn("rust + frontend + contracts + test", stages["integrate"]["gate"])
         self.assertNotIn("blocker", str(p["escalation"].get("blocks", "")).lower())
         transitions = " ".join(str(t) for t in p["fsm"]["transitions"])
         self.assertIn("reclaim_stale_wip", transitions)
@@ -358,9 +357,25 @@ class WorkflowHardeningTest(unittest.TestCase):
 
     def test_automerge_requires_live_checks_and_docs(self):
         auto = (ROOT / ".github" / "workflows" / "automerge.yml").read_text()
-        self.assertIn('required="rust frontend contracts"', auto)
-        self.assertNotIn('required="rust frontend contracts test"', auto)
-        self.assertIn("rust`+`frontend`+`contracts`", (ROOT / "docs" / "contracts.md").read_text())
+        self.assertIn('required="rust frontend contracts test"', auto)
+        self.assertNotIn('required="rust frontend contracts"', auto)
+        self.assertIn("rust`+`frontend`+`contracts`+`test`", (ROOT / "docs" / "contracts.md").read_text())
+
+    def test_compact_test_job_has_no_legacy_go_and_builds_only_needed_binaries(self):
+        import yaml
+        wf = yaml.safe_load((ROOT / ".github" / "workflows" / "compact.yml").read_text())
+        job = wf["jobs"]["test"]
+        text = yaml.safe_dump(job, sort_keys=False)
+        self.assertNotIn("setup-go", text)
+        self.assertNotIn("go test ./", text)
+        self.assertNotIn("go test -tags", text)
+        self.assertNotIn("scripts/build-compact.sh", text)
+        self.assertNotIn("cargo build --workspace --release", text)
+        self.assertIn("npm --prefix frontend run build:compact", text)
+        for pkg in ("nfqws2-strategy", "nfqws2-runs", "nfqws2-strategies", "nfqws2-tgws", "nfqws2-geo"):
+            self.assertIn(f"-p {pkg}", text)
+        self.assertIn("CARGO_PROFILE_RELEASE_LTO", text)
+        self.assertIn("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", text)
 
     def test_review_gate_checks_scope_evidence_and_self_review(self):
         rev = load("review")

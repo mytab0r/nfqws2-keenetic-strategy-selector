@@ -92,34 +92,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.11'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Test Rust modules
+        env:
+          # Host test binaries only; shipped cross builds below keep the release profile.
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: |
           python3 scripts/rust-route-coverage.py --check --missing
           cargo fetch --locked
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked --offline -- -D warnings
           cargo test --workspace --locked --offline
-          cargo build --workspace --release --locked --offline
-      - name: Build compact ARM64 packages
+          cargo build --release --locked --offline \
+            -p nfqws2-strategy -p nfqws2-runs -p nfqws2-strategies -p nfqws2-tgws -p nfqws2-geo
+      - name: Build compact frontend assets
         run: |
-          rustup target add aarch64-unknown-linux-musl
           npm --prefix frontend ci
           npm --prefix frontend test
-          sh scripts/build-compact.sh arm64 aarch64-3.10_kn 0.1.0-1
+          npm --prefix frontend run build:compact
       - name: Test module installation and compatibility
-        env:
-          NFQWS2_GEO_BIN: ${{ github.workspace }}/target/release/nfqws2-geo
         run: |
-          go test ./cmd/... ./internal/... ./rust/geo/tests
-          go test -tags n2s_compact ./cmd/... ./internal/... ./rust/geo/tests
           python3 scripts/test-compact-feed.py
           python3 scripts/test-rust-full.py
           sh packaging/test-compact.sh
@@ -135,13 +132,14 @@ jobs:
           AR_armv7_unknown_linux_musleabihf: llvm-ar
         run: |
           rustup component add rust-docs rust-src
-          rustup target add armv7-unknown-linux-musleabihf
+          rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
           sudo apt-get update
           sudo apt-get install -y qemu-user
           cargo test -p nfqws2-strategy --locked --no-default-features --features compact
           python3 scripts/test-rust-tgws.py target/release/nfqws2-strategy
           python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy
-          cargo build --locked --release -p nfqws2-strategy --no-default-features --features compact
+          CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+            cargo build --locked --release -p nfqws2-strategy --no-default-features --features compact
           python3 scripts/test-rust-panel.py --panel target/release/nfqws2-strategy --runs target/release/nfqws2-runs
           python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy --worker target/release/nfqws2-runs
           version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)

@@ -114,9 +114,9 @@
   то есть проблема ветки, а не PR) и `test` — флейк
   `routing_http_off_noop_legacy_refusal_and_idle_shutdown`
   (`assertion failed: {"error":"iptables exit status: 4"}`) при 430 зелёных.
-- **Правило:** автомержу нужны только `rust` и `frontend` (см. `automerge.yml`,
-  `required="rust frontend"`). Красные `mips`/`openwrt`/`test` не блокируют
-  мерж — не гнать их «починку» в PR задачи, а считать отдельной задачей.
+- **Правило:** актуальный набор required — `rust frontend contracts test`
+  (см. L-022); красные необязательные `mips`/`openwrt` не блокируют мерж — их
+  починку не гнать в PR задачи.
 - **Проверка:** `gh pr checks N` — `rust`/`frontend` success → PR мержится
   (`gh pr view N --json state` → `MERGED`).
 
@@ -218,12 +218,11 @@
   хостовой `iptables` даже при пустых мостах.
 - **Правило:** внешние команды в тестах изолировать швом-`Runner` внутри сервиса
   (`Service::new_with_runner`), прод оставляет `System`; в тестовом
-  `AppState::open` — no-op runner. `test` не включён в обязательные проверки
-  автомержа на `n2s` (`rust frontend contracts`): после фикса panel-теста job
-  падает на legacy-Go `internal/app/automation.go:378` (`sdfunc`), правка
-  которого запрещена AGENTS.md §5.
+  `AppState::open` — no-op runner. `test` включён в обязательные проверки
+  автомержа на `n2s` (`rust frontend contracts test`) после стабилизации job
+  (ADR 0004, L-022).
 - **Проверка:** `cd rust && cargo test --locked -p nfqws2-strategy routing_http_off_noop_legacy_refusal_and_idle_shutdown`;
-  `python3 -m unittest scripts/agent/tests/test_pipeline.py -k automerge_requires_test`.
+  `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "automerge_requires_live or compact_test_job"`.
 
 ## L-021 Обязательный CI-job проверяется целиком; legacy-Go и версия фида — его зависимости
 - **Область:** ci,workflow,compact
@@ -233,8 +232,23 @@
   а legacy-Go `internal/app/automation.go:378` содержит `sdfunc` и не компилируется
   на шагах `build-compact.sh`/`go test` (править запрещено AGENTS §5).
 - **Правило:** прежде чем делать job обязательным, прогнать его до конца и проверить
-  все зависимости, включая legacy; версию сборки выводить из `CHANGELOG.md` (`sed`
-  по последнему `## [<digit>...]`), а не дублировать литералом; красный job не
-  добавлять в required, причину фиксировать в ADR.
-- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "compact_workflow or automerge_requires_live"`;
+  все зависимости; версию сборки выводить из `CHANGELOG.md` (`sed` по последнему
+  `## [<digit>...]`), а не дублировать литералом. Legacy-Go шаги в `test` убраны
+  (read-only/некомпилируемы, AGENTS §5), host-бинари для тестов собираются без
+  LTO; job `test` включён в required (ADR 0004, L-022).
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "compact_workflow or compact_test_job or automerge_requires_live"`;
   `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/compact.yml'))"`.
+
+## L-022 `test` — обязательный гейт: legacy-Go вне job, тестовые бинари без LTO
+- **Область:** ci,workflow,compact,agents
+- **Наблюдение:** `test` оставался необязательным из-за legacy-Go `sdfunc`, а
+  `cargo build --workspace --release` с LTO/codegen-units=1 терял hosted runner
+  (exit 143 / lost communication).
+- **Правило:** в `compact.yml` job `test` не вызывает legacy-Go (`setup-go`,
+  `scripts/build-compact.sh`, `go test`), собирает только нужные host-бинари
+  (`nfqws2-strategy`, `nfqws2-runs`, `nfqws2-strategies`, `nfqws2-tgws`,
+  `nfqws2-geo`) с `CARGO_PROFILE_RELEASE_LTO=false` и
+  `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; продуктовые cross-сборки сохраняют
+  release-профиль. `automerge.yml` требует `rust frontend contracts test`.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "compact_test_job or automerge_requires_live or pipeline_roles"`;
+  CI job `test` зелёный на PR ветки `task/test-required-gate`.

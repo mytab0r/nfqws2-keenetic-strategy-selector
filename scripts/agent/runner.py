@@ -207,6 +207,8 @@ def claude_cmd(prompt: str, model: str) -> list[str]:
 
 
 TEST_CMD_RE = re.compile(r"^\s*TEST_CMD:\s*(\S.+?)\s*$", re.M)
+SELF_REVIEW_RE = re.compile(r"^\s*SELF_REVIEW:\s*(\S.*?)\s*$", re.M)
+ALLOWED_RE = re.compile(r"\*\*allowed_paths:\*\*\s*`([^`]+)`")
 SKILL_RE = re.compile(r"^\s*SKILL:\s*([a-z0-9][a-z0-9_-]{2,40})\s*$", re.M|re.I)
 
 
@@ -230,6 +232,29 @@ def extract_test_cmd(*texts: str) -> str:
             return m.group(1).strip().strip('`').strip()
     return ""
 
+
+def extract_self_review(texts: str) -> str:
+    t = texts or ""
+    try:
+        obj = json.loads(t)
+        if isinstance(obj, dict):
+            t = "\n".join(str(obj.get(k, "")) for k in ("result", "summary", "text"))
+    except ValueError:
+        pass
+    m = SELF_REVIEW_RE.search(t)
+    return m.group(1).strip() if m else ""
+
+def review_gate(slug: str, packet: str, agent_log: str) -> tuple[bool, list[str]]:
+    """Автоматический reviewer: границы diff, evidence, саморевью, контрактный гейт."""
+    m = ALLOWED_RE.search(packet or "")
+    allowed = m.group(1).strip() if m else ""
+    cmd = ["python3", "scripts/agent/review.py", "--slug", slug, "--base", "origin/n2s",
+           "--allowed", allowed, "--agent-log", agent_log]
+    r = sh(cmd, timeout=600)
+    if r.returncode == 0:
+        return True, []
+    errs = [l.strip(" -") for l in (r.stdout + "\n" + r.stderr).splitlines() if l.strip()]
+    return False, errs or ["review.py вернул ошибку"]
 
 def cmd_list(_: argparse.Namespace) -> int:
     rows = issues()
@@ -379,6 +404,16 @@ def cmd_run(args: argparse.Namespace) -> int:
     elif os.environ.get("N2S_SKIP_FULL_GATE") == "1":
         print("N2S_SKIP_FULL_GATE=1 — полный гейт пропущен, пункт PR останется пустым")
 
+    self_review = extract_self_review(res.stdout)
+    ev_path = ROOT / "agents" / "evidence" / f"{slug}.json"
+    if self_review and ev_path.is_file():
+        try:
+            ev = json.loads(ev_path.read_text())
+            ev["self_review"] = self_review
+            ev_path.write_text(json.dumps(ev, ensure_ascii=False, indent=2) + "\n")
+        except (OSError, ValueError):
+            pass
+
     # ветка и коммит — сохраняем работу в любом случае, чтобы её можно было доделать
     paths = save_branch(branch, f"task: {issue['title']} (#{issue['number']})")
 
@@ -394,16 +429,25 @@ def cmd_run(args: argparse.Namespace) -> int:
                "red_green_failed" if not red_green_ok else "full_gate_red")
         return fail_task(issue["number"], slug, branch, why, reason, cost=cost)
 
+    # --- автоматический review-гейт (роль reviewer, без человека/LLM)
+    review_ok, review_errors = review_gate(
+        slug, packet, f"agents/evidence/{slug}.agent-log.json")
+    if not review_ok:
+        return fail_task(issue["number"], slug, branch, "review_failed", review_errors, cost=cost)
+
     box = lambda ok: "x" if ok else " "  # noqa: E731
     body = (f"Автоматический PR по issue #{issue['number']}.\n\nCloses #{issue['number']}\n\n"
             f"- finding: `{fid}`\n"
             f"- evidence: `agents/evidence/{slug}.json` (red→green подтверждён)\n"
             f"- тест: `{test_cmd}`\n"
-            f"- полный гейт: зелёный\n\n"
+            f"- полный гейт: зелёный\n"
+            f"- review-гейт: автоматический APPROVE (`scripts/agent/review.py`)\n"
+            f"- SELF_REVIEW: {self_review or '—'}\n\n"
             f"## Tests\n"
             f"- [ ] All required CI checks pass\n"
             f"- [{box(red_green_ok)}] New tests added where behavior changed\n"
-            f"- [{box(red_green_ok)}] Mutation evidence: red→green подтверждён `scripts/agent/red_green.sh`\n\n"
+            f"- [{box(red_green_ok)}] Mutation evidence: red→green подтверждён `scripts/agent/red_green.sh`\n"
+            f"- [{box(review_ok)}] Self-review и контрактная проверка пройдены (`scripts/agent/review.py`)\n\n"
             f"## Security\n"
             f"- [{box(True)}] No secrets, tokens, or credentials in the diff\n"
             f"- [{box(True)}] No hardcoded IPs, endpoints, or keys\n\n"

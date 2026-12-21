@@ -13,19 +13,22 @@ flowchart TD
   sess --> left["3. leftovers: висяки без сессии"]
   left -->|старше 3 ч| salv["salvage/&lt;ts&gt;: сохранить и очистить"]
   left -->|сессия жива| skip["слоты не запускаем"]
-  left -->|чисто| slots["4. slots: свободные слоты 1..N"]
+  left -->|чисто| reclaim["reclaim_stale_wip: зависший agent:wip > 60 мин → очередь/эскалация"]
+  reclaim --> slots["4. slots: свободные слоты 1..N"]
   slots --> run["slot-run.sh N issue"]
   run --> wt["git worktree slot-N<br/>(свой checkout, главное дерево не трогаем)"]
   wt --> claude["claude -p (--max-budget-usd 2.5)"]
   claude --> gate["check.sh --fast → red_green → check.sh"]
-  gate -->|зелено| pr["PR + Closes #N → automerge"]
-  gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + escalation"]
+  gate -->|зелено| review["review.py (авто): self-review + scope + evidence + контракт"]
+  review -->|APPROVE| pr["PR + Closes #N → CI rust/frontend/contracts/test → automerge"]
+  review -->|CHANGES| retry["повторная попытка (cap 3 → escalation)"]
+  gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + issue escalation<br/>(не блокирует другие задачи)"]
   run -->|rc=1/3 N раз подряд| blk["agent:queue снят + метка escalation"]
   run -->|rc=0/2| wr["agent:waiting-review"]
   tick --> cm["5. close-merged: закрыть issue смерженных PR"]
   prc["PR closed unmerged"] -->|agent-pr-closed.yml| requeue["agent:queue + retry-N<br/>cap → escalation"]
-  cm --> learn["6. learn.py: статистика, авто-уроки"]
-  tick --> st["6. status.py: панель STATUS + issue"]
+  cm --> learn["6. learn.py: статистика, авто-уроки + ADR"]
+  tick --> st["7. status.py: панель STATUS + issue"]
 ```
 
 ## Один тик (каждые 10 минут)
@@ -35,11 +38,14 @@ flowchart TD
 | doctor | `gh auth`, `claude --version`, свободное место ≥ 5 ГБ, `git fetch`; при сбое — issue `escalation` (дедуп по заголовку) | `autonomy.py:doctor` |
 | sessions | ищет живые сессии: процессы `claude`/`t3` с cwd в репозитории и транскрипты `~/.claude/projects/-mnt-data-n2s-lab-src/*.jsonl`, изменённые < 15 мин назад | `autonomy.py:live_sessions` |
 | leftovers | если дерево грязное и сессии нет, а файлы старше 3 ч — сохраняет их в ветку `salvage/<ts>`, чистит дерево, заводит issue; если сессия жива — не трогает | `autonomy.py:handle_leftovers` |
+| reclaim-wip | задача с `agent:wip` без живого слота (процесс/раннер умер) старше `N2S_WIP_STALE_MIN` возвращается в `agent:queue` с attempts++/backoff; на cap — `escalation`; конвейер не ждёт её вечно | `autonomy.py:reclaim_stale_wip` |
 | slots | свободные слоты (flock `agent-state/locks/slot-N.lock`) берут до N задач `agent:queue` по приоритету severity + возраст (starvation-protection: старые задачи обгоняют свежий blocker), с exponential backoff по attempts; задачи с пересекающейся областью одновременно не берутся | `autonomy.py:fill_slots` |
 | close-merged | закрывает issue, чьи PR уже смержены в `n2s` (GitHub сам этого не делает: `Closes #N` работает только для PR в default-ветку `main`) | `autonomy.py close-merged` |
 | slot-run.sh | держит flock слота, запускает раннер в worktree, переводит FSM: `rc=0/2` → `agent:waiting-review` (attempts сброшен); `rc=1/3/*` → attempts++ + backoff; `rc=4` (бюджет) → без попытки; `attempts >= N2S_ATTEMPTS_CAP` → снять `agent:queue`, метка `escalation` | `scripts/agent/slot-run.sh` |
+| review | автоматический детерминированный гейт `scripts/agent/review.py` (self-review `SELF_REVIEW:`, diff/allowed_paths, evidence red→green, `check.sh --fast`) в раннере перед PR и в `agent-guard.yml` для `task/*`; LLM/человек не нужны | `scripts/agent/review.py` |
+| plan/chronicler | `task_packet.py` и `learn.py --apply` автоматические; ручных ролей нет | `scripts/agent/task_packet.py`, `learn.py` |
 | agent-pr-closed.yml | PR закрыт без мержа → issue возвращается в `agent:queue` (метка `agent:retry-N`), после cap → `escalation` | `.github/workflows/agent-pr-closed.yml` |
-| learn | считает статистику из `outcomes.jsonl`; класс отказа, повторившийся ≥ 3 раз, сам оформляется уроком (ветка `learn/<ts>` + PR) | `learn.py` |
+| learn | считает статистику из `outcomes.jsonl`; класс отказа, повторившийся ≥ 3 раз, сам оформляется уроком (ветка `learn/<ts>` + PR); ADR/уроки пишутся автоматически в рамках задачи/PR | `learn.py` |
 | status | обновляет `STATUS.md` и issue с меткой `status` | `status.py --publish` |
 
 ## Сессии и слоты не мешают друг другу
@@ -62,13 +68,14 @@ flowchart TD
 - `agents/evidence/<slug>.json` — red→green, `<slug>.agent-log.json` — ответ агента;
 - `agent-state/costs.jsonl` — стоимость каждого запуска, `agent-state/outcomes.jsonl` — исходы;
 - `agent-state/salvage.jsonl` — что и когда спасено из висяков;
-- `agents/escalations/E-*.md` и issue с меткой `escalation` — что требует решения человека/planner (в `agent:queue` не попадают).
+- `agents/escalations/E-*.md` и issue с меткой `escalation` — что ждёт решения владельца/planner; конвейер и аудит это не блокирует, остальные задачи едут дальше.
 
 ## Настройки (окружение cron-скрипта)
 
 | Переменная | По умолчанию | Смысл |
 |---|---|---|
-| `N2S_ATTEMPTS_CAP` | 3 | сколько отказов (`rc=1/3/*`) терпим, потом эскалация |
+| `N2S_ATTEMPTS_CAP` | 3 | сколько отказов (`rc=1/3/*`, review CHANGES) терпим, потом эскалация |
+| `N2S_WIP_STALE_MIN` | 60 | сколько минут зависший `agent:wip` без слота терпим до возврата в очередь |
 | `N2S_RETRY_BASE_MIN` | 5 | база exponential backoff: 5, 10, 20 мин (cap 60) |
 | `N2S_STARVATION_H` | 96 | горизонт age-бонуса приоритета, ч |
 | `N2S_SLOTS` | 2 | сколько задач параллельно |
@@ -100,6 +107,7 @@ flowchart TD
 
 - не пишет в живую T3-сессию (у T3 нет API для инъекции текста) — вместо этого
   висяки сохраняются в `salvage/<ts>`, а сессии оставлено правило «уходя — коммить»;
-- не мержит PR в обход гейта: мерж только через `automerge.yml` по зелёным проверкам (C18);
+- не останавливает пул из-за эскалации: `escalation` = issue+файл владельцу, остальные задачи берутся дальше;
+- не мержит PR в обход гейта: мерж только через `automerge.yml` по зелёным `rust/frontend/contracts/test` (C18);
 - не переписывает историю и не ротирует ключи (`docs/runbook-secrets.md`);
 - не запускает второй экземпляр слота: занятость — через `flock`.

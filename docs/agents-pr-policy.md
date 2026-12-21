@@ -27,18 +27,22 @@ This document defines the branch conventions, merge rules, and agent ownership m
 
 ## Review
 
-- Автоматического LLM-ревьюера в контуре мержа нет: роль `reviewer` в
-  `agents/pipeline.yml` объявлена `manual`. Гейт мержа — обязательные
-  детерминированные проверки CI ниже (C18); ручное ревью — рекомендация для
-  рискованных изменений. План и chronicler (ADR/уроки) — тоже `manual`;
-  детерминированные части (`task_packet.py`, `learn.py`) выполняются сами.
+- Ревью автоматическое и детерминированное: `scripts/agent/review.py`
+  (self-review `SELF_REVIEW:`, границы diff/allowed_paths, evidence red→green,
+  `check.sh --fast`) запускается раннером перед созданием PR и в CI
+  (`agent-guard.yml` для веток `task/*`). Роль `reviewer` — automatic, LLM и
+  человек не требуются.
+- План (`task_packet.py`) и chronicler (`learn.py --apply`) тоже автоматические.
+  Гейт мержа — обязательные детерминированные проверки CI ниже (C18).
 
 ## Required Checks for Auto-Merge
 
-For `ci.yml`:
-- `rust` job (fmt, clippy, core tests on self-hosted runner)
-- `frontend` job (npm ci, build:compact)
-- `ci.yml` запускает `rust` и `frontend` на каждом PR в `n2s` (paths-фильтр у `pull_request` убран), поэтому обязательные checks присутствуют и для docs-only PR.
+For `n2s`:
+- `rust` (ci.yml: fmt, clippy, core tests on self-hosted runner)
+- `frontend` (ci.yml: npm test + build:compact)
+- `contracts` (agent-guard.yml: `scripts/agent/check.sh --fast` + review-гейт для `task/*`)
+- `test` (compact.yml: full workspace tests, frontend, compact/packaging; panel test isolated from host iptables)
+- На каждом PR в `n2s` присутствуют все обязательные checks; отсутствующая проверка = не мержим (fail-closed).
 
 For `release.yml` (tag pushes):
 - All jobs in the release workflow must pass.

@@ -325,15 +325,88 @@ class WorkflowHardeningTest(unittest.TestCase):
         auto = yaml.safe_load((wf / "automerge.yml").read_text())
         self.assertEqual(auto.get("permissions"), {})
 
-    def test_pipeline_declares_manual_roles(self):
+    def test_pipeline_roles_are_automatic(self):
         import yaml
         p = yaml.safe_load((ROOT / "agents" / "pipeline.yml").read_text())
         stages = {s["id"]: s for s in p["stages"]}
-        self.assertEqual(stages["review"]["runner"], "manual")
-        self.assertEqual(stages["learn"]["runner"], "deterministic")
-        self.assertEqual(stages["plan"]["runner"], "deterministic")
-        self.assertIn("manual", stages["review"]["note"])
+        for name in ("plan", "review", "learn"):
+            self.assertEqual(stages[name]["runner"], "deterministic", name)
+            self.assertNotIn("manual", str(stages[name].get("note", "")).lower(), name)
+        self.assertIn("review.py", stages["review"]["command"])
+        self.assertIn("test", stages["integrate"]["gate"])
+        self.assertNotIn("blocker", str(p["escalation"].get("blocks", "")).lower())
+        transitions = " ".join(str(t) for t in p["fsm"]["transitions"])
+        self.assertIn("reclaim_stale_wip", transitions)
         self.assertIn("fsm", p)
+
+    def test_audit_open_escalation_is_not_blocker(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            d = root / "agents" / "escalations"
+            d.mkdir(parents=True)
+            (d / "E-demo.md").write_text(runner.escalation_text("demo", "task/demo", ["гейт"]))
+            old = audit.findings[:]
+            audit.findings.clear()
+            try:
+                with mock.patch.object(audit, "ROOT", root):
+                    audit.audit_escalations()
+                sev = [f["severity"] for f in audit.findings if f["id"] == "escalation.open.E-demo"]
+            finally:
+                audit.findings[:] = old
+        self.assertEqual(sev, ["warn"])
+
+    def test_automerge_requires_test_and_docs(self):
+        auto = (ROOT / ".github" / "workflows" / "automerge.yml").read_text()
+        self.assertIn('required="rust frontend contracts test"', auto)
+        self.assertIn("test", (ROOT / "docs" / "contracts.md").read_text())
+
+    def test_review_gate_checks_scope_evidence_and_self_review(self):
+        rev = load("review")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "agents" / "evidence").mkdir(parents=True)
+            (root / "agents" / "evidence" / "demo.json").write_text(
+                json.dumps({"red_failed": True, "green_passed": True}))
+            log = root / "agents" / "evidence" / "demo.agent-log.json"
+            log.write_text('{"result": "сделано\nSELF_REVIEW: перепроверил тест и границы"}')
+            errs = rev.validate_files(root, ["rust/panel/src/lib.rs"], allowed="rust/panel")
+            self.assertEqual(errs, [])
+            self.assertTrue(any("allowed_paths" in e for e in
+                               rev.validate_files(root, ["docs/x.md"], allowed="rust/panel")))
+            self.assertTrue(any("запрещ" in e.lower() for e in
+                               rev.validate_files(root, ["internal/app/x.go"])))
+            self.assertEqual(rev.validate_evidence(root, "demo"), [])
+            self.assertTrue(rev.validate_self_review(log.read_text()))
+            self.assertFalse(rev.validate_self_review('{"result": "без ревью"}'))
+            (root / "agents" / "evidence" / "demo.json").write_text(
+                json.dumps({"red_failed": False, "green_passed": True}))
+            self.assertTrue(rev.validate_evidence(root, "demo"))
+            with self.assertRaises(RuntimeError):
+                rev.changed_files(root, "no-such-base-ref")
+
+    def test_stale_wip_reclaimed_without_blocking_queue(self):
+        now = time.time()
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 120 * 60))
+        fresh = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 5 * 60))
+        issues = [
+            {"number": 7, "title": "old wip", "updatedAt": old,
+             "labels": [{"name": "agent:wip"}]},
+            {"number": 8, "title": "fresh wip", "updatedAt": fresh,
+             "labels": [{"name": "agent:wip"}]},
+            {"number": 9, "title": "inflight wip", "updatedAt": old,
+             "labels": [{"name": "agent:wip"}]},
+        ]
+        calls = []
+        with tempfile.TemporaryDirectory() as td,              mock.patch.object(aut, "STATE", Path(td)),              mock.patch.object(aut, "inflight", lambda: [{"slot": 1, "issue": 9}]),              mock.patch.object(aut, "sh", lambda cmd, **k: (
+                 calls.append(cmd),
+                 aut.R(0, json.dumps(issues), "") if cmd[:3] == ["gh", "issue", "list"] else aut.R(0, "", ""))[1]):
+            reclaimed = aut.reclaim_stale_wip(dry=False, now=now)
+        self.assertEqual(reclaimed, [7])
+        flat = [" ".join(c) for c in calls]
+        self.assertTrue(any("7" in c and "--remove-label agent:wip" in c for c in flat))
+        self.assertFalse(any("8" in c and "--remove-label agent:wip" in c for c in flat))
+        self.assertFalse(any("9" in c and "--remove-label agent:wip" in c for c in flat))
+        self.assertTrue(any("7" in c and "--add-label agent:queue" in c for c in flat))
 
 
 if __name__ == "__main__":

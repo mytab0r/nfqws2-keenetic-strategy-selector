@@ -1,13 +1,13 @@
 # Конвейер разработки. Декларация этапов: кто, что берёт, что отдаёт,
 # чем проверяется, куда эскалирует. Исполняется scripts/agent/runner.py,
 # autonomy.py, slot-run.sh и .github/workflows/agent-*.yml; правила — AGENTS.md.
-version: 2
+version: 3
 
 triggers:
   - id: schedule
     cron: "17 3 * * *"          # ежедневно: аудит → issue → очередь агента
     where: .github/workflows/agent-audit.yml
-  - id: manual
+  - id: dispatch
     where: workflow_dispatch (agent-audit) или scripts/agent/runner.py --issue N
   - id: queue
     label: "agent:queue"        # локальный раннер на proxmox забирает задачи
@@ -16,14 +16,14 @@ triggers:
     where: proxmox cron (n2s-agent-runner.sh)
 
 # Конечный автомат задачи (метки GitHub issue). Каждый переход имеет триггер
-# и очистку; состояний-ловушек нет (waiting-review разбирается при merge и
-# при PR closed unmerged; у отказов есть cap → escalation).
+# и очистку; состояний-ловушек нет (зависший wip возвращает reclaim_stale_wip,
+# waiting-review разбирается при merge и PR closed unmerged; у отказов cap → escalation).
 fsm:
   states:
     queue:          {label: "agent:queue", meaning: "ждёт свободный слот"}
-    wip:            {label: "agent:wip", meaning: "взят слотом, ранер работает"}
+    wip:            {label: "agent:wip", meaning: "взят слотом, раннер работает"}
     waiting-review: {label: "agent:waiting-review", meaning: "PR открыт, ждёт CI/автомерж"}
-    escalation:     {label: "escalation", meaning: "нужно решение владельца/planner; агент не берёт"}
+    escalation:     {label: "escalation", meaning: "нужно решение владельца/planner; агент не берёт, конвейер едет дальше"}
     closed:         {meaning: "PR смержен, issue закрыта close-merged"}
   transitions:
     - {from: queue, to: wip, trigger: "autonomy.fill_slots → slot-run.sh"}
@@ -31,14 +31,17 @@ fsm:
     - {from: wip, to: queue, trigger: "runner rc=1/3/* с attempts++ и exponential backoff", cleanup: "wip снят"}
     - {from: wip, to: queue, trigger: "runner rc=4 (бюджет/отложено)", cleanup: "попытка не тратится"}
     - {from: wip, to: escalation, trigger: "attempts >= N2S_ATTEMPTS_CAP", cleanup: "queue/wip сняты, attempts сброшен"}
+    - {from: wip, to: queue, trigger: "autonomy.reclaim_stale_wip: слот пропал > N2S_WIP_STALE_MIN (attempts++/backoff)", cleanup: "wip снят"}
+    - {from: wip, to: escalation, trigger: "reclaim_stale_wip: attempts >= N2S_ATTEMPTS_CAP", cleanup: "queue/wip сняты, attempts сброшен"}
     - {from: waiting-review, to: closed, trigger: "PR merged в n2s → autonomy.close_merged"}
     - {from: waiting-review, to: queue, trigger: "PR closed unmerged (agent-pr-closed.yml)", cleanup: "retry-метка, после cap → escalation"}
     - {from: escalation, to: closed, trigger: "решение владельца/planner + merge"}
 
 # Контракт этапа:
-#   runner            — deterministic (скрипт, без LLM) | llm (claude -p) | manual
+#   runner            — deterministic (скрипт, без LLM) | llm (claude -p)
 #   gate              — команда/условие; ненулевой код = этап не сдан
-#   on_fail           — escalate | retry | stop
+#   on_fail           — escalate | retry | stop (любой отказ = новое повторение,
+#                       конвейер продолжает брать другие задачи)
 stages:
   - id: audit
     role: agents/roles/auditor.md
@@ -56,13 +59,13 @@ stages:
     produces: [agents/tasks/<slug>.md]
     gate: "scripts/agent/check.sh --fast (C17: пакет заполнен, нет слов-триггеров ресёрча)"
     on_fail: escalate
-    note: "Автоматически пакет собирает task_packet.py (детерминированно). Роль planner (LLM) — manual: пересмотр эскалаций и openspec-планы человеком/сессией."
+    note: "Роль planner автоматическая: пакет собирает task_packet.py детерминированно; пересмотр эскалаций и openspec-планы идут обычным агентским циклом и ADR, ручного этапа нет."
 
   - id: implement
     role: agents/roles/implementer.md
     runner: llm
     consumes: [agents/tasks/<slug>.md]
-    produces: [правки в allowed_paths задачи, тест]
+    produces: [правки в allowed_paths задачи, тест, SELF_REVIEW]
     gate: "scripts/agent/check.sh --fast (red_green прогоняет verifier)"
     on_fail: escalate
 
@@ -73,23 +76,24 @@ stages:
     produces: [agents/evidence/<slug>.json]
     gate: "scripts/agent/red_green.sh --task <slug> --cmd '<тест>' && scripts/agent/check.sh"
     on_fail: escalate
-    note: "Выполняется автоматически в scripts/agent/runner.py: TEST_CMD из ответа агента → red_green → полный гейт. Красный результат = PR не открывается, пишется эскалация E-<slug>.md."
+    note: "Выполняется автоматически в scripts/agent/runner.py: TEST_CMD из ответа агента → red_green → полный гейт. Красный результат = PR не открывается, повторная попытка (после cap — эскалация), другие задачи продолжают идти."
 
   - id: review
     role: agents/roles/reviewer.md
-    runner: manual         # ручное ревью владельцем/planner — вне автономного гейта
+    runner: deterministic
+    command: "python3 scripts/agent/review.py --slug <slug> --base origin/n2s --allowed <allowed_paths> --agent-log agents/evidence/<slug>.agent-log.json"
     consumes: [diff ветки task/<slug>, agents/evidence/<slug>.json, docs/contracts.md]
-    produces: [комментарии/замечания в PR]
-    gate: "нет автоматического гейта: мерж решает automerge по обязательным CI-проверкам (C18)"
-    on_fail: stop
-    note: "Роль reviewer (LLM, другая модель) объявлена manual и не вызывается автоматически: в CI нет LLM-секрета. Автомерж мержит только при зелёных rust/frontend/contracts; ручное ревью — рекомендация для risky-изменений, не блокер C18."
+    produces: [вердикт REVIEW APPROVE / REVIEW CHANGES, заполненный чек-лист PR]
+    gate: "self-review (SELF_REVIEW:) + границы diff/allowed_paths + evidence red→green + scripts/agent/check.sh --fast; в CI agent-guard.yml для веток task/*"
+    on_fail: retry
+    note: "Роль reviewer автоматическая и детерминированная: LLM/человек не нужны. При REVIEW CHANGES задача возвращается на implement/повторную попытку; после 3 попыток — эскалация, конвейер продолжает другие задачи."
 
   - id: integrate
     role: agents/roles/integrator.md
     runner: deterministic
-    consumes: [agents/evidence/<slug>.json, ветка task/<slug>]
+    consumes: [agents/evidence/<slug>.json, ветка task/<slug>, вердикт review]
     produces: [PR в n2s]
-    gate: "automerge.yml: rust + frontend + contracts зелёные; отсутствующая проверка = не мержим (fail-closed)"
+    gate: "automerge.yml: rust + frontend + contracts + test зелёные; отсутствующая проверка = не мержим (fail-closed)"
     on_fail: stop
 
   - id: learn
@@ -97,16 +101,16 @@ stages:
     runner: deterministic
     command: "python3 scripts/agent/learn.py --apply"
     consumes: [agent-state/outcomes.jsonl, agent-state/skills-used.jsonl, agents/escalations/*]
-    produces: [agents/memory/lessons.md (auto-урок PR), agents/memory/skills.md]
+    produces: [agents/memory/lessons.md (auto-урок PR), agents/memory/skills.md, ADR в agents/memory/decisions/]
     gate: "каждый новый урок имеет Правило и Проверку (audit: lessons.incomplete)"
     on_fail: warn
-    note: "Статистика и авто-уроки — детерминированно (learn.py). Роль chronicler (LLM/ADR) — manual: решение архитектурного урока и ADR делается человеком/сессией."
+    note: "Роль chronicler автоматическая: learn.py статистически оформляет уроки и открывает PR; архитектурные ADR агент пишет в своей задаче, проверка — audit.py/review.py. Ручного этапа нет."
 
-# Правила эскалации: этап, который не может выполнить контракт, НЕ импровизирует.
-# Он пишет agents/escalations/E-<slug>.md (STATUS: OPEN) и останавливается.
-# Открытая эскалация — blocker в аудите и в PR-чеклисте, пока не разобрана.
+# Правила эскалации: эскалация — это issue + файл для владельца, а НЕ остановка.
+# Агент продолжает остальную работу в рамках границ; пул продолжает брать другие
+# задачи. Эскалация не блокирует аудит и конвейер (severity warn).
 escalation:
   template: agents/escalations/TEMPLATE.md
-  blocks: "agents/escalations/E-*.md со STATUS: OPEN; GitHub issues с меткой escalation"
-  who_resolves: planner (пересмотр решения, ручной разбор) → владелец (если меняется контракт)
+  blocks: "ничего: agents/escalations/E-*.md со STATUS: OPEN и issue с меткой escalation ждут владельца/planner, пока конвейер едет по другим задачам"
+  who_resolves: "planner/агент автоматически пересматривает в рамках репо и ADR; владелец — только если меняется контракт API/стоимость/доступы"
   owner_routing: "находки owner=implementer/verifier/integrator → agent:queue; planner/human → escalation"

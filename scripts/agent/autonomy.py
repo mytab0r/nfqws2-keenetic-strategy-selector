@@ -43,6 +43,12 @@ ACTIVE_MIN = int(os.environ.get("N2S_ACTIVE_MIN", "15"))
 # долгое ожидание просто держит пул в простое (тик 2026-12-20 18:24: «жду до
 # 180 мин», слоты не заполнены, issue #18 стояла в очереди).
 STALE_MIN = int(os.environ.get("N2S_STALE_MIN", "30"))
+# Зависший agent:wip: слот/раннер умер после установки метки и не снял её.
+# Больше таймаута раннера (2400 с = 40 мин) с запасом; задача возвращается в
+# очередь, а не висит вечно.
+WIP_STALE_MIN = int(os.environ.get("N2S_WIP_STALE_MIN", "60"))
+ATTEMPTS_CAP = int(os.environ.get("N2S_ATTEMPTS_CAP", "3"))
+RETRY_BASE_MIN = int(os.environ.get("N2S_RETRY_BASE_MIN", "5"))
 DAILY_BUDGET = float(os.environ.get("N2S_DAILY_BUDGET", "15"))
 MIN_FREE_GB = float(os.environ.get("N2S_MIN_FREE_GB", "5"))
 MODEL = os.environ.get("N2S_AGENT_MODEL", "sonnet")
@@ -406,6 +412,55 @@ def candidates(now: float | None = None) -> list[dict]:
     return out
 
 
+def reclaim_stale_wip(dry: bool = False, now: float | None = None) -> list[int]:
+    """Возвращает в очередь задачи, застрявшие в agent:wip без живого слота."""
+    now = time.time() if now is None else now
+    r = sh(["gh", "issue", "list", "--state", "open", "--label", "agent:wip",
+            "--json", "number,title,updatedAt,labels", "--limit", "100"])
+    try:
+        issues = json.loads(r.stdout or "[]")
+    except ValueError:
+        return []
+    live = {b.get("issue") for b in inflight() if b.get("issue")}
+    reclaimed: list[int] = []
+    for i in issues:
+        num = i["number"]
+        if num in live:
+            continue
+        try:
+            ts = datetime.fromisoformat((i.get("updatedAt") or "").replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            ts = 0.0
+        if (now - ts) / 60 < WIP_STALE_MIN:
+            continue
+        reclaimed.append(num)
+        say(f"reclaim: issue #{num} завис в agent:wip {(now - ts) / 60:.0f} мин — возвращаю в очередь")
+        if dry:
+            continue
+        n, _ = attempts_state(num)
+        n += 1
+        if n >= ATTEMPTS_CAP:
+            sh(["gh", "issue", "edit", str(num), "--remove-label", "agent:queue",
+                "--remove-label", "agent:wip", "--remove-label", "agent:waiting-review",
+                "--add-label", "escalation"])
+            sh(["gh", "issue", "comment", str(num), "--body",
+                f"Супервизор: слот пропал в agent:wip, попыток {n}/{ATTEMPTS_CAP} — задача снята с очереди, нужен разбор владельцем/planner."])
+            for f in (STATE / "attempts" / str(num), STATE / "attempts" / f"{num}.next"):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+        else:
+            delay = min(RETRY_BASE_MIN << (n - 1), 60)
+            (STATE / "attempts").mkdir(parents=True, exist_ok=True)
+            (STATE / "attempts" / str(num)).write_text(f"{n}\n")
+            (STATE / "attempts" / f"{num}.next").write_text(f"{int(now + delay * 60)}\n")
+            sh(["gh", "issue", "edit", str(num), "--remove-label", "agent:wip",
+                "--add-label", "agent:queue"])
+            sh(["gh", "issue", "comment", str(num), "--body",
+                f"Супервизор: слот пропал в agent:wip — возвращаю в agent:queue (попытка {n}/{ATTEMPTS_CAP}, пауза {delay} мин)."])
+    return reclaimed
+
 def inflight() -> list[dict]:
     res = []
     for n in range(1, SLOTS + 1):
@@ -555,6 +610,9 @@ def tick(dry: bool) -> int:
 
     ready = handle_leftovers(sess, dry)
     prune_worktrees(dry)
+    reclaimed = reclaim_stale_wip(dry)
+    if reclaimed:
+        say(f"reclaim: возвращено в очередь {len(reclaimed)} задач(и): {reclaimed}")
 
     if ready:
         fill_slots(dry)
@@ -571,7 +629,7 @@ def tick(dry: bool) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["tick", "doctor", "sessions", "leftovers", "slots", "prune", "close-merged"])
+    ap.add_argument("cmd", choices=["tick", "doctor", "sessions", "leftovers", "slots", "prune", "reclaim-wip", "close-merged"])
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -598,6 +656,9 @@ def main() -> int:
         return 0
     if args.cmd == "prune":
         prune_worktrees(args.dry_run)
+        return 0
+    if args.cmd == "reclaim-wip":
+        print(json.dumps(reclaim_stale_wip(dry=args.dry_run), ensure_ascii=False))
         return 0
     return 2
 

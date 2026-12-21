@@ -165,8 +165,8 @@ def audit_escalations() -> None:
     for f in sorted(d.glob("E-*.md")):
         text = f.read_text(errors="ignore")
         if has_open_status(text):
-            add(f"escalation.open.{f.stem}", "conflict", "blocker", f"agents/escalations/{f.name}",
-                "Открытая эскалация блокирует связанные решения до разбора владельцем/planner.", "planner")
+            add(f"escalation.open.{f.stem}", "conflict", "warn", f"agents/escalations/{f.name}",
+                "Открытая эскалация ждёт владельца/planner; конвейер её не блокирует и едет дальше.", "planner")
 
 
 def audit_evidence() -> None:

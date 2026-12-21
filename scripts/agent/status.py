@@ -136,7 +136,7 @@ def escalations_section() -> list[str]:
                 open_esc.append(f"{f.name}: {first.lstrip('# ').strip()}")
     issues = gh_json(["issue", "list", "--state", "open", "--label", "escalation",
                       "--json", "number,title", "--limit", "100"])
-    lines = ["## Эскалации (нужно решение)", ""]
+    lines = ["## Эскалации (для владельца; конвейер не блокируют)", ""]
     if open_esc or issues:
         lines += [f"- `{e}`" for e in open_esc]
         lines += [f"- issue #{i['number']}: {i['title']}" for i in issues]

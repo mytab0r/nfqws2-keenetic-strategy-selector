@@ -9,27 +9,28 @@ proxmox. Цель — чтобы любая модель, включая сла�
 ```mermaid
 flowchart LR
   A[audit\nдетерминированный] -->|blocker| Q[issue\nagent:queue]
-  Q --> P[plan\nLLM + пакет задачи]
-  P --> I[implement\nLLM: тест → фикс]
-  I --> V[verify\nred→green + гейт]
-  V --> G[integrate\nPR в n2s]
-  G --> L[learn\nуроки + ADR]
+  Q --> P[plan\ntask_packet.py: пакет задачи]
+  P --> I[implement\nLLM: тест → фикс + SELF_REVIEW]
+  I --> V[verify\nred→green + полный гейт]
+  V --> R[review\nreview.py: scope/evidence/self-review/контракт]
+  R -->|APPROVE| G[integrate\nPR в n2s + CI rust/frontend/contracts/test]
+  G --> L[learn\nlearn.py: уроки + ADR]
   L -.-> P
-  I -.эскалация.-> E[escalations\nSTATUS: OPEN]
+  I -.эскалация.-> E[escalations\nissue + E-*.md, не блокирует]
   V -.эскалация.-> E
-  P -.эскалация.-> E
-  E -.пересмотр решения.-> P
+  R -.эскалация.-> E
+  E -.владелец/пересмотр.-> P
 ```
 
 | Этап | Кто | Как | Гейт | Артефакт |
 |---|---|---|---|---|
 | audit | auditor | `scripts/agent/audit.py` | нет blocker | `agents/audit-report.json` |
-| plan | task_packet.py (planner — manual) | детерминированно | контекст заполнен, нет «исследуй» | `agents/tasks/<slug>.md` |
+| plan | task_packet.py (planner — автоматический) | детерминированно | контекст заполнен, нет «исследуй» | `agents/tasks/<slug>.md` |
 | implement | implementer | LLM | `check.sh --fast` | diff + тест |
 | verify | verifier | `scripts/agent/red_green.sh` | red и green | `agents/evidence/<slug>.json` |
-| review | reviewer | manual (LLM-ревьюер не вызывается автоматически) | автоматического гейта нет; мерж по CI (C18) | комментарий в PR |
-| integrate | integrator | `scripts/agent/runner.py` | CI зелёный | PR в `n2s` |
-| learn | learn.py (chronicler — manual) | детерминированно | урок с правилом и проверкой | `agents/memory/lessons.md` |
+| review | reviewer | автоматический `scripts/agent/review.py` (раннер + agent-guard CI) | self-review + scope/allowed_paths + evidence + `check.sh --fast` | вердикт `REVIEW APPROVE` / `CHANGES`, чек-лист PR |
+| integrate | integrator | `scripts/agent/runner.py` | CI: `rust` + `frontend` + `contracts` + `test` зелёные | PR в `n2s` |
+| learn | learn.py (chronicler — автоматический) | детерминированно | урок с правилом и проверкой | `agents/memory/lessons.md`, ADR |
 
 Полная декларация — `agents/pipeline.yml`. Правила для агента — `AGENTS.md`.
 Контракты — `docs/contracts.md`.
@@ -66,9 +67,18 @@ python3 scripts/agent/runner.py run --issue 42 --apply   # реально зап
 
 ## Эскалация
 
-Не «поправить на глаз», а остановиться: `agents/escalations/E-<slug>.md`
-(`STATUS: OPEN`) → blocker в аудите и PR → planner пересматривает решение →
-при смене контракта решает владелец → `STATUS: RESOLVED` + ADR.
+Не «поправить на глаз» и не «остановиться»: `agents/escalations/E-<slug>.md`
+(`STATUS: OPEN`) + issue владельцу, но агент продолжает остальную работу, а пул
+берёт другие задачи. При смене контракта решает владелец; закрытие —
+`STATUS: RESOLVED` + ADR. Эскалация не блокирует аудит и конвейер (severity warn).
+
+## Непрерывность и субагенты
+
+Не уверен — выясни сам (код, тесты, логи, API, документы, сеть), проверь самую
+дешёвую гипотезу, действуй, зафиксируй ADR. Запускай сабагентов для
+параллельного исследования/проверки; сабагент отчитывается основной сессии;
+основная сессия оркестрирует и не останавливается, пока все шаги не сделаны и
+не доказаны тестами. Отчёт — только «что проверено и какими командами».
 
 ## Что нужно, чтобы это работало автономно
 

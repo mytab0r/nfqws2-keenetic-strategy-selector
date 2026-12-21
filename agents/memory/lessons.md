@@ -222,7 +222,7 @@
   автомержа на `n2s` (`rust frontend contracts test`) после стабилизации job
   (ADR 0004, L-022).
 - **Проверка:** `cd rust && cargo test --locked -p nfqws2-strategy routing_http_off_noop_legacy_refusal_and_idle_shutdown`;
-  `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "automerge_requires_live or compact_test_job"`.
+  `python3 -m unittest scripts/agent/tests/test_pipeline.py`.
 
 ## L-021 Обязательный CI-job проверяется целиком; legacy-Go и версия фида — его зависимости
 - **Область:** ci,workflow,compact
@@ -236,7 +236,7 @@
   `## [<digit>...]`), а не дублировать литералом. Legacy-Go шаги в `test` убраны
   (read-only/некомпилируемы, AGENTS §5), host-бинари для тестов собираются без
   LTO; job `test` включён в required (ADR 0004, L-022).
-- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "compact_workflow or compact_test_job or automerge_requires_live"`;
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`;
   `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/compact.yml'))"`.
 
 ## L-022 `test` — обязательный гейт: legacy-Go вне job, тестовые бинари без LTO
@@ -250,5 +250,5 @@
   `nfqws2-geo`) с `CARGO_PROFILE_RELEASE_LTO=false` и
   `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; продуктовые cross-сборки сохраняют
   release-профиль. `automerge.yml` требует `rust frontend contracts test`.
-- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "compact_test_job or automerge_requires_live or pipeline_roles"`;
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`;
   CI job `test` зелёный на PR ветки `task/test-required-gate`.

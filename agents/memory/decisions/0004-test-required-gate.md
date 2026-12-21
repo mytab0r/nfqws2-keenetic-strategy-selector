@@ -37,6 +37,6 @@
 
 ## Проверка
 
-- `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "compact_test_job or automerge_requires_live or pipeline_roles"` — зелёный.
+- `python3 -m unittest scripts/agent/tests/test_pipeline.py` — зелёный.
 - `scripts/agent/check.sh` — полный гейт зелёный.
 - CI job `test` (`.github/workflows/compact.yml`) на PR ветки `task/test-required-gate` — зелёный.

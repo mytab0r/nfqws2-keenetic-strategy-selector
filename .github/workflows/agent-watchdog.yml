@@ -12,17 +12,23 @@ on:
 permissions:
   issues: write
 
+concurrency:
+  group: agent-watchdog
+  cancel-in-progress: false
+
 jobs:
   watchdog:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
             const { owner, repo } = context.repo;
             const MAX_AGE_H = 3;
             const issues = await github.rest.issues.listForRepo({
-              owner, repo, state: 'open', labels: 'status', per_page: 5,
+              owner, repo, state: 'open', labels: 'status',
+              sort: 'updated', direction: 'desc', per_page: 5,
             });
             if (!issues.data.length) {
               core.setFailed('Панель STATUS (issue с меткой status) не найдена — конвейер не отчитывается.');
@@ -36,8 +42,10 @@ jobs:
               return;
             }
             const title = 'Раннер агентов не подаёт признаков жизни';
+            // Это задача человеку/инфраструктуре, а не агенту: метка escalation,
+            // НЕ agent:queue (least surprise: иначе слоты берут её в работу).
             const existing = await github.rest.issues.listForRepo({
-              owner, repo, state: 'open', labels: 'agent:queue', per_page: 50,
+              owner, repo, state: 'open', labels: 'escalation', per_page: 50,
             });
             const dup = existing.data.find((i) => i.title === title);
             const body = [
@@ -65,7 +73,7 @@ jobs:
               core.info(`Обновлён #${dup.number}`);
             } else {
               const created = await github.rest.issues.create({
-                owner, repo, title, body, labels: ['agent:queue'],
+                owner, repo, title, body, labels: ['escalation'],
               });
               core.info(`Создан #${created.data.number}`);
             }

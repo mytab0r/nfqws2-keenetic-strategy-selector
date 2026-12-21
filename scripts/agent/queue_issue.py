@@ -1,28 +1,57 @@
 #!/usr/bin/env python3
-"""Постановка находок аудита в очередь GitHub Issues.
+"""Постановка находок аудита в GitHub Issues.
 
-Любая находка (владелец planner/implementer/verifier/integrator/human) →
-issue с меткой `agent:queue` (её забирает scripts/agent/runner.py).
+Маршрутизация по владельцу (least surprise):
+  implementer/verifier/integrator -> метка `agent:queue` (забирает раннер);
+  planner/human                  -> метка `escalation` (решение или ручная работа).
 
   python3 scripts/agent/queue_issue.py [--dry-run] [--include-warn] [--report ...]
 
---include-warn добавляет в очередь и warn-находки для агентских владельцев:
-иначе они копятся в отчёте и не квитируются (очередь пуста, агенты простаивают).
+Дедупликация exactly-once по `finding: <id>` и fingerprint-маркеру во ВСЕХ
+состояниях issue (open/closed), а не только в открытых agent:queue: иначе
+закрытая или перемаркированная находка воскресает новым дублем (issue #18).
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-LABELS = {"agent:queue": "0e8a16", "escalation": "b60205"}
+AGENT_OWNERS = {"implementer", "verifier", "integrator"}
+LABELS = {
+    "agent:queue": "0e8a16",
+    "escalation": "b60205",
+}
+FINGERPRINT_RE = re.compile(r"<!--\s*n2s-fingerprint:\s*([0-9a-f]{64})\s*-->")
+GH_RETRIES = int(os.environ.get("N2S_GH_RETRIES", "4"))
+GH_BACKOFF = float(os.environ.get("N2S_GH_BACKOFF", "2"))
 
 
 def gh(*a: str, timeout: int = 60) -> subprocess.CompletedProcess:
-    return subprocess.run(["gh", *a], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    """gh с повтором на rate-limit/5xx (экспоненциальная задержка, cap 3 попытки)."""
+    last = None
+    for attempt in range(GH_RETRIES):
+        try:
+            r = subprocess.run(["gh", *a], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            last = subprocess.CompletedProcess(["gh", *a], 1, "", str(e))
+        else:
+            last = r
+            if r.returncode == 0:
+                return r
+            err = (r.stderr or r.stdout or "").lower()
+            if not any(s in err for s in ("rate limit", "secondary rate", "http 429", "http 403", "http 5")):
+                return r
+        if attempt + 1 < GH_RETRIES:
+            time.sleep(GH_BACKOFF * (2 ** attempt))
+    return last or subprocess.CompletedProcess(["gh", *a], 1, "", "gh failed")
 
 
 def ensure_label(name: str, color: str, dry: bool) -> None:
@@ -31,19 +60,41 @@ def ensure_label(name: str, color: str, dry: bool) -> None:
     gh("label", "create", name, "--color", color, "--force")
 
 
-def existing(label: str) -> dict[str, int]:
-    r = gh("issue", "list", "--state", "open", "--label", label, "--json", "number,body", "--limit", "50")
+def fingerprint_of(fid: str) -> str:
+    return hashlib.sha256(f"finding\n{fid}".encode()).hexdigest()
+
+
+def existing() -> dict[str, tuple[int, str, set[str]]]:
+    """Все issue с `finding:`/fingerprint во всех состояниях (open + closed).
+
+    Возвращает ключ (id находки ИЛИ fingerprint) -> (номер, состояние, метки).
+    """
+    r = gh("issue", "list", "--state", "all", "--limit", "200", "--json",
+           "number,body,state,labels")
     if r.returncode != 0:
-        return {}
-    out = {}
+        print(f"queue_issue: не удалось прочитать issue: {r.stderr.strip()[:200]}", file=sys.stderr)
+        raise SystemExit(1)  # fail-closed: без списка существующих дубли недопустимы
+    out: dict[str, tuple[int, str, set[str]]] = {}
     for i in json.loads(r.stdout or "[]"):
-        for line in (i.get("body") or "").splitlines():
+        state = str(i.get("state") or "").upper()
+        labels = {l["name"] for l in i.get("labels", []) if isinstance(l, dict)}
+        num = i["number"]
+        body = i.get("body") or ""
+        keys = []
+        for line in body.splitlines():
             if line.startswith("finding: "):
-                out[line.split(":", 1)[1].strip()] = i["number"]
+                keys.append(line.split(":", 1)[1].strip())
+        m = FINGERPRINT_RE.search(body)
+        if m:
+            keys.append(m.group(1))
+        for k in keys:
+            if k:
+                out[k] = (num, state, labels)
     return out
 
 
 def body_for(f: dict, report: dict) -> str:
+    fp = fingerprint_of(f["id"])
     return "\n".join([
         f"finding: {f['id']}",
         f"severity: {f['severity']}",
@@ -62,7 +113,13 @@ def body_for(f: dict, report: dict) -> str:
         "```",
         "Правила — `AGENTS.md`, конвейер — `agents/pipeline.yml`, эскалация — `agents/escalations/TEMPLATE.md`.",
         "",
+        f"<!-- n2s-fingerprint: {fp} -->",
+        "",
     ])
+
+
+def target_label(owner: str) -> str:
+    return "agent:queue" if owner in AGENT_OWNERS else "escalation"
 
 
 def main() -> int:
@@ -75,37 +132,47 @@ def main() -> int:
 
     report = json.loads(Path(args.report).read_text())
     wanted = {"blocker"} | ({"warn"} if args.include_warn else set())
-    blockers = [f for f in report["findings"] if f["severity"] in wanted]
-    if not blockers:
+    findings = [f for f in report["findings"] if f["severity"] in wanted]
+    if not findings:
         print(f"находок уровня {sorted(wanted)} нет — очередь не пополняется")
         return 0
 
     for name, color in LABELS.items():
         ensure_label(name, color, args.dry_run)
 
-    known = existing("agent:queue")
-    created = commented = 0
+    known = existing()
+    created = commented = skipped = 0
 
-    for f in blockers:
-        title = f"Аудит: {f['id']}"[:90]
-        if f["id"] in known:
-            n = known[f["id"]]
-            if args.dry_run:
-                print(f"[dry-run] comment #{n} {f['id']}")
+    for f in findings:
+        label = target_label(f.get("owner", ""))
+        fp = fingerprint_of(f["id"])
+        found = known.get(f["id"]) or known.get(fp)
+        if found:
+            n, state, labels = found
+            if state == "OPEN" and label in labels:
+                if args.dry_run:
+                    print(f"[dry-run] comment #{n} {f['id']}")
+                else:
+                    gh("issue", "comment", str(n), "--body",
+                       f"Повторно в аудите {report['generated_at']}: {f['hint']}")
+                commented += 1
             else:
-                gh("issue", "comment", str(n), "--body",
-                   f"Повторно в аудите {report['generated_at']}: {f['hint']}")
-            commented += 1
+                print(f"skip #{n} {f['id']} ({state}, метки {sorted(labels)}) — не воскрешаем")
+                skipped += 1
             continue
+        title = f"Аудит: {f['id']}"[:90]
         if args.dry_run:
-            print(f"[dry-run] create {title}")
+            print(f"[dry-run] create [{label}] {title}")
         else:
             r = gh("issue", "create", "--title", title, "--body",
-                   body_for(f, report), "--label", "agent:queue")
+                   body_for(f, report), "--label", label)
+            if r.returncode != 0:
+                print(f"queue_issue: не создан {f['id']}: {r.stderr.strip()[:200]}", file=sys.stderr)
+                raise SystemExit(1)
             print(r.stdout.strip() or r.stderr.strip())
         created += 1
 
-    print(f"итог: создано {created}, обновлено {commented} (блокеров {len(blockers)})")
+    print(f"итог: создано {created}, обновлено {commented}, пропущено {skipped} (находок {len(findings)})")
     return 0
 
 

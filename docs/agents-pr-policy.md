@@ -25,6 +25,14 @@ This document defines the branch conventions, merge rules, and agent ownership m
 - No branch protection or rulesets that could block pushes to `n2s` or `gh-pages`.
 - No merge queue.
 
+## Review
+
+- Автоматического LLM-ревьюера в контуре мержа нет: роль `reviewer` в
+  `agents/pipeline.yml` объявлена `manual`. Гейт мержа — обязательные
+  детерминированные проверки CI ниже (C18); ручное ревью — рекомендация для
+  рискованных изменений. План и chronicler (ADR/уроки) — тоже `manual`;
+  детерминированные части (`task_packet.py`, `learn.py`) выполняются сами.
+
 ## Required Checks for Auto-Merge
 
 For `ci.yml`:

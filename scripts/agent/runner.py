@@ -38,7 +38,7 @@ def sh(cmd: list[str], cwd: Path | None = None, timeout: int = 600, check: bool 
 
 def issues(label: str = LABEL) -> list[dict]:
     r = sh(["gh", "issue", "list", "--label", label, "--state", "open",
-            "--json", "number,title,body,labels", "--limit", "20"])
+            "--json", "number,title,body,labels,createdAt", "--limit", "50"])
     if r.returncode != 0:
         print(r.stderr.strip(), file=sys.stderr)
         return []
@@ -105,6 +105,76 @@ def record_outcome(**kw) -> None:
             fh.write(json.dumps(kw, ensure_ascii=False) + "\n")
     except OSError:
         pass
+
+
+def priority_key(issue: dict) -> tuple[float, int]:
+    """Severity + age (starvation-protection) — та же формула, что в autonomy.py."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from autonomy import priority_score  # noqa: PLC0415
+    except ImportError:
+        def priority_score(sev: str, _created: str, _now: float) -> float:
+            return {"blocker": 50.0, "warn": 10.0}.get(sev.lower(), 0.0)
+    body = issue.get("body") or ""
+    sev = next((l.split(":", 1)[1].strip() for l in body.splitlines()
+                if l.startswith("severity: ")), "")
+    return (-priority_score(sev, issue.get("createdAt", ""), datetime.now(timezone.utc).timestamp()),
+            issue["number"])
+
+
+def save_branch(branch: str, message: str) -> list[str]:
+    """Коммитит всё изменённое (если есть) и пушит ветку. Возвращает список файлов."""
+    paths = [l[3:].strip() for l in sh(["git", "status", "--porcelain"]).stdout.splitlines() if l.strip()]
+    if paths:
+        sh(["git", "add", "--", *paths], check=True)
+        sh(["git", *OWNER, "commit", "-q", "-m", message], check=True)
+    sh(["git", "push", "-q", "-u", "origin", branch], timeout=300, check=False)
+    return paths
+
+
+def escalation_text(slug: str, branch: str, why: list[str], stage: str = "runner/verifier") -> str:
+    tmpl_p = ROOT / "agents" / "escalations" / "TEMPLATE.md"
+    tmpl = tmpl_p.read_text(errors="ignore") if tmpl_p.is_file() else "# E-<slug>: <короткое имя конфликта>\n\n- **STATUS:** OPEN\n"
+    text = (tmpl.replace("# E-<slug>: <короткое имя конфликта>",
+                        f"# E-{slug}: автоматический прогон не прошёл проверку")
+                .replace("<YYYY-MM-DD>", date.today().isoformat())
+                .replace("<этап/роль>", stage)
+                .replace("agents/tasks/<slug>.md", f"agents/tasks/{slug}.md")
+                .replace("Факт: <что обнаружено, с файлом и строкой>",
+                         "Факт: " + "; ".join(why) + f". Ветка `{branch}` запушена, PR не открыт.")
+                .replace("<какое решение на раннем этапе оказалось неверным или неполным>",
+                         "Автоматический прогон не смог доказать исправление.")
+                .replace("1. <вариант A> — цена, риск", "1. Доделать вручную и открыть PR")
+                .replace("2. <вариант B> — цена, риск", "2. Пересмотреть пакет задачи (planner)")
+                .replace("<одна конкретная развилка: «выбрать A или B», «подтвердить ротацию», «разрешить выход за allowed_paths»>",
+                         "Выбрать: доделать вручную или пересмотреть пакет"))
+    if "STATUS:** OPEN" not in text and "STATUS: OPEN" not in text:
+        text += "\n- **STATUS:** OPEN\n"
+    return text
+
+
+def fail_task(issue_no: int, slug: str, branch: str, reason: str, why: list[str],
+              cost: float = 0.0, commit_first: bool = False) -> int:
+    """Единая точка отказа: коммит работы, эскалация E-<slug>.md, комментарий, outcome.
+
+    Без неё ранние выходы (таймаут, fast_gate_red, no_changes) не писали
+    E-*.md и задача молча возвращалась в очередь.
+    """
+    if commit_first:
+        save_branch(branch, f"task: {slug} — сохранена работа до эскалации")
+    esc_dir = ROOT / "agents" / "escalations"
+    esc_dir.mkdir(parents=True, exist_ok=True)
+    esc = esc_dir / f"E-{slug}.md"
+    esc.write_text(escalation_text(slug, branch, why))
+    rel = str(esc.relative_to(ROOT))
+    sh(["git", "add", "--", rel])
+    sh(["git", *OWNER, "commit", "-q", "-m", f"task: эскалация по {slug}"], check=False)
+    sh(["git", "push", "-q", "-u", "origin", branch], timeout=300, check=False)
+    sh(["gh", "issue", "comment", str(issue_no), "--body",
+        "Раннер: PR не открыт. " + "; ".join(why)
+        + f". Ветка `{branch}` сохранена, эскалация `agents/escalations/E-{slug}.md`."])
+    record_outcome(slug=slug, issue=issue_no, ok=False, reason=reason, cost=cost, details=why)
+    return 1
 
 
 def spend_today() -> float:
@@ -193,7 +263,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         if not rows:
             print("очередь пуста")
             return 0
-        args.issue = sorted(rows)[0]
+        args.issue = sorted(rows.values(), key=priority_key)[0]["number"]
     if args.issue not in rows:
         print(f"issue #{args.issue} с меткой {LABEL} не найден (rc=3: предусловие, повторить позже)", file=sys.stderr)
         return 3
@@ -227,12 +297,15 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(msg, file=sys.stderr)
         sh(["gh", "issue", "comment", str(issue["number"]), "--body", msg])
         record_outcome(slug="", issue=issue["number"], ok=False, reason="budget_exhausted")
-        return 3
+        return 4  # deferred: budget is not a task failure (no attempt counted)
 
-    # --- застрявшие ветки: если ветка есть, но PR по ней нет — пересоздаём
-    if sh(["git", "rev-parse", "--verify", branch]).returncode == 0:
+    # --- застрявшие ветки: есть ветка (локально или в origin), но нет PR —
+    # удаляем и пересоздаём; открытый PR = задача в waiting-review (rc=2).
+    has_local = sh(["git", "rev-parse", "--verify", branch]).returncode == 0
+    has_remote = bool(sh(["git", "ls-remote", "--heads", "origin", branch]).stdout.strip())
+    if has_local or has_remote:
         open_pr = sh(["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number"])
-        if open_pr.strip() not in ("", "[]"):
+        if open_pr.stdout.strip() not in ("", "[]"):
             print(f"ветка {branch} уже имеет открытый PR — задача ждёт ревью (rc=2)", file=sys.stderr)
             sh(["gh", "issue", "comment", str(issue["number"]), "--body",
                 f"Раннер: ветка `{branch}` уже имеет открытый PR — жду ревью/мержа."])
@@ -250,7 +323,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         res = sh(claude_cmd(prompt, args.model), timeout=args.timeout)
     except subprocess.TimeoutExpired:
         print("claude превысил таймаут", file=sys.stderr)
-        return 1
+        return fail_task(issue["number"], slug, branch, "timeout",
+                         [f"`claude` превысил таймаут {args.timeout} с"], commit_first=True)
     (ROOT / "agents" / "evidence").mkdir(parents=True, exist_ok=True)
     (ROOT / "agents" / "evidence" / f"{slug}.agent-log.json").write_text(res.stdout[-200_000:])
 
@@ -273,16 +347,15 @@ def cmd_run(args: argparse.Namespace) -> int:
     gate = sh(["scripts/agent/check.sh", "--fast"], timeout=600)
     print(gate.stdout[-4000:])
     if gate.returncode != 0:
-        sh(["gh", "issue", "comment", str(issue["number"]), "--body",
-            f"Раннер: агент завершился, но быстрый гейт красный. Лог: `agents/evidence/{slug}.agent-log.json`"])
-        record_outcome(slug=slug, issue=issue["number"], ok=False, reason="fast_gate_red", cost=cost)
-        return 1
+        return fail_task(issue["number"], slug, branch, "fast_gate_red",
+                         [f"`scripts/agent/check.sh --fast` красный; лог `agents/evidence/{slug}.agent-log.json`"],
+                         cost=cost, commit_first=True)
 
     changed = [l for l in sh(["git", "status", "--porcelain"]).stdout.splitlines() if l.strip()]
     if not changed:
         sh(["gh", "issue", "comment", str(issue["number"]), "--body", "Раннер: агент не изменил ни одного файла."])
-        record_outcome(slug=slug, issue=issue["number"], ok=False, reason="no_changes", cost=cost)
-        return 1
+        return fail_task(issue["number"], slug, branch, "no_changes",
+                         ["агент не изменил ни одного файла"], cost=cost)
 
     # --- доказательство red→green и полный гейт (замыкает этапы verify/integrate)
     test_cmd = extract_test_cmd(res.stdout)
@@ -305,14 +378,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         gate_full_ok = full.returncode == 0
     elif os.environ.get("N2S_SKIP_FULL_GATE") == "1":
         print("N2S_SKIP_FULL_GATE=1 — полный гейт пропущен, пункт PR останется пустым")
-    else:
-        red_green_ok = red_green_ok
 
     # ветка и коммит — сохраняем работу в любом случае, чтобы её можно было доделать
-    paths = [l[3:].strip() for l in sh(["git", "status", "--porcelain"]).stdout.splitlines() if l.strip()]
-    sh(["git", "add", "--", *paths], check=True)
-    sh(["git", *OWNER, "commit", "-q", "-m", f"task: {issue['title']} (#{issue['number']})"], check=True)
-    sh(["git", "push", "-q", "-u", "origin", branch], timeout=300, check=True)
+    paths = save_branch(branch, f"task: {issue['title']} (#{issue['number']})")
 
     if not (red_green_ok and gate_full_ok):
         reason = []
@@ -320,35 +388,11 @@ def cmd_run(args: argparse.Namespace) -> int:
             reason.append("агент не указал `TEST_CMD: <команда теста>`")
         elif not red_green_ok:
             reason.append("`scripts/agent/red_green.sh` не доказал red→green")
-        if not gate_full_ok:
+        if red_green_ok and not gate_full_ok:
             reason.append("полный гейт `scripts/agent/check.sh` красный")
-        esc = ROOT / "agents" / "escalations" / f"E-{slug}.md"
-        tmpl = (ROOT / "agents" / "escalations" / "TEMPLATE.md").read_text(errors="ignore")
-        esc.write_text(
-            tmpl.replace("# E-<slug>: <короткое имя конфликта>", f"# E-{slug}: автоматический PR не прошёл проверку")
-               .replace("<YYYY-MM-DD>", date.today().isoformat())
-               .replace("<этап/роль>", "runner/verifier")
-               .replace("agents/tasks/<slug>.md", f"agents/tasks/{slug}.md")
-               .replace("Факт: <что обнаружено, с файлом и строкой>",
-                        "Факт: " + "; ".join(reason) + f". Ветка `{branch}` запушена, PR не открыт.")
-               .replace("<какое решение на раннем этапе оказалось неверным или неполным>",
-                        "Пакет задачи не позволил доказать исправление автоматически.")
-               .replace("1. <вариант A> — цена, риск", "1. Доделать вручную и открыть PR")
-               .replace("2. <вариант B> — цена, риск", "2. Пересмотреть пакет задачи (planner)")
-               .replace("<одна конкретная развилка: «выбрать A или B», «подтвердить ротацию», «разрешить выход за allowed_paths»>",
-                        "Выбрать: доделать вручную или пересмотреть пакет")
-        )
-        sh(["git", "add", "--", str(esc.relative_to(ROOT))])
-        sh(["git", *OWNER, "commit", "-q", "-m", f"task: эскалация по {slug}"], check=False)
-        sh(["git", "push", "-q"], timeout=300, check=False)
-        sh(["gh", "issue", "comment", str(issue["number"]), "--body",
-            "Раннер: PR не открыт. " + "; ".join(reason)
-            + f". Ветка `{branch}` сохранена, эскалация `agents/escalations/E-{slug}.md`."])
         why = ("no_test_cmd" if not test_cmd else
                "red_green_failed" if not red_green_ok else "full_gate_red")
-        record_outcome(slug=slug, issue=issue["number"], ok=False, reason=why, cost=cost,
-                       details=reason)
-        return 1
+        return fail_task(issue["number"], slug, branch, why, reason, cost=cost)
 
     box = lambda ok: "x" if ok else " "  # noqa: E731
     body = (f"Автоматический PR по issue #{issue['number']}.\n\nCloses #{issue['number']}\n\n"
@@ -369,11 +413,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     pr = sh(["gh", "pr", "create", "--base", "n2s", "--head", branch,
              "--title", issue["title"][:70], "--body", body], timeout=120)
     print(pr.stdout.strip() or pr.stderr.strip())
+    if pr.returncode != 0:
+        return fail_task(issue["number"], slug, branch, "pr_create_failed",
+                         [f"`gh pr create` упал: {(pr.stderr or pr.stdout).strip()[:200]}"], cost=cost)
     sh(["gh", "issue", "comment", str(issue["number"]), "--body",
         f"Раннер: PR создан — {pr.stdout.strip().splitlines()[-1] if pr.stdout.strip() else 'см. ветку'}. "
         "red→green подтверждён, полный гейт зелёный; пункт про CI отметит автомерж."])
     record_outcome(slug=slug, issue=issue["number"], ok=True, reason="pr_created", cost=cost,
-                   test_cmd=test_cmd, files=diff_files[:40])
+                   test_cmd=test_cmd, files=paths[:40])
     remember_skill(res.stdout, slug, issue["number"])
     return 0
 
@@ -441,7 +488,7 @@ def main() -> int:
             if not rows:
                 print("очередь пуста", file=sys.stderr)
                 return 0
-            issue_no = sorted(rows)[0]
+            issue_no = sorted(rows, key=priority_key)[0]["number"]
         argv = [a for a in sys.argv[1:] if a != "--worktree"]
         return run_in_worktree(argv, int(issue_no))
     return args.fn(args)

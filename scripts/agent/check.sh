@@ -47,6 +47,8 @@ else
   FAILED+=("аудит")
 fi
 
+run "агентские тесты" "$PY" -m unittest discover -s scripts/agent/tests -p 'test_*.py'
+
 if [ "$MODE" = "fast" ]; then
   echo
   [ ${#FAILED[@]} -eq 0 ] && { echo "FAST-ГЕЙТ ЗЕЛЁНЫЙ"; exit 0; }

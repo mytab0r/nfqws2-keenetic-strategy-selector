@@ -20,35 +20,47 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       # Расписание и workflow_dispatch работают только с ветки по умолчанию (main),
       # поэтому сам файл лежит на main, а код берётся из n2s — как в nightly.yml.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: n2s
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Repository audit
         id: audit
         shell: bash
+        # Fail-closed: rc=1 — это «есть blocker» (нормально), но только если
+        # отчёт реально перезаписан. Упавший/зависший аудит не должен оставлять
+        # queue_issue.py со старым отчётом.
         run: |
+          set -euo pipefail
+          before=$(date +%s)
           set +e
           python3 scripts/agent/audit.py | tee audit.txt
           rc=${PIPESTATUS[0]}
+          set -e
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
-          exit 0
+          mtime=$(stat -c %Y agents/audit-report.json 2>/dev/null || echo 0)
+          if [ "$mtime" -lt "$before" ]; then
+            echo "::error::audit.py не обновил agents/audit-report.json (rc=$rc)"
+            exit 1
+          fi
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+            echo "::error::audit.py упал с rc=$rc"
+            exit "$rc"
+          fi
       - name: Enqueue findings
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/agent/queue_issue.py --include-warn
       - name: Upload audit report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: audit-report
           path: |

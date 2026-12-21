@@ -1,0 +1,88 @@
+name: agent-pr-closed
+
+# FSM: PR закрыт без мержа → задача не должна теряться в agent:waiting-review.
+# Возвращаем issue в agent:queue (retry-метка), после N попыток — escalation.
+# Триггер pull_request (не pull_request_target): форк-ветки пропускаем.
+on:
+  pull_request:
+    branches: [n2s]
+    types: [closed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+concurrency:
+  group: agent-pr-closed-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  requeue:
+    if: >-
+      github.event.pull_request.merged == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          ATTEMPTS_CAP: ${{ vars.N2S_ATTEMPTS_CAP || '3' }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const cap = parseInt(process.env.ATTEMPTS_CAP, 10) || 3;
+            const body = String(pr.body || '');
+            const linked = [...new Set(
+              [...body.matchAll(/(?:Closes|Fixes|Resolves)\s+#(\d+)/gi)].map(m => parseInt(m[1], 10))
+            )];
+            if (!linked.length) {
+              core.info(`PR #${pr.number} без Closes #N — нечего возвращать`);
+              return;
+            }
+            const ensureLabel = async (name, color) => {
+              try { await github.rest.issues.getLabel({ owner, repo, name }); }
+              catch (e) {
+                if (e.status !== 404) throw e;
+                await github.rest.issues.createLabel({ owner, repo, name, color });
+              }
+            };
+            for (const issue_number of linked) {
+              const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
+              if (issue.state !== 'open') continue;
+              const labels = issue.labels.map(l => typeof l === 'string' ? l : l.name);
+              // Идемпотентность: обрабатываем только состояние waiting-review.
+              if (!labels.includes('agent:waiting-review')) continue;
+              const retries = labels
+                .map(l => /^agent:retry-(\d+)$/.exec(l))
+                .filter(Boolean)
+                .map(m => parseInt(m[1], 10));
+              const next = (retries.length ? Math.max(...retries) : 0) + 1;
+              const drop = ['agent:waiting-review', 'agent:wip', 'agent:queue'];
+              if (next >= cap) {
+                await ensureLabel('escalation', 'b60205');
+                await github.rest.issues.removeLabel({ owner, repo, issue_number, name: 'agent:waiting-review' }).catch(() => {});
+                for (const name of drop.slice(1)) {
+                  try { await github.rest.issues.removeLabel({ owner, repo, issue_number, name }); } catch (e) { if (e.status !== 404) throw e; }
+                }
+                await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['escalation'] });
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number,
+                  body: `PR #${pr.number} закрыт без мержа ${next}-й раз (cap=${cap}). Задача снята с очереди и помечена escalation — нужен разбор владельцем/planner.`,
+                });
+                core.info(`#${issue_number} -> escalation (retries=${next})`);
+              } else {
+                const retry = `agent:retry-${next}`;
+                await ensureLabel(retry, 'fbca04');
+                for (const name of drop) {
+                  try { await github.rest.issues.removeLabel({ owner, repo, issue_number, name }); } catch (e) { if (e.status !== 404) throw e; }
+                }
+                await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['agent:queue', retry] });
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number,
+                  body: `PR #${pr.number} закрыт без мержа. Возвращаю задачу в agent:queue (попытка ${next}/${cap}).`,
+                });
+                core.info(`#${issue_number} -> agent:queue (${retry})`);
+              }
+            }

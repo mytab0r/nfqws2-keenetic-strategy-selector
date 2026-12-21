@@ -8,7 +8,7 @@
 flowchart TD
   cron["cron */10: n2s-agent-runner.sh"] --> tick["autonomy.py tick"]
   tick --> doc["1. doctor: gh, claude, диск, git"]
-  doc -->|проблемы| own["issue agent:queue<br/>«супервизор не может работать»"]
+  doc -->|проблемы| own["issue escalation<br/>«супервизор не может работать»"]
   doc -->|ок| sess["2. sessions: кто сейчас пишет в репо"]
   sess --> left["3. leftovers: висяки без сессии"]
   left -->|старше 3 ч| salv["salvage/&lt;ts&gt;: сохранить и очистить"]
@@ -19,9 +19,11 @@ flowchart TD
   wt --> claude["claude -p (--max-budget-usd 2.5)"]
   claude --> gate["check.sh --fast → red_green → check.sh"]
   gate -->|зелено| pr["PR + Closes #N → automerge"]
-  gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + agent:queue"]
-  run -->|rc=3 N раз подряд| blk["agent:queue снят + метка escalation"]
+  gate -->|красно| esc["agents/escalations/E-&lt;slug&gt;.md + escalation"]
+  run -->|rc=1/3 N раз подряд| blk["agent:queue снят + метка escalation"]
+  run -->|rc=0/2| wr["agent:waiting-review"]
   tick --> cm["5. close-merged: закрыть issue смерженных PR"]
+  prc["PR closed unmerged"] -->|agent-pr-closed.yml| requeue["agent:queue + retry-N<br/>cap → escalation"]
   cm --> learn["6. learn.py: статистика, авто-уроки"]
   tick --> st["6. status.py: панель STATUS + issue"]
 ```
@@ -30,12 +32,13 @@ flowchart TD
 
 | Шаг | Что делает | Где код |
 |---|---|---|
-| doctor | `gh auth`, `claude --version`, свободное место ≥ 5 ГБ, `git fetch`; при сбое — issue `agent:queue` (дедуп по заголовку) | `autonomy.py:doctor` |
+| doctor | `gh auth`, `claude --version`, свободное место ≥ 5 ГБ, `git fetch`; при сбое — issue `escalation` (дедуп по заголовку) | `autonomy.py:doctor` |
 | sessions | ищет живые сессии: процессы `claude`/`t3` с cwd в репозитории и транскрипты `~/.claude/projects/-mnt-data-n2s-lab-src/*.jsonl`, изменённые < 15 мин назад | `autonomy.py:live_sessions` |
 | leftovers | если дерево грязное и сессии нет, а файлы старше 3 ч — сохраняет их в ветку `salvage/<ts>`, чистит дерево, заводит issue; если сессия жива — не трогает | `autonomy.py:handle_leftovers` |
-| slots | свободные слоты (flock `agent-state/locks/slot-N.lock`) берут до N задач `agent:queue`; задачи с пересекающейся областью одновременно не берутся | `autonomy.py:fill_slots` |
+| slots | свободные слоты (flock `agent-state/locks/slot-N.lock`) берут до N задач `agent:queue` по приоритету severity + возраст (starvation-protection: старые задачи обгоняют свежий blocker), с exponential backoff по attempts; задачи с пересекающейся областью одновременно не берутся | `autonomy.py:fill_slots` |
 | close-merged | закрывает issue, чьи PR уже смержены в `n2s` (GitHub сам этого не делает: `Closes #N` работает только для PR в default-ветку `main`) | `autonomy.py close-merged` |
-| slot-run.sh | держит flock слота, запускает раннер в worktree, разводит метки по коду возврата; `rc=3` подряд `N2S_ATTEMPTS_CAP` (3) раз → задача снимается с `agent:queue` и получает метку `escalation` (иначе крутится вечно, issue #18) | `scripts/agent/slot-run.sh` |
+| slot-run.sh | держит flock слота, запускает раннер в worktree, переводит FSM: `rc=0/2` → `agent:waiting-review` (attempts сброшен); `rc=1/3/*` → attempts++ + backoff; `rc=4` (бюджет) → без попытки; `attempts >= N2S_ATTEMPTS_CAP` → снять `agent:queue`, метка `escalation` | `scripts/agent/slot-run.sh` |
+| agent-pr-closed.yml | PR закрыт без мержа → issue возвращается в `agent:queue` (метка `agent:retry-N`), после cap → `escalation` | `.github/workflows/agent-pr-closed.yml` |
 | learn | считает статистику из `outcomes.jsonl`; класс отказа, повторившийся ≥ 3 раз, сам оформляется уроком (ветка `learn/<ts>` + PR) | `learn.py` |
 | status | обновляет `STATUS.md` и issue с меткой `status` | `status.py --publish` |
 
@@ -59,16 +62,18 @@ flowchart TD
 - `agents/evidence/<slug>.json` — red→green, `<slug>.agent-log.json` — ответ агента;
 - `agent-state/costs.jsonl` — стоимость каждого запуска, `agent-state/outcomes.jsonl` — исходы;
 - `agent-state/salvage.jsonl` — что и когда спасено из висяков;
-- `agents/escalations/E-*.md` — что требует решения человека.
+- `agents/escalations/E-*.md` и issue с меткой `escalation` — что требует решения человека/planner (в `agent:queue` не попадают).
 
 ## Настройки (окружение cron-скрипта)
 
 | Переменная | По умолчанию | Смысл |
 |---|---|---|
-| `N2S_ATTEMPTS_CAP` | 3 | сколько `rc=3` подряд терпим, потом эскалация |
+| `N2S_ATTEMPTS_CAP` | 3 | сколько отказов (`rc=1/3/*`) терпим, потом эскалация |
+| `N2S_RETRY_BASE_MIN` | 5 | база exponential backoff: 5, 10, 20 мин (cap 60) |
+| `N2S_STARVATION_H` | 96 | горизонт age-бонуса приоритета, ч |
 | `N2S_SLOTS` | 2 | сколько задач параллельно |
 | `N2S_ACTIVE_MIN` | 15 | сессия считается живой, если писала меньше N минут назад |
-| `N2S_STALE_MIN` | 180 | висяк: файлы без сессии старше N минут |
+| `N2S_STALE_MIN` | 30 | висяк: файлы без сессии старше N минут |
 | `N2S_DAILY_BUDGET` | 15 | потолок расходов LLM в сутки, $ |
 | `N2S_AGENT_BUDGET` | 2.5 | потолок на один запуск агента, $ (`--max-budget-usd`) |
 | `N2S_AGENT_MODEL` | sonnet | модель агента |

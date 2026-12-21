@@ -87,19 +87,25 @@ def main() -> int:
 
     known_agent = existing("agent:queue")
     known_human = existing("needs-owner")
+    # finding ищем среди всех открытых issue, независимо от метки: иначе смена
+    # владельца (needs-owner → agent:queue) плодила дубли одной находки.
+    known = {**known_human, **known_agent}
     created = commented = 0
 
     for f in blockers:
         label = "agent:queue" if f["owner"] in AGENT_OWNERS else "needs-owner"
-        known = known_agent if label == "agent:queue" else known_human
         title = f"Аудит: {f['id']}"[:90]
         body = body_for(f, report)
         if f["id"] in known:
             n = known[f["id"]]
+            cur = "agent:queue" if f["id"] in known_agent else "needs-owner"
+            move = cur != label
             if args.dry_run:
-                print(f"[dry-run] comment #{n} {f['id']}")
+                print(f"[dry-run] comment #{n} {f['id']}" + (f" (+метка {label})" if move else ""))
             else:
                 gh("issue", "comment", str(n), "--body", f"Повторно в аудите {report['generated_at']}: {f['hint']}")
+                if move:
+                    gh("issue", "edit", str(n), "--add-label", label, "--remove-label", cur)
             commented += 1
             continue
         if args.dry_run:

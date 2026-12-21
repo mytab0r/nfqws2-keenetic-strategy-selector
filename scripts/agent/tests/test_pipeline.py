@@ -379,6 +379,8 @@ class WorkflowHardeningTest(unittest.TestCase):
         self.assertIn("CARGO_PROFILE_RELEASE_LTO", text)
         self.assertIn("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", text)
         self.assertIn("export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16", text)
+        self.assertIn("CARGO_BUILD_JOBS", text)
+        self.assertIn("CARGO_INCREMENTAL", text)
         self.assertIn("N2S_MODULE_DIR", text)
         self.assertIn("$RUNNER_TEMP/n2s-modules/strategies", text)
         self.assertIn("$RUNNER_TEMP/n2s-modules/runs", text)

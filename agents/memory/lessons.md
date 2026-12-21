@@ -248,7 +248,8 @@
   `scripts/build-compact.sh`, `go test`), собирает только нужные host-бинари
   (`nfqws2-strategy`, `nfqws2-runs`, `nfqws2-strategies`, `nfqws2-tgws`,
   `nfqws2-geo`) с `CARGO_PROFILE_RELEASE_LTO=false` и
-  `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; тестовые cross-сборки ARM64/armv7
+  `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16` (плюс `CARGO_BUILD_JOBS=2` и
+  `CARGO_INCREMENTAL=0` в шаге 4 против OOM/потери hosted runner); тестовые cross-сборки ARM64/armv7
   в шаге 7 тоже без LTO (иначе шаг >1ч), продуктовые релизные сборки сохраняют
   release-профиль. `automerge.yml` требует `rust frontend contracts test`,
   окно ожидания проверок — 2ч (`deadline + 7200`, `timeout-minutes: 180`).

@@ -22,7 +22,9 @@
    собираются только нужные тестам host-бинари (`nfqws2-strategy`, `nfqws2-runs`,
    `nfqws2-strategies`, `nfqws2-tgws`, `nfqws2-geo`) с
    `CARGO_PROFILE_RELEASE_LTO=false` и
-   `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; host compact-сборка и тестовые
+   `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; в шаге 4 дополнительно
+   `CARGO_BUILD_JOBS=2` и `CARGO_INCREMENTAL=0`, чтобы hosted runner не терял
+   связь/OOM при сборке всего workspace; host compact-сборка и тестовые
    cross-сборки ARM64/armv7 (`build-rust-compact.sh`, `build-rust-full.py` в job
    `test`) тоже без LTO — иначе шаг 7 шёл дольше часа. Продуктовые релизные
    сборки сохраняют release-профиль (`lto=true`, `codegen-units=1`).

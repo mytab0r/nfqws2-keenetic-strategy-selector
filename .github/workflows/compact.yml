@@ -102,6 +102,9 @@ jobs:
           # Host test binaries only; shipped cross builds below keep the release profile.
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          # Keep the hosted runner under its memory limit while compiling the workspace.
+          CARGO_BUILD_JOBS: "2"
+          CARGO_INCREMENTAL: "0"
         run: |
           python3 scripts/rust-route-coverage.py --check --missing
           cargo fetch --locked

@@ -54,6 +54,7 @@ use tokio::{
 pub struct Service {
     observer: Arc<routing::Observer>,
     redirects: AsyncMutex<redirect::Listeners>,
+    redirect_runner: Arc<dyn nfqws2_router_command::Runner>,
     /// LAN bridges the routing plan redirects here; replayed when the engine
     /// starts or stops so already bound sockets switch data source.
     bridges: Mutex<Vec<String>>,
@@ -181,7 +182,7 @@ impl Service {
         self.redirects
             .lock()
             .await
-            .reconcile(bridges, &self.observer, live)
+            .reconcile(bridges, &self.observer, live, &self.redirect_runner)
             .await
     }
     pub(crate) fn confirm_routing(
@@ -282,6 +283,25 @@ impl Service {
         awg: Arc<nfqws2_awg_profile::runtime::Runtime>,
         panel_cfg: nfqws2_config::Config,
     ) -> Self {
+        Self::new_with_runner(
+            store,
+            data_dir,
+            router_root,
+            wan,
+            awg,
+            panel_cfg,
+            Arc::new(nfqws2_router_command::System),
+        )
+    }
+    pub(crate) fn new_with_runner(
+        store: Store,
+        data_dir: &str,
+        router_root: &std::path::Path,
+        wan: Vec<String>,
+        awg: Arc<nfqws2_awg_profile::runtime::Runtime>,
+        panel_cfg: nfqws2_config::Config,
+        redirect_runner: Arc<dyn nfqws2_router_command::Runner>,
+    ) -> Self {
         let (raw, config_error, config_warning) = match FILE.read_with_recovery(&store) {
             Ok((v, recovered)) => (v, String::new(), recovered.then_some(RECOVERED_WARNING)),
             Err(e) => (config::defaults(), e.to_string(), None),
@@ -300,6 +320,7 @@ impl Service {
                 routing_history.clone(),
             )),
             redirects: Default::default(),
+            redirect_runner,
             bridges: Mutex::new(Vec::new()),
             routing_history,
             vpn: Arc::new(vpn::Source::new(store.clone(), awg)),

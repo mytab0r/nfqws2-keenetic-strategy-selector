@@ -2,9 +2,11 @@
 
 ## Tests
 
-- [ ] All required CI checks pass (rust fmt, clippy, core tests; frontend build:compact)
+- [ ] All required CI checks pass (rust, frontend, contracts, test)
 - [ ] New tests added where behavior changed
-- [ ] Mutation evidence: reverted the change locally and watched the new test fail
+- [ ] Mutation evidence: red→green proven (test fails before fix, passes after)
+- [ ] Self-review and contract check passed (`scripts/agent/review.py`: scope, forbidden paths, evidence, `SELF_REVIEW:`)
+- [ ] PR checklist complete (all boxes ticked; automerge does not merge with unchecked items)
 
 ## Security
 

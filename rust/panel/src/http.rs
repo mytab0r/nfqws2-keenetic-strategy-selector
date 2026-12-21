@@ -53,13 +53,28 @@ pub type Shared = Arc<AppState>;
 impl AppState {
     #[cfg(test)]
     pub fn open(config: Config, router_root: &FsPath, forced_off: bool) -> io::Result<Shared> {
-        Self::open_with_log(config, router_root, forced_off, None)
+        Self::open_inner(
+            config,
+            router_root,
+            forced_off,
+            None,
+            Some(Arc::new(TestRedirectRunner)),
+        )
     }
     pub fn open_with_log(
         config: Config,
         router_root: &FsPath,
         forced_off: bool,
         log_path: Option<&FsPath>,
+    ) -> io::Result<Shared> {
+        Self::open_inner(config, router_root, forced_off, log_path, None)
+    }
+    fn open_inner(
+        config: Config,
+        router_root: &FsPath,
+        forced_off: bool,
+        log_path: Option<&FsPath>,
+        redirect_runner: Option<Arc<dyn nfqws2_router_command::Runner>>,
     ) -> io::Result<Shared> {
         let store = Store::open(&config.data_dir)?;
         let socks5 = crate::socks5::Service::open(&store)?;
@@ -83,6 +98,25 @@ impl AppState {
                 .path(nfqws2_config::Key::AwgEngineDir)
                 .join("amneziawg-go"),
         ));
+        let dnsserver = match redirect_runner {
+            Some(runner) => crate::dnsserver::Service::new_with_runner(
+                store.clone(),
+                &config.data_dir,
+                router_root,
+                config.wan_ifaces.clone(),
+                awg_runtime.clone(),
+                config.clone(),
+                runner,
+            ),
+            None => crate::dnsserver::Service::new(
+                store.clone(),
+                &config.data_dir,
+                router_root,
+                config.wan_ifaces.clone(),
+                awg_runtime.clone(),
+                config.clone(),
+            ),
+        };
         Ok(Arc::new(Self {
             update: Default::default(),
             restart: tokio::sync::watch::channel(false).0,
@@ -95,14 +129,7 @@ impl AppState {
             speedtest: Default::default(),
             awg_runtime: awg_runtime.clone(),
             ports: Default::default(),
-            dnsserver: crate::dnsserver::Service::new(
-                store.clone(),
-                &config.data_dir,
-                router_root,
-                config.wan_ifaces.clone(),
-                awg_runtime,
-                config.clone(),
-            ),
+            dnsserver,
             config,
             store,
             auth,
@@ -124,6 +151,14 @@ impl AppState {
     }
 }
 
+#[cfg(test)]
+struct TestRedirectRunner;
+#[cfg(test)]
+impl nfqws2_router_command::Runner for TestRedirectRunner {
+    fn run(&self, _: &str, _: &[&str], _: std::time::Instant) -> io::Result<String> {
+        Ok(String::new())
+    }
+}
 pub struct ApiError(pub StatusCode, pub String);
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {

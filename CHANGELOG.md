@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+### Тесты и CI
+
+- Panel-тест `routing_http_off_noop_legacy_refusal_and_idle_shutdown` изолирован
+  от хостового iptables через runner-шов в `dnsserver::Service`; job `test`
+  добавлен в обязательные гейты автомержа на `n2s`.
+
+### Конвейер агентов
+
+- Контракт непрерывности: planner/reviewer/chronicler автоматические,
+  автоматический review-гейт `scripts/agent/review.py` (границы diff, evidence,
+  `SELF_REVIEW:`, `check.sh --fast`), эскалации не блокируют пул, зависший
+  `agent:wip` возвращается в очередь `reclaim_stale_wip`.
+
 ## [2.0.0-ea-1+rust49] — 2026-12-21
 
 ### AWG и маршрутизация

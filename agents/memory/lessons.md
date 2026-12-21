@@ -248,8 +248,10 @@
   `scripts/build-compact.sh`, `go test`), собирает только нужные host-бинари
   (`nfqws2-strategy`, `nfqws2-runs`, `nfqws2-strategies`, `nfqws2-tgws`,
   `nfqws2-geo`) с `CARGO_PROFILE_RELEASE_LTO=false` и
-  `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; продуктовые cross-сборки сохраняют
-  release-профиль. `automerge.yml` требует `rust frontend contracts test`.
+  `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; тестовые cross-сборки ARM64/armv7
+  в шаге 7 тоже без LTO (иначе шаг >1ч), продуктовые релизные сборки сохраняют
+  release-профиль. `automerge.yml` требует `rust frontend contracts test`,
+  окно ожидания проверок — 2ч (`deadline + 7200`, `timeout-minutes: 180`).
 - **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`;
   CI job `test` зелёный на PR ветки `task/test-required-gate`.
 
@@ -281,3 +283,16 @@
   `python3 scripts/test-rust-runs.py --panel <release>/nfqws2-strategy`;
   `python3 scripts/test-rust-panel.py --panel <compact-release>/nfqws2-strategy --runs <release>/nfqws2-runs`;
   `python3 scripts/test-rust-runs.py --panel <compact-release>/nfqws2-strategy --worker <release>/nfqws2-runs`.
+
+
+## L-025 Интеграционный запуск прогона ждёт освобождения active-slot
+- **Область:** ci,scripts,runs,panel
+- **Наблюдение:** `scripts/test-rust-runs.py` в CI получил 400 `a run is already
+  in progress` на старте нового прогона сразу после `cancelled`: worker пишет
+  терминальный отчёт в store до выхода процесса, а панель освобождает
+  `active`-slot и `Permit` после `child.wait()`.
+- **Правило:** в интеграционном скрипте `launch()` повторяет POST `/api/runs`
+  при 400 `a run is already in progress` через `wait_for`, не принимая этот
+  короткий race за ошибку запуска.
+- **Проверка:** `python3 scripts/test-rust-runs.py --panel <release>/nfqws2-strategy`
+  и с `--worker <release>/nfqws2-runs`.

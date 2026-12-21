@@ -13,13 +13,12 @@
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,7 +80,7 @@ def remember_skill(raw: str, slug: str, issue: int) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     with f.open("a") as fh:
         for n in sorted(names):
-            fh.write(json.dumps({"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            fh.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                                  "skill": n, "slug": slug, "issue": issue}) + "\n")
     print(f"скилы в работе: {', '.join(sorted(names))}")
 
@@ -331,7 +330,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         tmpl = (ROOT / "agents" / "escalations" / "TEMPLATE.md").read_text(errors="ignore")
         esc.write_text(
             tmpl.replace("# E-<slug>: <короткое имя конфликта>", f"# E-{slug}: автоматический PR не прошёл проверку")
-               .replace("<YYYY-MM-DD>", __import__("datetime").date.today().isoformat())
+               .replace("<YYYY-MM-DD>", date.today().isoformat())
                .replace("<этап/роль>", "runner/verifier")
                .replace("agents/tasks/<slug>.md", f"agents/tasks/{slug}.md")
                .replace("Факт: <что обнаружено, с файлом и строкой>",
@@ -365,7 +364,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         esc.parent.mkdir(parents=True, exist_ok=True)
         esc.write_text(
             f"# E-{slug}: агент тронул защищённые пути\n\n"
-            f"- **STATUS:** OPEN\n- **Дата:** {datetime.date.today().isoformat()}\n"
+            f"- **STATUS:** OPEN\n- **Дата:** {date.today().isoformat()}\n"
             f"- **Кто поднял:** runner\n- **Связанная задача:** agents/tasks/{slug}.md\n"
             f"- **Какое решение пересмотреть:** agents/memory/decisions/0001-agent-pipeline.md\n\n"
             "## Что не сошлось\n\nФакт: diff меняет защищённые пути: "
@@ -436,14 +435,10 @@ def run_in_worktree(argv: list[str], issue: int) -> int:
         if r.returncode != 0:
             print(f"не удалось создать worktree: {(r.stderr or '').strip()[:300]} (rc=3)", file=sys.stderr)
             return 3
-    report = wt / "agents" / "audit-report.json"
-    if not report.exists():
-        src = ROOT / "agents" / "audit-report.json"
-        if src.exists():
-            report.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, report)
-        else:
-            sh(["python3", str(wt / "scripts" / "agent" / "audit.py")], cwd=wt, timeout=300)
+    # Отчёт аудита всегда пересобираем в worktree: скопированный из главного
+    # дерева бывает устаревшим, и задача падала на «находка не найдена
+    # в audit-report.json» (issue #18, 2026-12-20 18:52).
+    sh(["python3", str(wt / "scripts" / "agent" / "audit.py")], cwd=wt, timeout=300)
     # Зависимости фронтенда не копируем (172 МБ), а подцепляем из главного дерева:
     # иначе полный гейт в свежем worktree всегда красный («npm ... No such file»).
     for rel in ("frontend/node_modules",):

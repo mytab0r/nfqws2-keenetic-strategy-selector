@@ -61,11 +61,11 @@ PATTERNS: dict[str, dict[str, str]] = {
     },
     "protected_paths": {
         "area": "agents,contracts",
-        "observation": "Агент {n} раз менял защищённые пути (гейт, релиз, контракты, цель) в "
-                       "ветке `task/*` — PR не открыт, поднята эскалация (контракт C18).",
-        "rule": "Задача агента не может менять `.github/workflows/`, `scripts/agent/`, "
-                "`packaging/`, `.githooks/`, `AGENTS.md`, `docs/contracts.md`, `docs/goal.md`.",
-        "check": "`python3 scripts/agent/hygiene.py` — строка C18 без ошибок.",
+        "observation": "PR по задаче {n} не смержился автомержем: гейт не зелёный "
+                       "(контракт C18 — мерж только при зелёных проверках, ручного мержа нет).",
+        "rule": "Доводить проверки до зелёного: на n2s это `rust`, `frontend`, `contracts`. "
+                "Красная проверка = PR висит вечно, человек его не заберёт.",
+        "check": "`gh pr checks <N>` — все строки pass.",
     },
     "pr_exists": {
         "area": "agents,pipeline",

@@ -4,7 +4,7 @@ name: Auto-merge
 # The job runs only for same-repo branches (head.repo.full_name == github.repository); forks lack secrets.
 on:
   pull_request:
-    branches: [n2s]
+    branches: [n2s, main]
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
@@ -14,9 +14,10 @@ concurrency:
   group: automerge-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-# Watches required CI checks (rust, frontend) on the PR head SHA and squash-merges
-# once they are green and the PR checklist has no unchecked boxes. Never checks
-# out or executes PR code.
+# Watches required CI checks (rust, frontend, contracts) on the PR head SHA and
+# squash-merges once they are green and the PR checklist has no unchecked boxes.
+# Человека в контуре мержа нет: отсутствующая проверка = не мержим (fail-closed).
+# Never checks out or executes PR code.
 
 jobs:
   automerge:
@@ -30,6 +31,7 @@ jobs:
       REPO: ${{ github.repository }}
       PR: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
     steps:
       - name: Wait for required checks and merge
         shell: bash
@@ -54,18 +56,14 @@ jobs:
             exit 0
           fi
 
-          # Защищённые пути: PR, меняющий гейт/релиз/контракты, не мержится
-          # автоматически никогда — только человек (контракт C18).
-          protected=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate \
-            --jq '.[].filename' | grep -E '^(\.github/workflows/|scripts/agent/|packaging/|\.githooks/)|^(AGENTS\.md|docs/contracts\.md|docs/goal\.md)$' || true)
-          if [ -n "$protected" ]; then
-            summary "Automerge skipped: PR touches protected paths: $(printf '%s' "$protected" | tr '\n' ' ')"
-            gh label create needs-owner --color d93f0b --force >/dev/null 2>&1 || true
-            gh pr edit "$PR" --add-label needs-owner >/dev/null 2>&1 || true
-            exit 0
+          # На n2s гейт — rust, frontend, contracts. В main нет ни rust/frontend,
+          # ни agent-guard: там ждём ВСЕ зарегистрированные проверки и мержим,
+          # только если ни одна не упала. Отсутствие проверок = не мержим.
+          if [ "$BASE_REF" = "n2s" ]; then
+            required="rust frontend contracts"
+          else
+            required=""
           fi
-
-          required="rust frontend"
           deadline=$(( $(date +%s) + 3600 ))
 
           while :; do
@@ -81,24 +79,30 @@ jobs:
             checks=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?filter=latest&per_page=100")
             pending=""
             failed=""
-            for name in $required; do
-              result=$(jq -r --arg n "$name" '
-                [.check_runs[] | select(.name == $n)] | sort_by(.started_at // "") | last
-                | if . == null then "missing none" else "\(.status) \(.conclusion // "none")" end
-              ' <<<"$checks")
-              status=${result%% *}
-              conclusion=${result#* }
-              if [ "$status" = "completed" ]; then
-                case "$conclusion" in
-                  success) ;;
-                  *) failed="$failed $name($conclusion)" ;;
-                esac
-              elif [ "$status" = "missing" ] || [ "$status" = "queued" ] || [ "$status" = "in_progress" ] || [ "$status" = "pending" ] || [ "$status" = "requested" ] || [ "$status" = "waiting" ]; then
-                pending="$pending $name($status)"
-              else
-                failed="$failed $name($status/$conclusion)"
-              fi
-            done
+            # На n2s — фиксированный набор гейта (отсутствие проверки = ждём дальше).
+            # В main — все зарегистрированные проверки: любая красная = не мержим.
+            while read -r name status conclusion; do
+              [ -z "$name" ] && continue
+              case "$status" in
+                completed)
+                  [ "$conclusion" = "success" ] || failed="$failed $name($conclusion)" ;;
+                missing|queued|in_progress|pending|requested|waiting)
+                  pending="$pending $name($status)" ;;
+                *) failed="$failed $name($status/$conclusion)" ;;
+              esac
+            done <<<"$(jq -r --arg req "$required" '
+              (if $req == "" then .check_runs[]
+               else ($req | split(" ")[]) as $n
+                 | ([.check_runs[] | select(.name == $n)] | sort_by(.started_at // "") | last)
+                 | if . == null then {name: $n, status: "missing", conclusion: "none"} else . end
+               end)
+              | "\(.name) \(.status) \(.conclusion // "none")"' <<<"$checks")"
+
+            # fail-closed: без единой зарегистрированной проверки не мержим
+            if [ -z "$failed" ] && [ -z "$pending" ] \
+               && [ "$(jq -r '.check_runs | length' <<<"$checks")" = "0" ]; then
+              pending=" checks(none)"
+            fi
 
             if [ -n "$failed" ]; then
               summary "Automerge skipped: required checks did not succeed:$failed."

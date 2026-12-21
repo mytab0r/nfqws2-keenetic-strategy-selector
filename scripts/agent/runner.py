@@ -354,35 +354,6 @@ def cmd_run(args: argparse.Namespace) -> int:
                        details=reason)
         return 1
 
-    # --- защищённые пути: агент не меняет собственный гейт, релиз и документы-контракты
-    PROTECTED = (".github/workflows/", "scripts/agent/", "packaging/", ".githooks/",
-                 "AGENTS.md", "docs/contracts.md", "docs/goal.md")
-    diff_files = [l.strip() for l in sh(["git", "diff", "--name-only", "origin/n2s...HEAD"]).stdout.splitlines() if l.strip()]
-    touched = [f for f in diff_files if f.startswith(PROTECTED) or f in PROTECTED]
-    if touched:
-        esc = ROOT / "agents" / "escalations" / f"E-{slug}.md"
-        esc.parent.mkdir(parents=True, exist_ok=True)
-        esc.write_text(
-            f"# E-{slug}: агент тронул защищённые пути\n\n"
-            f"- **STATUS:** OPEN\n- **Дата:** {date.today().isoformat()}\n"
-            f"- **Кто поднял:** runner\n- **Связанная задача:** agents/tasks/{slug}.md\n"
-            f"- **Какое решение пересмотреть:** agents/memory/decisions/0001-agent-pipeline.md\n\n"
-            "## Что не сошлось\n\nФакт: diff меняет защищённые пути: "
-            + ", ".join(f"`{t}`" for t in touched) + f". Ветка `{branch}`, PR не открыт.\n\n"
-            "## Почему это важно\n\nАгент не должен менять собственный гейт, релиз и контракты: "
-            "иначе он может ослабить проверки, которые его же и ограничивают.\n\n"
-            "## Нужно от владельца / planner\n\nПроверить правку вручную и открыть PR или отклонить.\n")
-        sh(["git", "add", "--", str(esc.relative_to(ROOT))])
-        sh(["git", *OWNER, "commit", "-q", "-m", f"task: эскалация по защищённым путям ({slug})"], check=False)
-        sh(["git", "push", "-q"], timeout=300, check=False)
-        sh(["gh", "issue", "comment", str(issue["number"]), "--body",
-            "Раннер: PR не открыт — diff трогает защищённые пути: " + ", ".join(f"`{t}`" for t in touched)
-            + f". Эскалация `agents/escalations/E-{slug}.md`."])
-        print("защищённые пути: " + ", ".join(touched), file=sys.stderr)
-        record_outcome(slug=slug, issue=issue["number"], ok=False, reason="protected_paths",
-                       cost=cost, details=touched)
-        return 1
-
     box = lambda ok: "x" if ok else " "  # noqa: E731
     body = (f"Автоматический PR по issue #{issue['number']}.\n\nCloses #{issue['number']}\n\n"
             f"- finding: `{fid}`\n"

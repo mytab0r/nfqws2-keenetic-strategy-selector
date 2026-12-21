@@ -3,6 +3,8 @@
 Все заметные изменения проекта. Формат — [Keep a Changelog](https://keepachangelog.com/ru/),
 версионирование приближено к SemVer.
 
+## [Unreleased]
+
 ## [2.0.0-ea-1+rust50] — 2026-12-21
 
 ### AWG и маршрутизация
@@ -24,6 +26,9 @@
   release-профиль (ADR 0004).
 - `compact.yml` берёт версию фида из последнего релиза `CHANGELOG.md`
   (устаревший `N2S_FEED_VERSION: 0.1.0-rust.6` валил сборку `test`/`mips`).
+- В `CHANGELOG.md` возвращён раздел `## [Unreleased]` (его требует парсер),
+  тест `merged_entries_cover_the_build_the_network_lags_behind` отвязан от числа
+  релизов в changelog; panel-тесты снова проходят.
 
 ### Конвейер агентов
 

@@ -252,3 +252,15 @@
   release-профиль. `automerge.yml` требует `rust frontend contracts test`.
 - **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`;
   CI job `test` зелёный на PR ветки `task/test-required-gate`.
+
+## L-023 CHANGELOG хранит `## [Unreleased]`, тесты changelog не зависят от числа релизов
+- **Область:** rust,panel,changelog
+- **Наблюдение:** после добавления `rust50` из `CHANGELOG.md` пропал заголовок
+  `## [Unreleased]`, и job `test` впервые дошёл до panel-тестов: упали
+  `test_parse_changelog_structure` и `merged_entries_cover_the_build_the_network_lags_behind`
+  (последний ещё и зависел от того, что `rust20` влезает в лимит 30 записей).
+- **Правило:** верхним разделом `CHANGELOG.md` держать `## [Unreleased]`; тесты
+  `changelog.rs` брать версии из фактического топа `parse_changelog`, а не
+  хардкодить давние релизы. Полный локальный гейт panel-тесты не запускает —
+  после правок в `rust/panel` гонять `cargo test -p nfqws2-strategy`.
+- **Проверка:** `cargo test -p nfqws2-strategy --locked --offline` (431 passed).

@@ -1,0 +1,14 @@
+{
+  "task": "resource-budget-rust-awg",
+  "cmd": "cd rust && cargo clean -p nfqws2-strategy >/dev/null 2>&1; out=$(cargo test --locked -p nfqws2-strategy resources::tests 2>&1); printf \"%s\\n\" \"$out\"; printf \"%s\\n\" \"$out\" | grep -Eq \"test result: ok\\. [1-9][0-9]* passed\"",
+  "base_rev": "55ad8bd3c967e9b46bec49e47014258557feebb9",
+  "head_rev": "b0a5bcabd0fa95a7534178b643fe9e65e220efea",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    Finished `test` profile [unoptimized] target(s) in 3m 33s\n     Running unittests src/main.rs (/mnt/data/caches/n2s-target/debug/deps/nfqws2_strategy-49dffa97f97c0160)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 436 filtered out; finished in 0.00s\n\n     Running tests/cli.rs (/mnt/data/caches/n2s-target/debug/deps/cli-3caccefd0c730ca4)\n\nrunning 0 tests\n",
+  "green_log_tail": "     Running tests/cli.rs (/mnt/data/caches/n2s-target/debug/deps/cli-3caccefd0c730ca4)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n",
+  "generated_at": "2026-12-22T21:53:09Z",
+  "self_review": "Проверено: на базе 55ad8bd ресурсов нет, cargo test resources::tests даёт 0 passed и grep падает (red); на HEAD b0a5bca 7 тестов resources::tests проходят (green); evidence снят scripts/agent/red_green.sh, fast-гейт зелёный, merge origin/n2s 98c110a разрешён без изменений кода."
+}

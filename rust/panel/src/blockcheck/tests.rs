@@ -220,3 +220,21 @@ async fn terminal_verification_rejects_partial_results_and_reads_saved_list() {
         assert_eq!(req(&app, "GET", "/api/blockcheck/missing", "").await.0, 404);
     }
 }
+
+#[test]
+fn resolve_threads_uses_budget_and_warns_on_excess() {
+    let weak = crate::resources::budget(256, 1, 0.1);
+    assert_eq!(resolve_threads(0, 10, &weak), (1, None));
+    assert_eq!(resolve_threads(1, 10, &weak), (1, None));
+    let (threads, warning) = resolve_threads(8, 10, &weak);
+    assert_eq!(threads, 1);
+    assert!(warning.unwrap().contains("превышает бюджет"));
+    let strong = crate::resources::budget(1024, 4, 0.0);
+    assert_eq!(resolve_threads(0, 10, &strong), (4, None));
+    assert_eq!(resolve_threads(2, 10, &strong), (2, None));
+    assert_eq!(resolve_threads(12, 10, &strong).0, 4);
+    assert!(resolve_threads(12, 10, &strong).1.is_some());
+    assert_eq!(resolve_threads(4, 2, &strong), (2, None));
+    let loaded = crate::resources::budget(1024, 4, 8.0);
+    assert_eq!(resolve_threads(0, 10, &loaded), (1, None));
+}

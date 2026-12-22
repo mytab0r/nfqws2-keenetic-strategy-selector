@@ -390,12 +390,15 @@ def candidates(now: float | None = None) -> list[dict]:
     except ValueError:
         return []
     now = time.time() if now is None else now
+    queued_g1 = {row.get("number") for row in capacity.queued() if row.get("number") is not None}
     out = []
     for i in issues:
         names = {l["name"] for l in i.get("labels", [])}
         # Терминальные/служебные состояния: задача не берётся снова.
         if names & {"agent:wip", "agent:waiting-review", "escalation"}:
             continue
+        if i["number"] in queued_g1:
+            continue  # уже в очереди G1zm0: терминально для локального слота
         _, nxt = attempts_state(i["number"])
         if nxt and nxt > now:
             continue  # exponential backoff после отказа
@@ -530,17 +533,31 @@ def fill_slots(dry: bool) -> int:
         return 0
     started = 0
     busy_slots = SLOTS - len(free)
+    g1_url = None
+    already_queued = {row.get("number") for row in capacity.queued()
+                      if row.get("number") is not None}
     for cand in cands:
+        if cand["number"] in already_queued:
+            continue  # уже ждёт G1zm0: локально не запускаем
         decision = capacity.decide(cand, load1=load1, alert=alert,
                                    busy_slots=busy_slots, total_slots=SLOTS)
+        if decision == "escalate":
+            say(f"escalate: issue #{cand['number']} — секреты/деньги/доступы, "
+                f"не делегирую и не запускаю (нужно решение владельца)")
+            continue
         if decision == "g1zm0":
-            url = capacity.choose_url()
-            path = capacity.enqueue(cand, url=url,
+            if dry:
+                say(f"[dry-run] G1zm0: issue #{cand['number']} → очередь (без записи)")
+                continue
+            if g1_url is None:
+                g1_url = capacity.choose_url()
+            path = capacity.enqueue(cand, url=g1_url,
                                     reason=f"load={load1:.1f} alert={int(alert)} "
                                            f"slots={busy_slots}/{SLOTS}")
             if path:
+                already_queued.add(cand["number"])
                 say(f"G1zm0: issue #{cand['number']} → очередь {path} "
-                    f"(environmentId {capacity.G1ZM0_ENVIRONMENT_ID}, url {url})")
+                    f"(environmentId {capacity.G1ZM0_ENVIRONMENT_ID}, url {g1_url})")
             continue
         if decision == "defer":
             say(f"defer: issue #{cand['number']} — локальное дерево ждёт "

@@ -25,7 +25,8 @@
 и `docs/research-policy.md`. Детерминированный триггер: `load1 > 8`
 (`/proc/loadavg`), `ALERT` в `/var/log/orphan-reaper.log` или заняты все слоты
 (`N2S_SLOTS=2`) для нелокальной задачи; локальные правки репозитория остаются
-local/defer. LAN-фолбэк: `choose_url` сначала пробует https, при
+local/defer (кроме read-only сборки с меткой `delegate:g1zm0`/`heavy-build` при
+перегрузке); секреты/деньги/доступы — только `escalate`. LAN-фолбэк: `choose_url` сначала пробует https, при
 исключении/таймауте/non-2xx переходит на LAN-URL с тем же `environmentId`.
 
 ## 2. Бесплатные/локальные варианты и их цена

@@ -74,9 +74,12 @@ L0/L1; выбор зависимости, движка, внешнего сер�
 
 - Делегируется: Windows-хост (WinPE, win-recovery, PowerShell, firewall/UAC,
   тесты на реальном ПК); тяжёлые сборки rustc/cargo и длинные CI-прогоны при
-  `load1 > 8` на proxmox или `ALERT` в `/var/log/orphan-reaper.log`; читающие
-  ревью/аудит-прогоны по репо при занятых слотах (`N2S_SLOTS=2`).
-- Не делегируется: правки в `/mnt/data/n2s-lab/src` (репозиторий на proxmox),
-  секреты, любые денежные/доступные последствия (эскалация владельцу).
+  `load1 > 8` на proxmox или `ALERT` в `/var/log/orphan-reaper.log` (метка
+  `delegate:g1zm0`/`heavy-build` — даже с путями репо, только read-only/сборка);
+  читающие ревью/аудит-прогоны по репо при занятых слотах (`N2S_SLOTS=2`).
+- Не делегируется: правки в `/mnt/data/n2s-lab/src` (репозиторий на proxmox —
+  только local/defer), секреты/токены/деньги/доступы (только `escalate`
+  владельцу).
 - Выбор URL и ёмкости — `scripts/agent/capacity.py::choose_url|decide`;
-  очередь — `<N2S_STATE>/g1zm0-queue.jsonl`.
+  очередь — `<N2S_STATE>/g1zm0-queue.jsonl` (статус `queued` терминален для
+  локального слота; `dry-run` ничего не пишет и не ходит в сеть).

@@ -152,12 +152,17 @@ def check(args, scratch):
         http = build_opener(ProxyHandler({}))
         with http.open(Request(location + "/api/system/restart", data=b""), timeout=8) as response:
             assert json.load(response)["status"] == "restarting"
-        deadline = time.monotonic() + 8
+        # Graceful shutdown may spend up to 8s in iptables/nfqueue cleanup on a
+        # hosted runner, so keep polling past that deadline.
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
-            with http.open(location + "/api/dnsserver", timeout=8) as response:
-                if json.load(response)["config"]["cache_size"] == 73:
-                    break
-            time.sleep(0.05)
+            try:
+                with http.open(location + "/api/dnsserver", timeout=4) as response:
+                    if json.load(response)["config"]["cache_size"] == 73:
+                        break
+            except (OSError, TimeoutError):
+                pass
+            time.sleep(0.1)
         else:
             raise AssertionError("restarted panel did not reload the persisted configuration")
 

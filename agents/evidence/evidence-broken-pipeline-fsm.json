@@ -1,0 +1,13 @@
+{
+  "task": "evidence-broken-pipeline-fsm",
+  "cmd": "python3 -m json.tool agents/evidence/pipeline-fsm.json > /dev/null",
+  "base_rev": "55ad8bd3c967e9b46bec49e47014258557feebb9",
+  "head_rev": "55ad8bd3c967e9b46bec49e47014258557feebb9",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "Invalid control character at: line 10 column 87 (char 387)\n",
+  "green_log_tail": "",
+  "generated_at": "2026-12-22T22:31:22Z"
+}

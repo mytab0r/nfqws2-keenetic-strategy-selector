@@ -24,19 +24,23 @@
    `fetch-depth: 0`, чтобы `git diff BASE HEAD` работал для PR/push; base для
    PR — `github.event.pull_request.base.sha`, для push — `github.event.before`,
    для workflow_dispatch/пустого/нулевого — вызов без base (full).
-4. **Тяжёлый `test` разделён на параллельные job-ы.** `test-host` гоняет
-   Rust workspace, host-интеграционные тесты и упаковочные проверки;
-   `test-arm64` и `test-armv7` собирают соответствующие фиды, `test-standalone`
-   — standalone ARM64; job `test` — лёгкий aggregator с
-   `needs: [test-host, test-arm64, test-armv7, test-standalone]` и
-   `if: always()`, падает, если любой из четырёх не `success`. Имя
-   обязательного check-run `test` сохранено для автомержа. Шаги фильтруются
-   по `scripts/ci-scope.py`: `Build compact frontend assets` (npm ci + условный
-   `npm test` + всегда `build:compact`) идёт при `frontend||rust||packaging`;
-   `Test Rust modules` — при `rust||packaging`; упаковочные тесты — при
-   `packaging||rust`; host-панель — при `rust||packaging`; ARM-сборка и
-   `upload-artifact` в каждом ARM-job — при `rust||packaging` (иначе артефакт
-   падает на отсутствующем `dist/`).
+4. **PR-гейт `test` — host + mipsel.** `test-host` гоняет Rust workspace,
+   host-интеграционные тесты и упаковочные проверки; `mips` собирает и
+   проверяет только `mipsel` (архитектура рабочего Keenetic); job `test` —
+   лёгкий aggregator с `needs: [test-host, mips]` и `if: always()`, падает,
+   если любой не `success`. Имя обязательного check-run `test` сохранено для
+   автомержа. Шаги фильтруются по `scripts/ci-scope.py`: `Build compact frontend
+   assets` (npm ci + условный `npm test` + всегда `build:compact`) идёт при
+   `frontend||rust||packaging`; `Test Rust modules` и mipsel-сборка — при
+   `rust||packaging`; упаковочные тесты — при `packaging||rust`; host-панель —
+   при `rust||packaging`.
+5. **Остальные архитектуры — только финальный релиз.** `openwrt`,
+   `test-arm64`, `test-armv7`, `test-standalone` имеют job-level `if`:
+   `refs/tags/v*` или `workflow_dispatch`; в PR они skipped и не входят в
+   `needs` обязательного `test`. `build-rust-compact.sh` принимает
+   `scripts/rust-mips-cc.py` как soft-float MIPS CC; каждый job сам делает
+   `cargo fetch --locked` (иначе `cargo metadata --offline` в
+   `build-compact-feed.py` падает).
 
 ## Проверка
 

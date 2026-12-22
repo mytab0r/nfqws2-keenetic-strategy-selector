@@ -366,15 +366,19 @@ class WorkflowHardeningTest(unittest.TestCase):
     def test_compact_test_job_has_no_legacy_go_and_builds_only_needed_binaries(self):
         import yaml
         wf = yaml.safe_load((ROOT / ".github" / "workflows" / "compact.yml").read_text())
-        names = ("test-host", "test-arm64", "test-armv7", "test-standalone")
-        job = {k: wf["jobs"][k] for k in names}
+        gate = ("test-host", "mips")
+        release = ("test-arm64", "test-armv7", "test-standalone")
+        job = {k: wf["jobs"][k] for k in (*gate, *release)}
         text = yaml.safe_dump(job, sort_keys=False, width=1000)
         agg = wf["jobs"]["test"]
-        self.assertEqual(agg["needs"], list(names))
+        self.assertEqual(agg["needs"], list(gate))
         self.assertEqual(agg["if"], "always()")
         agg_text = yaml.safe_dump(agg)
-        for name in names:
+        for name in gate:
             self.assertIn(f"needs.{name}.result", agg_text)
+        for name in ("openwrt", *release):
+            self.assertIn("refs/tags/v", wf["jobs"][name]["if"], name)
+            self.assertIn("workflow_dispatch", wf["jobs"][name]["if"], name)
         self.assertNotIn("setup-go", text)
         self.assertNotIn("go test ./", text)
         self.assertNotIn("go test -tags", text)
@@ -537,18 +541,23 @@ class PathAwareCITest(unittest.TestCase):
         on = wf.get("on", wf.get(True))
         self.assertNotIn("paths", on.get("pull_request") or {})
         self.assertNotIn("paths", on.get("push") or {})
-        names = ("test-host", "test-arm64", "test-armv7", "test-standalone")
-        self.assertTrue({"openwrt", "test", "mips", *names} <= set(wf["jobs"]))
+        release = ("test-arm64", "test-armv7", "test-standalone")
+        self.assertTrue({"openwrt", "test", "mips", "test-host", *release} <= set(wf["jobs"]))
+        self.assertEqual((on.get("push") or {}).get("tags"), ["v*"])
         agg = wf["jobs"]["test"]
-        self.assertEqual(agg["needs"], list(names))
+        self.assertEqual(agg["needs"], ["test-host", "mips"])
         self.assertEqual(agg["if"], "always()")
         agg_run = agg["steps"][0]["run"]
-        for name in names:
+        for name in ("test-host", "mips"):
             self.assertIn(f"needs.{name}.result", agg_run)
+        for name in ("openwrt", *release):
+            self.assertIn("refs/tags/v", wf["jobs"][name]["if"], name)
+            self.assertIn("workflow_dispatch", wf["jobs"][name]["if"], name)
 
         host_steps = wf["jobs"]["test-host"]["steps"]
-        arm_steps = {k: wf["jobs"][k]["steps"] for k in names[1:]}
-        for steps in (host_steps, *arm_steps.values()):
+        mips_steps = wf["jobs"]["mips"]["steps"]
+        arm_steps = {k: wf["jobs"][k]["steps"] for k in release}
+        for steps in (host_steps, mips_steps, *arm_steps.values()):
             checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
             self.assertEqual(checkout["with"]["fetch-depth"], 0)
             detect = next(s for s in steps if s.get("id") == "scope")
@@ -574,6 +583,17 @@ class PathAwareCITest(unittest.TestCase):
         for cmd in ("test-rust-tgws.py", "test-rust-runs.py", "test-rust-panel.py"):
             self.assertIn(cmd, host_panel["run"])
         self.assertNotIn("build-rust-compact.sh", host_panel["run"])
+
+        mips = {s["name"]: s for s in mips_steps if "name" in s}
+        build_mips = mips["Build and run the static soft-float mipsel router binaries"]
+        self.assertIn("steps.scope.outputs.rust == 'true'", build_mips["if"])
+        self.assertIn("steps.scope.outputs.packaging == 'true'", build_mips["if"])
+        self.assertEqual(build_mips["env"]["N2S_MIPS_TARGET"], "mipsel")
+        for cmd in ("build-rust-compact.sh", "cargo fetch --locked", "qemu-$N2S_MIPS_TARGET"):
+            self.assertIn(cmd, build_mips["run"])
+        self.assertIn("steps.scope.outputs.rust == 'true'", mips["Save tested mipsel package feed"]["if"])
+        self.assertIn("*/scripts/rust-mips-cc.py",
+                      (ROOT / "scripts" / "build-rust-compact.sh").read_text())
 
         arm64 = {s["name"]: s for s in arm_steps["test-arm64"] if "name" in s}
         armv7 = {s["name"]: s for s in arm_steps["test-armv7"] if "name" in s}

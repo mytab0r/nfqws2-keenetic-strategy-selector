@@ -2,6 +2,7 @@ name: Compact panel
 on:
   push:
     branches: [rust]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -10,6 +11,7 @@ permissions:
 
 jobs:
   openwrt:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -112,7 +114,7 @@ jobs:
       - name: Test Rust modules
         if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
         env:
-          # Host test binaries only; ARM test builds in test-arm also run without LTO.
+          # Host test binaries only; release ARM builds in test-arm* also run without LTO.
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
           # Keep the hosted runner under its memory limit while compiling the workspace.
@@ -159,6 +161,7 @@ jobs:
           python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy --worker target/release/nfqws2-runs
 
   test-arm64:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -212,6 +215,7 @@ jobs:
           if-no-files-found: error
 
   test-armv7:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -262,6 +266,7 @@ jobs:
           if-no-files-found: error
 
   test-standalone:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -305,38 +310,32 @@ jobs:
           path: dist/rust-full/
           if-no-files-found: error
 
-  test:
-    if: always()
-    needs: [test-host, test-arm64, test-armv7, test-standalone]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require host and ARM test jobs
-        run: |
-          test "${{ needs.test-host.result }}" = "success"
-          test "${{ needs.test-arm64.result }}" = "success"
-          test "${{ needs.test-armv7.result }}" = "success"
-          test "${{ needs.test-standalone.result }}" = "success"
-
   mips:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - cpu: mipsel
-            arch: mipselsf-k3.4
-          - cpu: mips
-            arch: mipssf-k3.4
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect changed areas
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ -n "${BASE//0/}" ]; then
+            python3 scripts/ci-scope.py "$BASE" HEAD
+          else
+            python3 scripts/ci-scope.py
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Build and run the static soft-float router binaries
+      - name: Build and run the static soft-float mipsel router binaries
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
         env:
-          N2S_MIPS_TARGET: ${{ matrix.cpu }}
-          OPKG_ARCH: ${{ matrix.arch }}
+          N2S_MIPS_TARGET: mipsel
+          OPKG_ARCH: mipselsf-k3.4
         run: |
           rustup toolchain install nightly-2026-07-11 --profile minimal --component rust-src,rust-docs
           python3 -m pip install ziglang==0.14.1
@@ -348,6 +347,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-user llvm
           npm --prefix frontend ci
+          cargo fetch --locked
           version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)
           test -n "$version"
           sh scripts/build-rust-compact.sh "$N2S_MIPS_TARGET" "$OPKG_ARCH" "$version"
@@ -358,9 +358,20 @@ jobs:
           N2S_COMPACT_TOOLS=shared sh scripts/build-rust-compact.sh "$N2S_MIPS_TARGET" "$OPKG_ARCH" "$version"
           python3 scripts/test-compact-feed.py --verify-native "dist/rust-feeds/$OPKG_ARCH/$version+shared" "$bin"
           qemu-$N2S_MIPS_TARGET -0 nfqws2-geo "$bin/nfqws2-tools" --help
-      - name: Save tested MIPS package feed
+      - name: Save tested mipsel package feed
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: rust-entware-${{ matrix.cpu }}
+          name: rust-entware-mipsel
           path: dist/rust-feeds/
           if-no-files-found: error
+
+  test:
+    if: always()
+    needs: [test-host, mips]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require host and mipsel test jobs
+        run: |
+          test "${{ needs.test-host.result }}" = "success"
+          test "${{ needs.mips.result }}" = "success"

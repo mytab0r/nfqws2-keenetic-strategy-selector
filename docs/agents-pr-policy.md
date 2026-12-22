@@ -43,7 +43,7 @@ For `n2s`:
 - `rust` (ci.yml: fmt, clippy, core tests on self-hosted runner)
 - `frontend` (ci.yml: npm test + build:compact)
 - `contracts` (agent-guard.yml: `scripts/agent/check.sh --fast` + review-гейт для `task/*`)
-- `test` (aggregator `compact.yml`: `test-host` — Rust workspace тесты/сборка нужных бинарей, frontend `npm test` + `build:compact`, упаковочные/Python-проверки и host-интеграция панели; `test-arm64`/`test-armv7` — ARM64/armv7 фиды, `test-standalone` — standalone ARM64; все job-ы фильтруются по изменённым путям `scripts/ci-scope.py`; legacy-Go шаги исключены как read-only и некомпилируемые — см. ADR 0004, 0005).
+- `test` (aggregator `compact.yml`: `test-host` — Rust workspace тесты/сборка нужных бинарей, frontend `npm test` + `build:compact`, упаковочные/Python-проверки и host-интеграция панели; `mips` — сборка/проверка только `mipsel`; оба фильтруются по изменённым путям `scripts/ci-scope.py`; `openwrt`/`test-arm64`/`test-armv7`/`test-standalone` — только тег `v*` или `workflow_dispatch` (финальный релиз); legacy-Go шаги исключены как read-only и некомпилируемые — см. ADR 0004, 0005).
 - На каждом PR в `n2s` присутствуют все обязательные checks; отсутствующая проверка = не мержим (fail-closed).
 
 For `release.yml` (tag pushes):

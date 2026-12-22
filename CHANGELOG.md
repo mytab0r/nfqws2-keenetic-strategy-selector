@@ -8,13 +8,15 @@
 ### Тесты и CI
 
 - Path-aware CI: `scripts/ci-scope.py` классифицирует изменённые пути, а jobs
-  `test-host`/`test-arm64`/`test-armv7`/`test-standalone` (`compact.yml`), `rust` и `frontend` (`ci.yml`)
+  `test-host`/`mips` (`compact.yml`), `rust` и `frontend` (`ci.yml`)
   запускаются всегда и пропускают только нерелевантные шаги; job `test` —
   aggregator обязательного check-run'а; workflow/неизвестные пути и ошибки diff
   дают полный прогон (ADR 0005).
-- Тяжёлые проверки `compact.yml` разделены на параллельные `test-host`,
-  `test-arm64`, `test-armv7`, `test-standalone`, чтобы ARM-сборки не ждали
-  Rust workspace и друг друга.
+- PR-гейт `compact.yml` проверяет host и только `mipsel` (архитектура рабочего
+  Keenetic); `openwrt`, `test-arm64`, `test-armv7`, `test-standalone` собираются
+  только на теге `v*` или ручном `workflow_dispatch` (финальный релиз).
+- `build-rust-compact.sh` принимает `scripts/rust-mips-cc.py` как soft-float
+  MIPS CC; mipsel job делает `cargo fetch --locked` перед offline metadata.
 
 ## [2.0.0-ea-1+rust50] — 2026-12-21
 

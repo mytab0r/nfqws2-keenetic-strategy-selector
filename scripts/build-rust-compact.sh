@@ -48,8 +48,8 @@ case "$target" in
         cc=$(eval "printf '%s' \"\${$var:-}\"")
         [ -n "$cc" ] || cc=$(eval "printf '%s' \"\${CARGO_TARGET_${upper}_LINKER:-}\"")
         case "$cc" in
-            *muslsf-*) ;;
-            *) echo "$1: CC must be the soft-float musl cross compiler (musl.cc mipsel-linux-muslsf-cross), got '${cc:-unset}'" >&2; exit 2 ;;
+            *muslsf-*|*/scripts/rust-mips-cc.py) ;;
+            *) echo "$1: CC must be the soft-float musl cross compiler (musl.cc mipsel-linux-muslsf-cross or scripts/rust-mips-cc.py), got '${cc:-unset}'" >&2; exit 2 ;;
         esac
         export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Ctarget-feature=+crt-static -Clink-self-contained=no"
         set -- +nightly-2026-07-11 build -Zbuild-std=std,panic_abort ;;

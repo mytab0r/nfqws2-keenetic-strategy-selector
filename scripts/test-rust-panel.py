@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -20,44 +21,46 @@ def server(binary, data, modules, extra_env=None):
     env = dict(os.environ, N2S_NOAUTH="1", N2S_DATA=str(data), N2S_MODULE_DIR=str(modules),
                N2S_NFQWS2_CONF=str(data.parent / "nfqws2.conf"))
     env.update(extra_env or {})
-    with tempfile.TemporaryFile() as log:
-        with subprocess.Popen([binary, "serve", "-l", "127.0.0.1:0", "--ignore-saved-port"],
-                              env=env, stderr=log) as process:
-            try:
-                deadline = time.monotonic() + 20
-                match = None
-                text = b""
-                while time.monotonic() < deadline:
-                    log.seek(0)
-                    text = log.read()
+    with subprocess.Popen([binary, "serve", "-l", "127.0.0.1:0", "--ignore-saved-port"],
+                          env=env, stderr=subprocess.PIPE) as process:
+        try:
+            deadline = time.monotonic() + 20
+            match = None
+            text = b""
+            while time.monotonic() < deadline:
+                ready, _, _ = select.select([process.stderr], [], [], 0.05)
+                if ready:
+                    chunk = os.read(process.stderr.fileno(), 4096)
+                    if not chunk:
+                        break
+                    text += chunk
                     match = re.search(rb"listening on (127\.0\.0\.1:\d+)", text)
                     if match:
                         break
-                    if process.poll() is not None:
-                        raise RuntimeError(f"panel exited ({process.returncode}) before accepting connections: {text[-2000:]!r}")
-                    time.sleep(0.05)
-                if not match:
-                    raise RuntimeError(f"panel did not accept connections in 20s: {text[-2000:]!r}")
-                origin = "http://" + match[1].decode()
-                opener = build_opener(ProxyHandler({}))
+                if process.poll() is not None:
+                    raise RuntimeError(f"panel exited ({process.returncode}) before accepting connections: {text[-2000:]!r}")
+            if not match:
+                raise RuntimeError(f"panel did not accept connections in 20s: {text[-2000:]!r}")
+            origin = "http://" + match[1].decode()
+            opener = build_opener(ProxyHandler({}))
 
-                def fetch(path, payload=None, content_type="application/json", **headers):
-                    req = Request(origin + path, data=payload, headers={"Content-Type": content_type, **headers})
-                    try:
-                        response = opener.open(req, timeout=8)
-                    except HTTPError as error:
-                        response = error
-                    with response:
-                        return response.status, response.read()
-
-                yield fetch
-            finally:
-                process.terminate()
+            def fetch(path, payload=None, content_type="application/json", **headers):
+                req = Request(origin + path, data=payload, headers={"Content-Type": content_type, **headers})
                 try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+                    response = opener.open(req, timeout=8)
+                except HTTPError as error:
+                    response = error
+                with response:
+                    return response.status, response.read()
+
+            yield fetch
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 def check(args, scratch):
     data, modules = scratch / "data", scratch / "modules"

@@ -846,7 +846,7 @@ mod tests {
                     "peers": [],
                     "private_key": "PRIVATE-KEY-SECRET",
                     "password":
-"PASSWORD-SECRET",
+        "PASSWORD-SECRET",
                     "enabled": true,
                     "client": {"enabled": true, "rust_managed": true, "standby": false},
                     "routing": {"mode": "zones", "domain_source": "resolve", "active": true,

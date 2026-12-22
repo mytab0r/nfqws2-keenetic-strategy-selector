@@ -92,10 +92,19 @@ def audit_metrics(base: dict) -> None:
             "Данные с роутера в git — см. docs/runbook-secrets.md", "human", "docs/runbook-secrets.md")
 
 
+def gitignored(rels: list[str]) -> set[str]:
+    """Пути, игнорируемые git (в т.ч. отсутствующие на диске — генерируемые артефакты)."""
+    if not rels:
+        return set()
+    r = subprocess.run(["git", "check-ignore", "--stdin"], cwd=ROOT,
+                       input="\n".join(rels) + "\n", capture_output=True, text=True)
+    return {l.strip() for l in r.stdout.splitlines() if l.strip()}
+
 def audit_docs() -> None:
     """Ссылки на несуществующие пути и команды в контрактных документах."""
     check_files = ["AGENTS.md", "docs/contracts.md", "docs/agents-pr-policy.md", "agents/README.md"]
     path_rx = re.compile(r"`((?:scripts|docs|rust|frontend|packaging|agents|openspec|\.github)/[A-Za-z0-9_./*-]+)`")
+    missing: list[tuple[str, str]] = []
     for name in check_files:
         p = ROOT / name
         if not p.is_file():
@@ -106,9 +115,14 @@ def audit_docs() -> None:
                 if "*" in rel or "…" in rel:
                     continue
                 if not (ROOT / rel).exists():
-                    add(f"docs.dead_path.{name}", "drift", "warn", f"{name}: {rel}",
-                        "Документ ссылается на несуществующий путь — контракт врёт, агент пойдёт по ложному следу.",
-                        "planner")
+                    missing.append((name, rel))
+    ignored = gitignored([rel for _, rel in missing])
+    for name, rel in missing:
+        if rel in ignored:
+            continue
+        add(f"docs.dead_path.{name}", "drift", "warn", f"{name}: {rel}",
+            "Документ ссылается на несуществующий путь — контракт врёт, агент пойдёт по ложному следу.",
+            "planner")
 
 
 def audit_workflows() -> None:
@@ -175,6 +189,8 @@ def audit_evidence() -> None:
     if not d.is_dir():
         return
     for f in sorted(d.glob("*.json")):
+        if f.name.endswith(".agent-log.json"):
+            continue
         try:
             e = json.loads(f.read_text())
         except Exception:

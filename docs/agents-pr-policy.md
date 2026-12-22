@@ -20,7 +20,7 @@ This document defines the branch conventions, merge rules, and agent ownership m
 - `allow_auto_merge: true` — enabled on the repository.
 - `delete_branch_on_merge: true` — enabled on the repository.
 - Auto-merge **may only be turned on** for a PR whose required checks are green.
-- Auto-merge is performed by `.github/workflows/automerge.yml` (`pull_request` on `n2s`): it waits for `rust`, `frontend` and `contracts` check-runs on the PR head SHA to succeed, requires the PR checklist in the body to have no unchecked boxes, and then squash-merges with the head SHA pinned. Unticked checklists or failed checks are skipped without merging (visible in the step summary). Merge/API operations use the owner's personal token from repo secret `AUTOMERGE_TOKEN` (never the bot `github.token`); if the secret is missing the workflow fails without merging.
+- Auto-merge is performed by `.github/workflows/automerge.yml` (`pull_request` on `n2s`): it waits for `rust`, `frontend`, `contracts` and `test` check-runs on the PR head SHA to succeed, requires the PR checklist in the body to have no unchecked boxes, and then squash-merges with the head SHA pinned. Unticked checklists or failed checks are skipped without merging (visible in the step summary). Merge/API operations use the owner's personal token from repo secret `AUTOMERGE_TOKEN` (never the bot `github.token`); if the secret is missing the workflow fails without merging.
 - Триггер — `pull_request` (не `pull_request_target`): в этом форке `pull_request_target` падает со `startup_failure`; job выполняется только для веток этого же репозитория (`head.repo.full_name == github.repository`), форки без секретов.
 - No branch protection or rulesets that could block pushes to `n2s` or `gh-pages`.
 - No merge queue.
@@ -43,7 +43,7 @@ For `n2s`:
 - `rust` (ci.yml: fmt, clippy, core tests on self-hosted runner)
 - `frontend` (ci.yml: npm test + build:compact)
 - `contracts` (agent-guard.yml: `scripts/agent/check.sh --fast` + review-гейт для `task/*`)
-- `test` (compact.yml) **не обязателен**: после изоляции panel-теста от хостового iptables он падает дальше на legacy-Go `internal/app/automation.go:378` (`sdfunc`), правка которого запрещена AGENTS.md §5; см. ADR 0003.
+- `test` (aggregator `compact.yml`: `test-host` — Rust workspace тесты/сборка нужных бинарей, frontend `npm test` + `build:compact`, упаковочные/Python-проверки и host-интеграция панели; `mips` — сборка/проверка только `mipsel`; оба фильтруются по изменённым путям `scripts/ci-scope.py`; `openwrt`/`test-arm64`/`test-armv7`/`test-standalone` — только тег `v*` или `workflow_dispatch` (финальный релиз); legacy-Go шаги исключены как read-only и некомпилируемые — см. ADR 0004, 0005).
 - На каждом PR в `n2s` присутствуют все обязательные checks; отсутствующая проверка = не мержим (fail-closed).
 
 For `release.yml` (tag pushes):

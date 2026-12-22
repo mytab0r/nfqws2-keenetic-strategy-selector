@@ -1,0 +1,14 @@
+{
+  "task": "ci-path-scope",
+  "cmd": "python3 -m unittest scripts/agent/tests/test_pipeline.py",
+  "base_rev": "815058795ac02a6b5b0ee6abe5b23d8fcfba4149",
+  "head_rev": "320af07",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "======================================================================\nFAIL: test_compact_workflow_scope_conditions (scripts.agent.tests.test_pipeline.PathAwareCITest.test_compact_workflow_scope_conditions)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/tmp/ci-path-red.76bIl7/scripts/agent/tests/test_pipeline.py\", line 538, in test_compact_workflow_scope_conditions\n    self.assertTrue({\"openwrt\", \"test\", \"mips\", \"test-host\", \"test-arm\"} <= set(wf[\"jobs\"]))\nAssertionError: False is not true\n\n----------------------------------------------------------------------\nRan 5 tests in 0.040s\n\nFAILED (failures=1, errors=1)",
+  "green_log_tail": "...................2026-12-22T00:08:08Z reclaim: issue #7 завис в agent:wip 120 мин — возвращаю в очередь\n..\n----------------------------------------------------------------------\nRan 31 tests in 0.328s\n\nOK",
+  "generated_at": "2026-12-22T05:31:00Z",
+  "self_review": "Проверил: scripts/ci-scope.py классифицирует rust/frontend/packaging, docs/agents/openspec/scripts/agent не запускают тяжёлые шаги, workflow/неизвестные пути/ошибки git/пустой base дают full; job-имена rust/frontend/contracts/test сохранены, в on нет paths для PR; compact.yml PR-гейт — test-host и mips (mipsel), ARM/OpenWrt (test-arm64, test-armv7, test-standalone, openwrt) только на теге v* или workflow_dispatch; aggregator test needs [test-host, mips]; шаги и artifact upload имеют условия; ci.yml rust/frontend фильтруют шаги; build-rust-compact.sh принимает rust-mips-cc.py wrapper; host-интеграции ограничены timeout; panel fixture читает stderr через select с дедлайном 20с и показывает хвост вывода, рестарт панели ждёт до 45с с повтором на таймаут (L-027); тесты PathAwareCITest красные на базе 8150587 и зелёные с изменениями; ADR 0005, CHANGELOG, docs/agents-pr-policy, evidence/lessons обновлены; scripts/agent/check.sh --fast зелёный."
+}

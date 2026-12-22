@@ -414,18 +414,26 @@ mod tests {
 
     #[test]
     fn merged_entries_cover_the_build_the_network_lags_behind() {
+        // Pick entries from the top of the real changelog so the 30-entry cap
+        // does not make this test depend on how many releases exist.
+        let embedded = parse_changelog("test").entries;
+        let newest = embedded
+            .iter()
+            .find(|e| !e.date.is_empty())
+            .expect("dated changelog entry")
+            .clone();
+        let older = embedded
+            .iter()
+            .rev()
+            .find(|e| !e.date.is_empty() && e.version != newest.version)
+            .expect("older changelog entry")
+            .clone();
         let mut response = ChangelogResponse {
-            version: "2.0.0-ea-1+rust24".into(),
-            entries: vec![ChangelogEntry {
-                version: "2.0.0-ea-1+rust20".into(),
-                date: "2026-12-01".into(),
-                title: String::new(),
-                sections: Vec::new(),
-                text: vec!["старое".into()],
-            }],
+            version: older.version.clone(),
+            entries: vec![older.clone()],
             source: None,
         };
-        merge_embedded(&mut response, "2.0.0-ea-1+rust24");
+        merge_embedded(&mut response, &newest.version);
         assert_eq!(
             response.entries.first().map(|e| e.version.as_str()),
             Some("Unreleased")
@@ -435,14 +443,14 @@ mod tests {
             .iter()
             .map(|e| e.version.as_str())
             .collect();
-        let rust24 = order.iter().position(|v| *v == "2.0.0-ea-1+rust24");
-        let rust20 = order.iter().position(|v| *v == "2.0.0-ea-1+rust20");
-        assert!(rust24.is_some_and(|newer| rust20.is_some_and(|older| newer < older)));
+        let newer = order.iter().position(|v| *v == newest.version);
+        let older_pos = order.iter().position(|v| *v == older.version);
+        assert!(newer.is_some_and(|newer| older_pos.is_some_and(|older| newer < older)));
         assert_eq!(
             response
                 .entries
                 .iter()
-                .filter(|e| e.version == "2.0.0-ea-1+rust20")
+                .filter(|e| e.version == older.version)
                 .count(),
             1
         );

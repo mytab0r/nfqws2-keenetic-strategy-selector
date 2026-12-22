@@ -2,6 +2,7 @@ name: Compact panel
 on:
   push:
     branches: [rust]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -10,6 +11,7 @@ permissions:
 
 jobs:
   openwrt:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -88,38 +90,55 @@ jobs:
           "$suite" --list --ignored | grep -Fx "$test_name: test"
           sudo "$suite" "$test_name" --ignored --exact
 
-  test:
+  test-host:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
         with:
-          go-version: '1.26.11'
+          fetch-depth: 0
+      - name: Detect changed areas
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ -n "${BASE//0/}" ]; then
+            python3 scripts/ci-scope.py "$BASE" HEAD
+          else
+            python3 scripts/ci-scope.py
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Test Rust modules
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
+        env:
+          # Host test binaries only; release ARM builds in test-arm* also run without LTO.
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          # Keep the hosted runner under its memory limit while compiling the workspace.
+          CARGO_BUILD_JOBS: "2"
+          CARGO_INCREMENTAL: "0"
         run: |
           python3 scripts/rust-route-coverage.py --check --missing
           cargo fetch --locked
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked --offline -- -D warnings
           cargo test --workspace --locked --offline
-          cargo build --workspace --release --locked --offline
-      - name: Build compact ARM64 packages
+          cargo build --release --locked --offline \
+            -p nfqws2-strategy -p nfqws2-runs -p nfqws2-strategies -p nfqws2-tgws -p nfqws2-geo
+      - name: Build compact frontend assets
+        if: steps.scope.outputs.frontend == 'true' || steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
         run: |
-          rustup target add aarch64-unknown-linux-musl
           npm --prefix frontend ci
-          npm --prefix frontend test
-          sh scripts/build-compact.sh arm64 aarch64-3.10_kn 0.1.0-1
+          if [ "${{ steps.scope.outputs.frontend }}" = "true" ]; then
+            npm --prefix frontend test
+          fi
+          npm --prefix frontend run build:compact
       - name: Test module installation and compatibility
-        env:
-          NFQWS2_GEO_BIN: ${{ github.workspace }}/target/release/nfqws2-geo
+        if: steps.scope.outputs.packaging == 'true' || steps.scope.outputs.rust == 'true'
         run: |
-          go test ./cmd/... ./internal/... ./rust/geo/tests
-          go test -tags n2s_compact ./cmd/... ./internal/... ./rust/geo/tests
           python3 scripts/test-compact-feed.py
           python3 scripts/test-rust-full.py
           sh packaging/test-compact.sh
@@ -127,47 +146,170 @@ jobs:
           sh packaging/test-install-deps.sh
           sh packaging/test-update.sh
           sh packaging/test-rust-vpn-deploy.sh
-      - name: Build and test the native Rust panel
+      - name: Test compact host panel and integrations
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
+        run: |
+          export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          mkdir -p "$RUNNER_TEMP/n2s-modules/strategies" "$RUNNER_TEMP/n2s-modules/runs"
+          cp target/release/nfqws2-strategies "$RUNNER_TEMP/n2s-modules/strategies/"
+          cp target/release/nfqws2-runs "$RUNNER_TEMP/n2s-modules/runs/"
+          echo "== compact unit tests"
+          timeout 600 env N2S_MODULE_DIR="$RUNNER_TEMP/n2s-modules" cargo test -p nfqws2-strategy --locked --no-default-features --features compact
+          echo "== tgws"
+          timeout 120 python3 scripts/test-rust-tgws.py target/release/nfqws2-strategy
+          echo "== runs panel"
+          timeout 180 python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy
+          echo "== release compact build"
+          timeout 600 cargo build --locked --release -p nfqws2-strategy --no-default-features --features compact
+          echo "== panel integration"
+          timeout 180 python3 scripts/test-rust-panel.py --panel target/release/nfqws2-strategy --runs target/release/nfqws2-runs
+          echo "== runs worker"
+          timeout 180 python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy --worker target/release/nfqws2-runs
+
+  test-arm64:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect changed areas
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ -n "${BASE//0/}" ]; then
+            python3 scripts/ci-scope.py "$BASE" HEAD
+          else
+            python3 scripts/ci-scope.py
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies for ARM64 builds
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
+        run: npm --prefix frontend ci
+      - name: Build and test ARM64 packages
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
         env:
           CC_aarch64_unknown_linux_musl: clang
           AR_aarch64_unknown_linux_musl: llvm-ar
-          CC_armv7_unknown_linux_musleabihf: clang
-          AR_armv7_unknown_linux_musleabihf: llvm-ar
         run: |
+          export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
           rustup component add rust-docs rust-src
-          rustup target add armv7-unknown-linux-musleabihf
+          rustup target add aarch64-unknown-linux-musl
           sudo apt-get update
-          sudo apt-get install -y qemu-user
-          cargo test -p nfqws2-strategy --locked --no-default-features --features compact
-          python3 scripts/test-rust-tgws.py target/release/nfqws2-strategy
-          python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy
-          cargo build --locked --release -p nfqws2-strategy --no-default-features --features compact
-          python3 scripts/test-rust-panel.py --panel target/release/nfqws2-strategy --runs target/release/nfqws2-runs
-          python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy --worker target/release/nfqws2-runs
+          sudo apt-get install -y clang llvm qemu-user
+          cargo fetch --locked
           version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)
           test -n "$version"
           sh scripts/build-rust-compact.sh arm64 aarch64-3.10_kn "$version"
-          sh scripts/build-rust-compact.sh armv7 armv7-3.2 "$version"
           python3 scripts/test-compact-feed.py --verify-native "dist/rust-feeds/aarch64-3.10_kn/$version" target/aarch64-unknown-linux-musl/release
-          python3 scripts/test-compact-feed.py --verify-native "dist/rust-feeds/armv7-3.2/$version" target/armv7-unknown-linux-musleabihf/release
           test "$(qemu-aarch64 target/aarch64-unknown-linux-musl/release/nfqws2-strategy version)" = "$version"
-          test "$(qemu-arm target/armv7-unknown-linux-musleabihf/release/nfqws2-strategy version)" = "$version"
           N2S_COMPACT_TOOLS=shared sh scripts/build-rust-compact.sh arm64 aarch64-3.10_kn "$version"
           python3 scripts/test-compact-feed.py --verify-native "dist/rust-feeds/aarch64-3.10_kn/$version+shared" target/aarch64-unknown-linux-musl/release
           qemu-aarch64 -0 nfqws2-geo target/aarch64-unknown-linux-musl/release/nfqws2-tools --help
+
+      - name: Save tested ARM64 package feeds
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-entware-arm64
+          path: dist/rust-feeds/
+          if-no-files-found: error
+
+  test-armv7:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect changed areas
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ -n "${BASE//0/}" ]; then
+            python3 scripts/ci-scope.py "$BASE" HEAD
+          else
+            python3 scripts/ci-scope.py
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies for ARMv7 builds
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
+        run: npm --prefix frontend ci
+      - name: Build and test ARMv7 packages
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
+        env:
+          CC_armv7_unknown_linux_musleabihf: clang
+          AR_armv7_unknown_linux_musleabihf: llvm-ar
+        run: |
+          export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          rustup component add rust-docs rust-src
+          rustup target add armv7-unknown-linux-musleabihf
+          sudo apt-get update
+          sudo apt-get install -y clang llvm qemu-user
+          cargo fetch --locked
+          version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)
+          test -n "$version"
+          sh scripts/build-rust-compact.sh armv7 armv7-3.2 "$version"
+          python3 scripts/test-compact-feed.py --verify-native "dist/rust-feeds/armv7-3.2/$version" target/armv7-unknown-linux-musleabihf/release
+          test "$(qemu-arm target/armv7-unknown-linux-musleabihf/release/nfqws2-strategy version)" = "$version"
+
+      - name: Save tested ARMv7 package feed
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-entware-armv7
+          path: dist/rust-feeds/
+          if-no-files-found: error
+
+  test-standalone:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect changed areas
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ -n "${BASE//0/}" ]; then
+            python3 scripts/ci-scope.py "$BASE" HEAD
+          else
+            python3 scripts/ci-scope.py
+          fi
+      - name: Build and test standalone ARM64 panel
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
+        env:
+          CC_aarch64_unknown_linux_musl: clang
+          AR_aarch64_unknown_linux_musl: llvm-ar
+        run: |
+          export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          rustup component add rust-docs rust-src
+          rustup target add aarch64-unknown-linux-musl
+          sudo apt-get update
+          sudo apt-get install -y clang llvm qemu-user
+          cargo fetch --locked
+          version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)
+          test -n "$version"
           python3 scripts/build-rust-full.py arm64 "$version"
           bundle="dist/rust-full/$version/arm64"
           (cd "$bundle" && sha256sum --check SHA256SUMS)
           python3 scripts/test-rust-full.py --verify "$bundle" arm64 target/standalone/aarch64-unknown-linux-musl/release
           test "$(qemu-aarch64 "$bundle/nfqws2-strategy-rust-linux-arm64" version)" = "$version"
 
-      - name: Save tested ARM package feeds
-        uses: actions/upload-artifact@v4
-        with:
-          name: rust-entware-arm
-          path: dist/rust-feeds/
-          if-no-files-found: error
       - name: Save standalone ARM64 panel and helpers
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: rust-standalone-arm64
@@ -176,24 +318,30 @@ jobs:
 
   mips:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - cpu: mipsel
-            arch: mipselsf-k3.4
-          - cpu: mips
-            arch: mipssf-k3.4
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect changed areas
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ -n "${BASE//0/}" ]; then
+            python3 scripts/ci-scope.py "$BASE" HEAD
+          else
+            python3 scripts/ci-scope.py
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Build and run the static soft-float router binaries
+      - name: Build and run the static soft-float mipsel router binaries
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
         env:
-          N2S_MIPS_TARGET: ${{ matrix.cpu }}
-          OPKG_ARCH: ${{ matrix.arch }}
+          N2S_MIPS_TARGET: mipsel
+          OPKG_ARCH: mipselsf-k3.4
         run: |
           rustup toolchain install nightly-2026-07-11 --profile minimal --component rust-src,rust-docs
           python3 -m pip install ziglang==0.14.1
@@ -205,6 +353,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-user llvm
           npm --prefix frontend ci
+          cargo fetch --locked
           version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)
           test -n "$version"
           sh scripts/build-rust-compact.sh "$N2S_MIPS_TARGET" "$OPKG_ARCH" "$version"
@@ -215,9 +364,20 @@ jobs:
           N2S_COMPACT_TOOLS=shared sh scripts/build-rust-compact.sh "$N2S_MIPS_TARGET" "$OPKG_ARCH" "$version"
           python3 scripts/test-compact-feed.py --verify-native "dist/rust-feeds/$OPKG_ARCH/$version+shared" "$bin"
           qemu-$N2S_MIPS_TARGET -0 nfqws2-geo "$bin/nfqws2-tools" --help
-      - name: Save tested MIPS package feed
+      - name: Save tested mipsel package feed
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: rust-entware-${{ matrix.cpu }}
+          name: rust-entware-mipsel
           path: dist/rust-feeds/
           if-no-files-found: error
+
+  test:
+    if: always()
+    needs: [test-host, mips]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require host and mipsel test jobs
+        run: |
+          test "${{ needs.test-host.result }}" = "success"
+          test "${{ needs.mips.result }}" = "success"

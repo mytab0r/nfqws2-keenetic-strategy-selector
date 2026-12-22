@@ -114,9 +114,9 @@
   то есть проблема ветки, а не PR) и `test` — флейк
   `routing_http_off_noop_legacy_refusal_and_idle_shutdown`
   (`assertion failed: {"error":"iptables exit status: 4"}`) при 430 зелёных.
-- **Правило:** автомержу нужны только `rust` и `frontend` (см. `automerge.yml`,
-  `required="rust frontend"`). Красные `mips`/`openwrt`/`test` не блокируют
-  мерж — не гнать их «починку» в PR задачи, а считать отдельной задачей.
+- **Правило:** актуальный набор required — `rust frontend contracts test`
+  (см. L-022); красные необязательные `mips`/`openwrt` не блокируют мерж — их
+  починку не гнать в PR задачи.
 - **Проверка:** `gh pr checks N` — `rust`/`frontend` success → PR мержится
   (`gh pr view N --json state` → `MERGED`).
 
@@ -218,12 +218,11 @@
   хостовой `iptables` даже при пустых мостах.
 - **Правило:** внешние команды в тестах изолировать швом-`Runner` внутри сервиса
   (`Service::new_with_runner`), прод оставляет `System`; в тестовом
-  `AppState::open` — no-op runner. `test` не включён в обязательные проверки
-  автомержа на `n2s` (`rust frontend contracts`): после фикса panel-теста job
-  падает на legacy-Go `internal/app/automation.go:378` (`sdfunc`), правка
-  которого запрещена AGENTS.md §5.
+  `AppState::open` — no-op runner. `test` включён в обязательные проверки
+  автомержа на `n2s` (`rust frontend contracts test`) после стабилизации job
+  (ADR 0004, L-022).
 - **Проверка:** `cd rust && cargo test --locked -p nfqws2-strategy routing_http_off_noop_legacy_refusal_and_idle_shutdown`;
-  `python3 -m unittest scripts/agent/tests/test_pipeline.py -k automerge_requires_test`.
+  `python3 -m unittest scripts/agent/tests/test_pipeline.py`.
 
 ## L-021 Обязательный CI-job проверяется целиком; legacy-Go и версия фида — его зависимости
 - **Область:** ci,workflow,compact
@@ -233,8 +232,101 @@
   а legacy-Go `internal/app/automation.go:378` содержит `sdfunc` и не компилируется
   на шагах `build-compact.sh`/`go test` (править запрещено AGENTS §5).
 - **Правило:** прежде чем делать job обязательным, прогнать его до конца и проверить
-  все зависимости, включая legacy; версию сборки выводить из `CHANGELOG.md` (`sed`
-  по последнему `## [<digit>...]`), а не дублировать литералом; красный job не
-  добавлять в required, причину фиксировать в ADR.
-- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py -k "compact_workflow or automerge_requires_live"`;
+  все зависимости; версию сборки выводить из `CHANGELOG.md` (`sed` по последнему
+  `## [<digit>...]`), а не дублировать литералом. Legacy-Go шаги в `test` убраны
+  (read-only/некомпилируемы, AGENTS §5), host-бинари для тестов собираются без
+  LTO; job `test` включён в required (ADR 0004, L-022).
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`;
   `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/compact.yml'))"`.
+
+## L-022 `test` — обязательный гейт: legacy-Go вне job, тестовые бинари без LTO
+- **Область:** ci,workflow,compact,agents
+- **Наблюдение:** `test` оставался необязательным из-за legacy-Go `sdfunc`, а
+  `cargo build --workspace --release` с LTO/codegen-units=1 терял hosted runner
+  (exit 143 / lost communication).
+- **Правило:** в `compact.yml` job `test` (сейчас aggregator `test-host`/`test-arm64`/`test-armv7`/`test-standalone`) не вызывает legacy-Go (`setup-go`,
+  `scripts/build-compact.sh`, `go test`), собирает только нужные host-бинари
+  (`nfqws2-strategy`, `nfqws2-runs`, `nfqws2-strategies`, `nfqws2-tgws`,
+  `nfqws2-geo`) с `CARGO_PROFILE_RELEASE_LTO=false` и
+  `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16` (плюс `CARGO_BUILD_JOBS=2` и
+  `CARGO_INCREMENTAL=0` в шаге 4 против OOM/потери hosted runner); тестовые cross-сборки ARM64/armv7
+  в ARM-job-ах тоже без LTO (иначе шаг >1ч), продуктовые релизные сборки сохраняют
+  release-профиль. `automerge.yml` требует `rust frontend contracts test`,
+  окно ожидания проверок — 2ч (`deadline + 7200`, `timeout-minutes: 180`).
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`;
+  CI job `test` зелёный на PR ветки `task/test-required-gate`.
+
+## L-023 CHANGELOG хранит `## [Unreleased]`, тесты changelog не зависят от числа релизов
+- **Область:** rust,panel,changelog
+- **Наблюдение:** после добавления `rust50` из `CHANGELOG.md` пропал заголовок
+  `## [Unreleased]`, и job `test` впервые дошёл до panel-тестов: упали
+  `test_parse_changelog_structure` и `merged_entries_cover_the_build_the_network_lags_behind`
+  (последний ещё и зависел от того, что `rust20` влезает в лимит 30 записей).
+- **Правило:** верхним разделом `CHANGELOG.md` держать `## [Unreleased]`; тесты
+  `changelog.rs` брать версии из фактического топа `parse_changelog`, а не
+  хардкодить давние релизы. Полный локальный гейт panel-тесты не запускает —
+  после правок в `rust/panel` гонять `cargo test -p nfqws2-strategy`.
+- **Проверка:** `cargo test -p nfqws2-strategy --locked --offline` (431 passed).
+
+## L-024 Интеграционные скрипты после миграции Go→Rust сверять с Rust-семантикой
+- **Область:** ci,scripts,panel,tgws,runs
+- **Наблюдение:** job `test` впервые дошёл до `scripts/test-rust-tgws.py` и
+  `scripts/test-rust-runs.py` и упал: скрипты ждали старое Go-поведение
+  (`bad` инкрементится на закрытом сокете без заголовка; `capabilities.modes ==
+  ["current_https"]`), а Rust-панель считает `bad` только для полного
+  невалидного MTProto-заголовка и добавляет режим `strategy_matrix`.
+- **Правило:** при включении job в обязательный гейт прогонять все его
+  интеграционные скрипты локально против release-бинарей; ожидания скриптов
+  сверять с Rust-юнит-тестами и кодом, а не с историческим Go-поведением.
+  В `test-rust-tgws.py` полный невалидный заголовок собирается через
+  `openssl enc -aes-256-ctr` (SHA-256 ключ как в `rust/tgws/src/crypto.rs`).
+- **Проверка:** `python3 scripts/test-rust-tgws.py <release>/nfqws2-strategy`;
+  `python3 scripts/test-rust-runs.py --panel <release>/nfqws2-strategy`;
+  `python3 scripts/test-rust-panel.py --panel <compact-release>/nfqws2-strategy --runs <release>/nfqws2-runs`;
+  `python3 scripts/test-rust-runs.py --panel <compact-release>/nfqws2-strategy --worker <release>/nfqws2-runs`.
+
+
+## L-025 Интеграционный запуск прогона ждёт освобождения active-slot
+- **Область:** ci,scripts,runs,panel
+- **Наблюдение:** `scripts/test-rust-runs.py` в CI получил 400 `a run is already
+  in progress` на старте нового прогона сразу после `cancelled`: worker пишет
+  терминальный отчёт в store до выхода процесса, а панель освобождает
+  `active`-slot и `Permit` после `child.wait()`.
+- **Правило:** в интеграционном скрипте `launch()` повторяет POST `/api/runs`
+  при 400 `a run is already in progress` через `wait_for`, не принимая этот
+  короткий race за ошибку запуска.
+- **Проверка:** `python3 scripts/test-rust-runs.py --panel <release>/nfqws2-strategy`
+  и с `--worker <release>/nfqws2-runs`.
+
+
+## L-026 Path-aware CI фильтрует шаги, а не обязательные job-имена
+- **Область:** ci,workflow,compact,automerge
+- **Наблюдение:** `compact.yml`/`ci.yml` запускались на любой PR и гоняли
+  Rust workspace, frontend и ARM cross-сборки даже для правок docs/agents или
+  только frontend; час ожидания на каждую правку. При этом автомерж `n2s`
+  fail-closed ждёт check-run'ы `rust`, `frontend`, `contracts`, `test`:
+  `paths`-фильтр в `on.pull_request` убрал бы job целиком и повесил merge.
+- **Правило:** обязательные job-имена оставлять всегда запускаемыми, а тяжёлые
+  шаги включать по выходам `scripts/ci-scope.py` (`id: scope`). Неизвестные
+  пути, `.github/workflows/**`, сам классификатор, пустой/нулевой base и ошибка
+  git дают `full=true` (fail-closed). Тяжёлый `test` делить на параллельные
+  `test-host`/`mips` (только mipsel) с aggregator-job `test` (`needs`, `if: always()`), а ARM64/armv7/standalone и OpenWrt — только на теге `v*`/workflow_dispatch; каждый job сам ставит свои toolchain/зависимости: `clang llvm qemu-user`, `cargo fetch --locked` перед `cargo metadata --offline`,
+  падает при любом результате кроме `success`), сохраняя имя required check.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`
+  (класс `PathAwareCITest` красный на базе без scope-условий, зелёный с ними);
+  `scripts/agent/check.sh --fast`.
+
+## L-027 Ожидание stderr панели в фикстуре обязано иметь дедлайн
+- **Область:** ci,scripts,panel
+- **Наблюдение:** `scripts/test-rust-panel.py` читал `process.stderr` в
+  бесконечном цикле `for line in ...`; в CI панель осталась жива, но строка
+  `listening on` не пришла, и шаг host-интеграции висел 30+ минут до ручной
+  отмены без диагностики.
+- **Правило:** фикстура запуска панели читает stderr через `select` с
+  дедлайном (20 с), копит вывод и при таймауте/выходе процесса бросает
+  `RuntimeError` с хвостом stderr; `finally` делает `terminate`, затем `kill`
+  после таймаута. Ожидание рестарта панели в тесте — не короче graceful
+  shutdown (iptables/nfqueue чистка до 8 с), с повтором на таймаут запроса.
+  Шаги интеграции в workflow ограничены `timeout`.
+- **Проверка:** `python3 -m py_compile scripts/test-rust-panel.py`;
+  `scripts/agent/check.sh --fast`; прогон `test-host` в CI.

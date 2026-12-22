@@ -2,7 +2,7 @@
 
 ## Tests
 
-- [ ] All required CI checks pass (rust, frontend, contracts)
+- [ ] All required CI checks pass (rust, frontend, contracts, test)
 - [ ] New tests added where behavior changed
 - [ ] Mutation evidence: red→green proven (test fails before fix, passes after)
 - [ ] Self-review and contract check passed (`scripts/agent/review.py`: scope, forbidden paths, evidence, `SELF_REVIEW:`)

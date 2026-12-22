@@ -13,7 +13,7 @@ flowchart LR
   P --> I[implement\nLLM: тест → фикс + SELF_REVIEW]
   I --> V[verify\nred→green + полный гейт]
   V --> R[review\nreview.py: scope/evidence/self-review/контракт]
-  R -->|APPROVE| G[integrate\nPR в n2s + CI rust/frontend/contracts]
+  R -->|APPROVE| G[integrate\nPR в n2s + CI rust/frontend/contracts/test]
   G --> L[learn\nlearn.py: уроки + ADR]
   L -.-> P
   I -.эскалация.-> E[escalations\nissue + E-*.md, не блокирует]
@@ -29,7 +29,7 @@ flowchart LR
 | implement | implementer | LLM | `check.sh --fast` | diff + тест |
 | verify | verifier | `scripts/agent/red_green.sh` | red и green | `agents/evidence/<slug>.json` |
 | review | reviewer | автоматический `scripts/agent/review.py` (раннер + agent-guard CI) | self-review + scope/allowed_paths + evidence + `check.sh --fast` | вердикт `REVIEW APPROVE` / `CHANGES`, чек-лист PR |
-| integrate | integrator | `scripts/agent/runner.py` | CI: `rust` + `frontend` + `contracts` зелёные | PR в `n2s` |
+| integrate | integrator | `scripts/agent/runner.py` | CI: `rust` + `frontend` + `contracts` + `test` зелёные | PR в `n2s` |
 | learn | learn.py (chronicler — автоматический) | детерминированно | урок с правилом и проверкой | `agents/memory/lessons.md`, ADR |
 
 Полная декларация — `agents/pipeline.yml`. Правила для агента — `AGENTS.md`.

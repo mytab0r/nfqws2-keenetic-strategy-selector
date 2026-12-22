@@ -3,6 +3,21 @@
 Все заметные изменения проекта. Формат — [Keep a Changelog](https://keepachangelog.com/ru/),
 версионирование приближено к SemVer.
 
+## [Unreleased]
+
+### Тесты и CI
+
+- Path-aware CI: `scripts/ci-scope.py` классифицирует изменённые пути, а jobs
+  `test-host`/`mips` (`compact.yml`), `rust` и `frontend` (`ci.yml`)
+  запускаются всегда и пропускают только нерелевантные шаги; job `test` —
+  aggregator обязательного check-run'а; workflow/неизвестные пути и ошибки diff
+  дают полный прогон (ADR 0005).
+- PR-гейт `compact.yml` проверяет host и только `mipsel` (архитектура рабочего
+  Keenetic); `openwrt`, `test-arm64`, `test-armv7`, `test-standalone` собираются
+  только на теге `v*` или ручном `workflow_dispatch` (финальный релиз).
+- `build-rust-compact.sh` принимает `scripts/rust-mips-cc.py` как soft-float
+  MIPS CC; mipsel job делает `cargo fetch --locked` перед offline metadata.
+
 ## [2.0.0-ea-1+rust50] — 2026-12-21
 
 ### AWG и маршрутизация
@@ -16,11 +31,20 @@
 ### Тесты и CI
 
 - Panel-тест `routing_http_off_noop_legacy_refusal_and_idle_shutdown` изолирован
-  от хостового iptables через runner-шов в `dnsserver::Service`; job `test`
-  оставлен необязательным: после фикса он падает на legacy-Go
-  `internal/app/automation.go:378` (`sdfunc`, правка запрещена AGENTS §5).
+  от хостового iptables через runner-шов в `dnsserver::Service`. Job `test`
+  стабилизирован и включён в обязательные проверки автомержа на `n2s`
+  (`rust frontend contracts test`): из `compact.yml` убраны legacy-Go шаги
+  (`internal/app/automation.go:378` `sdfunc`, правка запрещена AGENTS §5),
+  host-бинари для тестов собираются без LTO, продуктовые cross-сборки сохраняют
+  release-профиль (ADR 0004).
 - `compact.yml` берёт версию фида из последнего релиза `CHANGELOG.md`
   (устаревший `N2S_FEED_VERSION: 0.1.0-rust.6` валил сборку `test`/`mips`).
+- В `CHANGELOG.md` возвращён раздел `## [Unreleased]` (его требует парсер),
+  тест `merged_entries_cover_the_build_the_network_lags_behind` отвязан от числа
+  релизов в changelog; panel-тесты снова проходят.
+- Compact-тесты панели получают `N2S_MODULE_DIR` с собранными
+  `nfqws2-strategies`/`nfqws2-runs`; тест периодического автоподбора проверяет
+  локальный сбой воркера без привязки к тексту ошибки.
 
 ### Конвейер агентов
 

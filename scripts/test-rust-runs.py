@@ -48,7 +48,17 @@ def check(panel, worker, root):
         return json.loads(body)
 
     def launch(fetch, **kwargs):
-        return api(fetch, "/api/runs", dict(mode="current_https", threads=1, **kwargs))
+        payload = json.dumps(dict(mode="current_https", threads=1, **kwargs)).encode()
+
+        def attempt():
+            code, body = fetch("/api/runs", payload)
+            if code == 200:
+                return json.loads(body)
+            assert code == 400 and b"a run is already in progress" in body, (code, body)
+
+        # The worker persists the terminal report just before the panel releases
+        # the active-run slot and permit; wait out that short window.
+        return wait_for(attempt)
 
     def finished(fetch, ident):
         run = api(fetch, f"/api/runs/{ident}")
@@ -56,7 +66,7 @@ def check(panel, worker, root):
 
     with instance() as fetch:
         caps = api(fetch, "/api/runs/capabilities")
-        assert caps["modes"] == ["current_https"] and caps["installed"]
+        assert "current_https" in caps["modes"] and set(caps["modes"]) <= {"current_https", "strategy_matrix"} and caps["installed"]
         saved = api(fetch, "/api/lists", {"name": "Local fixture", "domains": ["ok.test", "reject.test"]})
         started = launch(fetch, list_id=saved["id"])
         report = wait_for(lambda: finished(fetch, started["id"]))

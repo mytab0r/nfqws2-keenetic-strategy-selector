@@ -1,0 +1,14 @@
+{
+  "task": "test-required-gate",
+  "cmd": "grep -q 'required=\"rust frontend contracts test\"' .github/workflows/automerge.yml && python3 -m unittest scripts/agent/tests/test_pipeline.py",
+  "base_rev": "607ca9417a60b50eb7ec4c89fa58227ce82bf5fd",
+  "head_rev": "af2a056ff1954ee8a756acf0bf54928cb9ebc2e7",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "..\n----------------------------------------------------------------------\nRan 26 tests in 0.291s\n\nOK\n",
+  "generated_at": "2026-12-21T18:45:40Z",
+  "self_review": "Проверил: compact.yml test job без legacy-Go шагов, host-бинари собираются точечно без LTO, тестовые cross-сборки в job test без LTO; продуктовые релизные сборки сохраняют release-профиль; automerge required rust frontend contracts test; C18, pipeline.yml, роли, README, autonomy/pr-policy, PR-шаблон, learn.py и уроки L-011/L-020/L-021/L-022 обновлены; red→green тест падает на origin/n2s и проходит с фиксом; python/shell упаковочные тесты зелёные; check.sh --fast зелёный. Дополнительно: в CHANGELOG возвращён раздел Unreleased, а тест merge_embedded отвязан от числа релизов; cargo test -p nfqws2-strategy — 431 passed. Compact-тесты: N2S_MODULE_DIR со strategies/runs в CI, picker-тест принимает локальный сбой воркера; 433 passed."
+}

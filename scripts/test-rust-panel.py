@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -23,12 +24,23 @@ def server(binary, data, modules, extra_env=None):
     with subprocess.Popen([binary, "serve", "-l", "127.0.0.1:0", "--ignore-saved-port"],
                           env=env, stderr=subprocess.PIPE) as process:
         try:
-            for line in process.stderr:
-                match = re.search(rb"listening on (127\.0\.0\.1:\d+)", line)
-                if match:
-                    break
-            else:
-                raise RuntimeError("panel exited before accepting connections")
+            deadline = time.monotonic() + 20
+            match = None
+            text = b""
+            while time.monotonic() < deadline:
+                ready, _, _ = select.select([process.stderr], [], [], 0.05)
+                if ready:
+                    chunk = os.read(process.stderr.fileno(), 4096)
+                    if not chunk:
+                        break
+                    text += chunk
+                    match = re.search(rb"listening on (127\.0\.0\.1:\d+)", text)
+                    if match:
+                        break
+                if process.poll() is not None:
+                    raise RuntimeError(f"panel exited ({process.returncode}) before accepting connections: {text[-2000:]!r}")
+            if not match:
+                raise RuntimeError(f"panel did not accept connections in 20s: {text[-2000:]!r}")
             origin = "http://" + match[1].decode()
             opener = build_opener(ProxyHandler({}))
 
@@ -44,8 +56,11 @@ def server(binary, data, modules, extra_env=None):
             yield fetch
         finally:
             process.terminate()
-            process.wait(timeout=10)
-
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 def check(args, scratch):
     data, modules = scratch / "data", scratch / "modules"
@@ -137,12 +152,17 @@ def check(args, scratch):
         http = build_opener(ProxyHandler({}))
         with http.open(Request(location + "/api/system/restart", data=b""), timeout=8) as response:
             assert json.load(response)["status"] == "restarting"
-        deadline = time.monotonic() + 8
+        # Graceful shutdown may spend up to 8s in iptables/nfqueue cleanup on a
+        # hosted runner, so keep polling past that deadline.
+        deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
-            with http.open(location + "/api/dnsserver", timeout=8) as response:
-                if json.load(response)["config"]["cache_size"] == 73:
-                    break
-            time.sleep(0.05)
+            try:
+                with http.open(location + "/api/dnsserver", timeout=4) as response:
+                    if json.load(response)["config"]["cache_size"] == 73:
+                        break
+            except (OSError, TimeoutError):
+                pass
+            time.sleep(0.1)
         else:
             raise AssertionError("restarted panel did not reload the persisted configuration")
 

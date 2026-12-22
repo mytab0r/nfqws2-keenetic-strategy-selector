@@ -244,13 +244,13 @@
 - **Наблюдение:** `test` оставался необязательным из-за legacy-Go `sdfunc`, а
   `cargo build --workspace --release` с LTO/codegen-units=1 терял hosted runner
   (exit 143 / lost communication).
-- **Правило:** в `compact.yml` job `test` не вызывает legacy-Go (`setup-go`,
+- **Правило:** в `compact.yml` job `test` (сейчас aggregator `test-host`/`test-arm64`/`test-armv7`/`test-standalone`) не вызывает legacy-Go (`setup-go`,
   `scripts/build-compact.sh`, `go test`), собирает только нужные host-бинари
   (`nfqws2-strategy`, `nfqws2-runs`, `nfqws2-strategies`, `nfqws2-tgws`,
   `nfqws2-geo`) с `CARGO_PROFILE_RELEASE_LTO=false` и
   `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16` (плюс `CARGO_BUILD_JOBS=2` и
   `CARGO_INCREMENTAL=0` в шаге 4 против OOM/потери hosted runner); тестовые cross-сборки ARM64/armv7
-  в шаге 7 тоже без LTO (иначе шаг >1ч), продуктовые релизные сборки сохраняют
+  в ARM-job-ах тоже без LTO (иначе шаг >1ч), продуктовые релизные сборки сохраняют
   release-профиль. `automerge.yml` требует `rust frontend contracts test`,
   окно ожидания проверок — 2ч (`deadline + 7200`, `timeout-minutes: 180`).
 - **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`;
@@ -297,3 +297,21 @@
   короткий race за ошибку запуска.
 - **Проверка:** `python3 scripts/test-rust-runs.py --panel <release>/nfqws2-strategy`
   и с `--worker <release>/nfqws2-runs`.
+
+
+## L-026 Path-aware CI фильтрует шаги, а не обязательные job-имена
+- **Область:** ci,workflow,compact,automerge
+- **Наблюдение:** `compact.yml`/`ci.yml` запускались на любой PR и гоняли
+  Rust workspace, frontend и ARM cross-сборки даже для правок docs/agents или
+  только frontend; час ожидания на каждую правку. При этом автомерж `n2s`
+  fail-closed ждёт check-run'ы `rust`, `frontend`, `contracts`, `test`:
+  `paths`-фильтр в `on.pull_request` убрал бы job целиком и повесил merge.
+- **Правило:** обязательные job-имена оставлять всегда запускаемыми, а тяжёлые
+  шаги включать по выходам `scripts/ci-scope.py` (`id: scope`). Неизвестные
+  пути, `.github/workflows/**`, сам классификатор, пустой/нулевой base и ошибка
+  git дают `full=true` (fail-closed). Тяжёлый `test` делить на параллельные
+  `test-host`/`test-arm64`/`test-armv7`/`test-standalone` с aggregator-job `test` (`needs`, `if: always()`,
+  падает при любом результате кроме `success`), сохраняя имя required check.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`
+  (класс `PathAwareCITest` красный на базе без scope-условий, зелёный с ними);
+  `scripts/agent/check.sh --fast`.

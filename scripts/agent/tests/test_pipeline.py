@@ -366,8 +366,15 @@ class WorkflowHardeningTest(unittest.TestCase):
     def test_compact_test_job_has_no_legacy_go_and_builds_only_needed_binaries(self):
         import yaml
         wf = yaml.safe_load((ROOT / ".github" / "workflows" / "compact.yml").read_text())
-        job = wf["jobs"]["test"]
-        text = yaml.safe_dump(job, sort_keys=False)
+        names = ("test-host", "test-arm64", "test-armv7", "test-standalone")
+        job = {k: wf["jobs"][k] for k in names}
+        text = yaml.safe_dump(job, sort_keys=False, width=1000)
+        agg = wf["jobs"]["test"]
+        self.assertEqual(agg["needs"], list(names))
+        self.assertEqual(agg["if"], "always()")
+        agg_text = yaml.safe_dump(agg)
+        for name in names:
+            self.assertIn(f"needs.{name}.result", agg_text)
         self.assertNotIn("setup-go", text)
         self.assertNotIn("go test ./", text)
         self.assertNotIn("go test -tags", text)
@@ -480,6 +487,141 @@ class WorkflowHardeningTest(unittest.TestCase):
         self.assertFalse(any("9" in c and "--remove-label agent:wip" in c for c in flat))
         self.assertTrue(any("7" in c and "--add-label agent:queue" in c for c in flat))
 
+
+class PathAwareCITest(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("ci_scope", ROOT / "scripts" / "ci-scope.py")
+        self.scope = importlib.util.module_from_spec(spec)
+        assert spec.loader
+        spec.loader.exec_module(self.scope)
+
+    def test_classify_areas(self):
+        c = self.scope.classify
+        self.assertEqual(c(["frontend/src/App.tsx"]),
+                         {"rust": False, "frontend": True, "packaging": False, "full": False})
+        self.assertEqual(c(["rust/panel/src/lib.rs", "Cargo.lock"]),
+                         {"rust": True, "frontend": False, "packaging": False, "full": False})
+        self.assertEqual(c(["scripts/build-rust-compact.sh", "packaging/test-update.sh"]),
+                         {"rust": False, "frontend": False, "packaging": True, "full": False})
+        self.assertEqual(c(["docs/contracts.md", "agents/memory/lessons.md", "CHANGELOG.md",
+                            "scripts/agent/runner.py"]),
+                         {"rust": False, "frontend": False, "packaging": False, "full": False})
+
+    def test_classify_full_fail_closed(self):
+        c = self.scope.classify
+        full = {"rust": True, "frontend": True, "packaging": True, "full": True}
+        for paths in ([".github/workflows/ci.yml"], ["scripts/ci-scope.py"], ["unknown/file.txt"]):
+            self.assertEqual(c(paths), full, paths)
+
+    def test_base_errors_are_full(self):
+        self.assertIsNone(self.scope.changed("", "HEAD"))
+        self.assertIsNone(self.scope.changed("0" * 40, "HEAD"))
+        with mock.patch.object(self.scope.subprocess, "run",
+                               return_value=subprocess.CompletedProcess(["git"], 128, "", "bad rev")):
+            self.assertIsNone(self.scope.changed("deadbeef", "HEAD"))
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "gh_out"
+            with mock.patch.object(sys, "argv", ["ci-scope.py"]), \
+                 mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(out)}), \
+                 mock.patch("builtins.print"):
+                self.assertEqual(self.scope.main(), 0)
+            text = out.read_text()
+        self.assertIn("full=true", text)
+        self.assertIn("rust=true", text)
+        self.assertIn("frontend=true", text)
+        self.assertIn("packaging=true", text)
+
+    def test_compact_workflow_scope_conditions(self):
+        import yaml
+        wf = yaml.safe_load((ROOT / ".github" / "workflows" / "compact.yml").read_text())
+        on = wf.get("on", wf.get(True))
+        self.assertNotIn("paths", on.get("pull_request") or {})
+        self.assertNotIn("paths", on.get("push") or {})
+        names = ("test-host", "test-arm64", "test-armv7", "test-standalone")
+        self.assertTrue({"openwrt", "test", "mips", *names} <= set(wf["jobs"]))
+        agg = wf["jobs"]["test"]
+        self.assertEqual(agg["needs"], list(names))
+        self.assertEqual(agg["if"], "always()")
+        agg_run = agg["steps"][0]["run"]
+        for name in names:
+            self.assertIn(f"needs.{name}.result", agg_run)
+
+        host_steps = wf["jobs"]["test-host"]["steps"]
+        arm_steps = {k: wf["jobs"][k]["steps"] for k in names[1:]}
+        for steps in (host_steps, *arm_steps.values()):
+            checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
+            self.assertEqual(checkout["with"]["fetch-depth"], 0)
+            detect = next(s for s in steps if s.get("id") == "scope")
+            self.assertIn("scripts/ci-scope.py", detect["run"])
+
+        host = {s["name"]: s for s in host_steps if "name" in s}
+        self.assertEqual(host["Test Rust modules"]["if"],
+                         "steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true'")
+        fe = host["Build compact frontend assets"]
+        self.assertIn("steps.scope.outputs.frontend == 'true'", fe["if"])
+        self.assertIn("steps.scope.outputs.rust == 'true'", fe["if"])
+        self.assertIn("steps.scope.outputs.packaging == 'true'", fe["if"])
+        self.assertIn('if [ "${{ steps.scope.outputs.frontend }}" = "true" ]', fe["run"])
+        self.assertIn("npm --prefix frontend test", fe["run"])
+        self.assertIn("npm --prefix frontend run build:compact", fe["run"])
+        self.assertIn("steps.scope.outputs.packaging == 'true'",
+                      host["Test module installation and compatibility"]["if"])
+        self.assertIn("steps.scope.outputs.rust == 'true'",
+                      host["Test module installation and compatibility"]["if"])
+        host_panel = host["Test compact host panel and integrations"]
+        self.assertIn("steps.scope.outputs.rust == 'true'", host_panel["if"])
+        self.assertIn("steps.scope.outputs.packaging == 'true'", host_panel["if"])
+        for cmd in ("test-rust-tgws.py", "test-rust-runs.py", "test-rust-panel.py"):
+            self.assertIn(cmd, host_panel["run"])
+        self.assertNotIn("build-rust-compact.sh", host_panel["run"])
+
+        arm64 = {s["name"]: s for s in arm_steps["test-arm64"] if "name" in s}
+        armv7 = {s["name"]: s for s in arm_steps["test-armv7"] if "name" in s}
+        standalone = {s["name"]: s for s in arm_steps["test-standalone"] if "name" in s}
+        for job_steps in (arm64, armv7, standalone):
+            for step in job_steps.values():
+                if "name" in step and step.get("if"):
+                    self.assertIn("steps.scope.outputs.rust == 'true'", step["if"], step["name"])
+                    self.assertIn("steps.scope.outputs.packaging == 'true'", step["if"], step["name"])
+        self.assertIn("Install frontend dependencies for ARM64 builds", arm64)
+        self.assertIn("Install frontend dependencies for ARMv7 builds", armv7)
+        self.assertNotIn("Install frontend dependencies", " ".join(standalone))
+        self.assertIn("build-rust-compact.sh arm64", arm64["Build and test ARM64 packages"]["run"])
+        self.assertIn("qemu-aarch64", arm64["Build and test ARM64 packages"]["run"])
+        self.assertNotIn("armv7", arm64["Build and test ARM64 packages"]["run"])
+        self.assertIn("build-rust-compact.sh armv7", armv7["Build and test ARMv7 packages"]["run"])
+        self.assertIn("qemu-arm ", armv7["Build and test ARMv7 packages"]["run"])
+        self.assertNotIn("aarch64", armv7["Build and test ARMv7 packages"]["run"])
+        full_run = standalone["Build and test standalone ARM64 panel"]["run"]
+        for cmd in ("build-rust-full.py", "SHA256SUMS", "test-rust-full.py", "qemu-aarch64"):
+            self.assertIn(cmd, full_run)
+        self.assertNotIn("build-rust-compact.sh", full_run)
+        for name in ("Build and test ARM64 packages", "Build and test ARMv7 packages",
+                     "Build and test standalone ARM64 panel"):
+            self.assertNotIn("test-rust-panel.py", name)
+
+    def test_ci_workflow_scope_conditions(self):
+        import yaml
+        wf = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
+        on = wf.get("on", wf.get(True))
+        self.assertNotIn("paths", on.get("pull_request") or {})
+        self.assertIn("paths", on.get("push") or {})
+        self.assertTrue({"rust", "frontend"} <= set(wf["jobs"]))
+        for job_name in ("rust", "frontend"):
+            steps = wf["jobs"][job_name]["steps"]
+            checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
+            self.assertEqual(checkout["with"]["fetch-depth"], 0, job_name)
+            self.assertTrue(any(s.get("id") == "scope" and "scripts/ci-scope.py" in s["run"]
+                                for s in steps), job_name)
+        rust = {s["name"]: s for s in wf["jobs"]["rust"]["steps"] if "name" in s}
+        for name in ("Check formatting", "Lint with clippy", "Run core tests"):
+            self.assertEqual(rust[name]["if"], "steps.scope.outputs.rust == 'true'", name)
+        fe = {s["name"]: s for s in wf["jobs"]["frontend"]["steps"] if "name" in s}
+        for name in ("Install dependencies", "Build compact",
+                     "Check the compact feature the router build uses"):
+            self.assertIn("steps.scope.outputs.frontend == 'true'", fe[name]["if"], name)
+            self.assertIn("steps.scope.outputs.rust == 'true'", fe[name]["if"], name)
+        self.assertEqual(fe["Run tests"]["if"], "steps.scope.outputs.frontend == 'true'")
 
 if __name__ == "__main__":
     unittest.main()

@@ -315,3 +315,16 @@
 - **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`
   (класс `PathAwareCITest` красный на базе без scope-условий, зелёный с ними);
   `scripts/agent/check.sh --fast`.
+
+## L-027 Ожидание stderr панели в фикстуре обязано иметь дедлайн
+- **Область:** ci,scripts,panel
+- **Наблюдение:** `scripts/test-rust-panel.py` читал `process.stderr` в
+  бесконечном цикле `for line in ...`; в CI панель осталась жива, но строка
+  `listening on` не пришла, и шаг host-интеграции висел 30+ минут до ручной
+  отмены без диагностики.
+- **Правило:** фикстура запуска панели читает stderr через `select` с
+  дедлайном (20 с), копит вывод и при таймауте/выходе процесса бросает
+  `RuntimeError` с хвостом stderr; `finally` делает `terminate`, затем `kill`
+  после таймаута. Шаги интеграции в workflow ограничены `timeout`.
+- **Проверка:** `python3 -m py_compile scripts/test-rust-panel.py`;
+  `scripts/agent/check.sh --fast`; прогон `test-host` в CI.

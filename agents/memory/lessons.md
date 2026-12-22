@@ -325,6 +325,8 @@
 - **Правило:** фикстура запуска панели читает stderr через `select` с
   дедлайном (20 с), копит вывод и при таймауте/выходе процесса бросает
   `RuntimeError` с хвостом stderr; `finally` делает `terminate`, затем `kill`
-  после таймаута. Шаги интеграции в workflow ограничены `timeout`.
+  после таймаута. Ожидание рестарта панели в тесте — не короче graceful
+  shutdown (iptables/nfqueue чистка до 8 с), с повтором на таймаут запроса.
+  Шаги интеграции в workflow ограничены `timeout`.
 - **Проверка:** `python3 -m py_compile scripts/test-rust-panel.py`;
   `scripts/agent/check.sh --fast`; прогон `test-host` в CI.

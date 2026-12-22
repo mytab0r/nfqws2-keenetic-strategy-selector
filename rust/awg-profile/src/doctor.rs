@@ -253,6 +253,15 @@ const CHECKS: &[Check] = &[
         heal: heal_native_available,
         severity_for: Some(native_severity),
     },
+    Check {
+        id: "awg.engine.module_outdated",
+        title: "Модуль amneziawg.ko собран под другое ядро",
+        severity: Severity::Warn,
+        auto: false,
+        detect: detect_module_outdated,
+        heal: heal_module_outdated,
+        severity_for: None,
+    },
 ];
 
 pub fn checks() -> &'static [Check] {
@@ -682,6 +691,72 @@ fn heal_native_available(host: &Host<'_>, _apply: bool) -> io::Result<Outcome> {
     })
 }
 
+const AWG_VERSION_FILE: &str = "opt/etc/awg-manager/modules/amneziawg.version";
+const AWG_REBUILD: &str = "пересборка модуля под текущее ядро: packaging/build-amneziawg-module.sh";
+
+fn detect_module_outdated(host: &Host<'_>) -> io::Result<Finding> {
+    let native = crate::kernel::native_awg(host.root);
+    let kernel = native["kernel_release"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    if kernel.is_empty() {
+        return Ok(Finding::clean());
+    }
+    let module_path = native["module_path"].as_str().map(str::to_string);
+    let module_vermagic = native["module_vermagic"].as_str().map(str::to_string);
+    let version_file_vermagic = fs::read_to_string(host.root.join(AWG_VERSION_FILE))
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let module_mismatch =
+        module_path.is_some() && module_vermagic.as_deref() != Some(kernel.as_str());
+    let version_mismatch = version_file_vermagic
+        .as_deref()
+        .is_some_and(|v| v != kernel);
+    if !module_mismatch && !version_mismatch {
+        return Ok(Finding::clean());
+    }
+    let problem = match (&module_path, &module_vermagic) {
+        (Some(_), Some(v)) if module_mismatch => {
+            format!("amneziawg.ko vermagic {v} != kernel {kernel}")
+        }
+        (Some(_), None) if module_mismatch => {
+            format!("amneziawg.ko vermagic не распознан (kernel {kernel})")
+        }
+        _ => format!(
+            "{} {} != kernel {kernel}",
+            AWG_VERSION_FILE,
+            version_file_vermagic.as_deref().unwrap_or("?")
+        ),
+    };
+    let summary = format!("{problem}; {AWG_REBUILD}");
+    let mut details = json!({
+        "module_path": module_path,
+        "module_vermagic": module_vermagic,
+        "kernel_release": kernel,
+        "version_file": AWG_VERSION_FILE,
+        "rebuild": AWG_REBUILD,
+    });
+    if let Some(v) = version_file_vermagic {
+        details["version_file_vermagic"] = json!(v);
+    }
+    Ok(Finding::new(summary, details))
+}
+
+fn heal_module_outdated(host: &Host<'_>, _apply: bool) -> io::Result<Outcome> {
+    let finding = detect_module_outdated(host)?;
+    if !finding.found {
+        return Ok(Outcome::noop());
+    }
+    Ok(Outcome {
+        action: "manual",
+        changed: false,
+        summary: format!("требуется ручное вмешательство: {}", finding.summary),
+        backup: None,
+    })
+}
+
 fn timestamp() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -770,7 +845,8 @@ mod tests {
                     "endpoint": "162.159.195.5:2408",
                     "peers": [],
                     "private_key": "PRIVATE-KEY-SECRET",
-                    "password": "PASSWORD-SECRET",
+                    "password":
+"PASSWORD-SECRET",
                     "enabled": true,
                     "client": {"enabled": true, "rust_managed": true, "standby": false},
                     "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
@@ -1113,5 +1189,100 @@ mod tests {
                 "noop"
             );
         }
+    }
+
+    #[test]
+    fn module_outdated_reports_vermagic_mismatch_and_manual_heal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        native_root(root, Some("4.9-ndm-5"), false);
+        fs::write(
+            root.join("opt/etc/awg-manager/modules/amneziawg.version"),
+            "4.9-ndm-5\n",
+        )
+        .unwrap();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let before = files_under(root);
+
+        let report = detect(root, &store, &run).unwrap();
+        let found = entry(&report, "awg.engine.module_outdated");
+        assert!(found.finding.found);
+        assert_eq!(found.severity, Severity::Warn);
+        assert!(!found.auto);
+        assert!(
+            found
+                .finding
+                .summary
+                .contains("vermagic 4.9-ndm-5 != kernel 4.9-ndm-6"),
+            "{}",
+            found.finding.summary
+        );
+        assert!(
+            found.finding.summary.contains("пересбор"),
+            "{}",
+            found.finding.summary
+        );
+        assert!(
+            found
+                .finding
+                .summary
+                .contains("packaging/build-amneziawg-module.sh"),
+            "{}",
+            found.finding.summary
+        );
+        let details = found.finding.details.as_ref().unwrap();
+        assert_eq!(
+            details["module_path"],
+            "opt/etc/awg-manager/modules/amneziawg.ko"
+        );
+        assert_eq!(details["module_vermagic"], "4.9-ndm-5");
+        assert_eq!(details["kernel_release"], "4.9-ndm-6");
+        assert_eq!(details["version_file_vermagic"], "4.9-ndm-5");
+        assert!(details["rebuild"]
+            .as_str()
+            .unwrap()
+            .contains("packaging/build-amneziawg-module.sh"));
+        assert_eq!(files_under(root), before);
+
+        let healed = heal(root, &store, &run, true).unwrap();
+        let healed = heal_entry(&healed, "awg.engine.module_outdated");
+        assert_eq!(healed.action, "manual");
+        assert!(!healed.changed);
+        assert_eq!(files_under(root), before);
+        assert!(run.calls().is_empty());
+    }
+
+    #[test]
+    fn module_outdated_clean_when_vermagic_matches_kernel() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        native_root(root, Some("4.9-ndm-6"), false);
+        fs::write(
+            root.join("opt/etc/awg-manager/modules/amneziawg.version"),
+            "4.9-ndm-6\n",
+        )
+        .unwrap();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let report = detect(root, &store, &run).unwrap();
+        let found = entry(&report, "awg.engine.module_outdated");
+        assert!(!found.finding.found);
+        let healed = heal(root, &store, &run, true).unwrap();
+        assert_eq!(
+            heal_entry(&healed, "awg.engine.module_outdated").action,
+            "noop"
+        );
+    }
+
+    #[test]
+    fn module_outdated_clean_when_module_absent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        native_root(root, None, true);
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let report = detect(root, &store, &run).unwrap();
+        assert!(!entry(&report, "awg.engine.module_outdated").finding.found);
     }
 }

@@ -330,7 +330,8 @@ mod tests {
                     "endpoint": "192.0.2.99:51820",
                     "peers": [{"preshared_key": "PSK-SECRET", "public_key": "PUBLIC"}],
                     "private_key": "PRIVATE-KEY-SECRET",
-                    "password": "PASSWORD-SECRET",
+                    "password":
+"PASSWORD-SECRET",
                     "enabled": true,
                     "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
                         "zones": [{"enabled": true, "domains": ["example.test"]}]}

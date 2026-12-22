@@ -14,7 +14,8 @@ Keenetic — только по отдельной команде владель�
 - [ ] 0.2 Реализовать `detect` для всех строк матрицы §1.1 design.md (лечения —
       заглушки `Outcome::Manual`). Никаких записей на диск.
       Сейчас детектятся: `awg.receipt.stray_active`, `awg.receipt.dangling_target`,
-      `awg.engine.orphan_socket`, `awg.engine.native_available`.
+      `awg.engine.orphan_socket`, `awg.engine.native_available`,
+      `awg.engine.module_outdated`.
 - [x] 0.3 `panel/src/doctor.rs` + маршруты `GET /api/system/doctor`
       (отчёт) и `GET /api/system/doctor/{id}`; только чтение.
       Тест роутера: 200 и JSON-схема.
@@ -24,6 +25,10 @@ Keenetic — только по отдельной команде владель�
 - [ ] 0.5 Прогон детекта на живом KN-1010 (read-only, по команде владельца):
       зафиксировать фактический вывод по каждому id в
       `openspec/changes/rust-awg-selfheal/reviews/doctor-baseline.md`.
+- [x] 0.6 `awg.engine.module_outdated`: детект `amneziawg.ko` с чужим
+      vermagic (KN-1010: ndm-5 против ndm-6), ручное лечение-отчёт;
+      пересборка скриптом `packaging/build-amneziawg-module.sh` (ADR
+      `adr-native-awg.md`). Тест: `doctor.rs`, `test-amneziawg-module-build.sh`.
 
 ## Фаза 1 — лечение данных
 

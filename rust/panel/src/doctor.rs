@@ -109,6 +109,9 @@ mod tests {
         assert!(checks
             .iter()
             .any(|check| check["id"] == "awg.engine.native_available"));
+        assert!(checks
+            .iter()
+            .any(|check| check["id"] == "awg.engine.module_outdated"));
 
         let (code, single) = get(&app, "/api/system/doctor/awg.engine.native_available").await;
         assert_eq!(code, 200);

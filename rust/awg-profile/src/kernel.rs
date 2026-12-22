@@ -205,13 +205,11 @@ pub fn native_awg(root: &Path) -> serde_json::Value {
 
     let mut module_path: Option<String> = None;
     let mut module_vermagic: Option<String> = None;
-    if !amneziawg_loaded {
-        for candidate in AWG_MODULE_CANDIDATES {
-            if let Ok(bytes) = std::fs::read(root.join(candidate)) {
-                module_path = Some(candidate.to_string());
-                module_vermagic = parse_vermagic(&bytes);
-                break;
-            }
+    for candidate in AWG_MODULE_CANDIDATES {
+        if let Ok(bytes) = std::fs::read(root.join(candidate)) {
+            module_path = Some(candidate.to_string());
+            module_vermagic = parse_vermagic(&bytes);
+            break;
         }
     }
     let module_matches = module_path.is_some()

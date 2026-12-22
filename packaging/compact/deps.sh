@@ -112,7 +112,7 @@ ensure_awg_engine() {
   if [ ! -d /sys/module/amneziawg ] && [ -f "$ko" ] && [ -n "$release" ]; then
     vermagic=$(ko_vermagic "$ko" || true)
     if [ -n "$vermagic" ] && [ "$vermagic" != "$release" ]; then
-      log "warning: amneziawg.ko vermagic $vermagic != kernel $release; нативный AWG недоступен, используется amneziawg-go"
+      log "warning: amneziawg.ko vermagic $vermagic != kernel $release; нативный AWG недоступен, используется amneziawg-go; нужна пересборка модуля под текущее ядро (packaging/build-amneziawg-module.sh)"
     fi
   fi
   [ -d /sys/module/amneziawg ] && return 0

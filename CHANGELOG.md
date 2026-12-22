@@ -22,7 +22,9 @@
 - Doctor: `GET /api/system/doctor`, `GET /api/system/doctor/{id}` и секция
   `doctor` в `/api/diagnostics/report` (без секретов); проверки
   `awg.receipt.stray_active`, `awg.receipt.dangling_target`,
-  `awg.engine.orphan_socket`, `awg.engine.native_available`.
+  `awg.engine.orphan_socket`, `awg.engine.native_available`,
+  `awg.engine.module_outdated` (модуль собран под другое ядро, ручная
+  пересборка `packaging/build-amneziawg-module.sh` под актуальный release).
 
 ### Тесты и CI
 

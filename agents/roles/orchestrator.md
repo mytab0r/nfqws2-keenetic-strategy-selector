@@ -36,3 +36,38 @@
 в голове — брать из `scripts/agent/orchestrator.py` и `docs/agent-orchestrator.md`;
 не повторять уже сделанный вывод без нового факта; `agents/roles/` — источник
 правды для поведения ролей.
+
+## Делегирование на G1zm0 (linked-окружение, решение владельца 23.12)
+
+**Перед запуском тяжёлой работы проверить, можно ли делегировать её на G1zm0**,
+а не тащить всё локально на proxmox.
+
+- Окружение: `environmentId = db0a9629-239f-444c-bec0-9622f954eb33`,
+  `access = full-access`, URL `https://t3-pc.pxbt.app`, LAN-фолбэк
+  `http://192.168.1.144:3773` (тот же `environmentId`).
+- Вызов: в toolkit оркестратора `delegate_task` с
+  `target.environmentId = db0a9629-239f-444c-bec0-9622f954eb33`; URL выбирает
+  `scripts/agent/capacity.py::choose_url` (сначала https, при
+  исключении/таймауте/non-2xx — LAN-фолбэк; от делегирования не отказываемся,
+  даже если недоступны оба URL).
+- Детерминированная проверка ёмкости: `scripts/agent/capacity.py` +
+  `scripts/agent/autonomy.py::fill_slots`. На proxmox `load1 > 8` (из
+  `/proc/loadavg`), `ALERT` в последних строках `/var/log/orphan-reaper.log`
+  или заняты все слоты (`N2S_SLOTS`, по умолчанию 2) — нелокальная задача не
+  занимает локальный слот, а пишется в очередь G1zm0
+  (`<N2S_STATE>/g1zm0-queue.jsonl`) и попадает в stdout/`status.py`.
+
+**Делегируется на G1zm0:**
+- всё, что относится к Windows-хосту: сборка/проверка WinPE, win-recovery,
+  PowerShell, firewall/UAC-задачи, тесты на реальном ПК;
+- тяжёлые сборки rustc/cargo и длинные CI-прогоны, когда load на proxmox > 8
+  или в `/var/log/orphan-reaper.log` есть ALERT;
+- «читающие» ревью/аудит-прогоны по репо, если на proxmox заняты слоты
+  (`N2S_SLOTS=2`).
+
+**НЕ делегируется (явно):**
+- правки в `/mnt/data/n2s-lab/src` — репозиторий живёт на proxmox (такая
+  задача остаётся local или defer, но не G1zm0);
+- секреты и всё, что их содержит/раскрывает;
+- что-либо с денежными или доступными последствиями — только эскалация
+  владельцу.

@@ -213,6 +213,19 @@ def pool_section() -> list[str]:
              f"- расход LLM за сутки: **${spend:.2f}** из ${os.environ.get('N2S_DAILY_BUDGET', '15')}",
              f"- задач в очереди (agent:queue): {len(queue_items()[0])}",
              ""]
+    g1 = state / "g1zm0-queue.jsonl"
+    if g1.is_file():
+        rows = []
+        for line in g1.read_text(errors="ignore").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("status") == "queued":
+                rows.append(row)
+        if rows:
+            nums = ", ".join(f"#{r.get('number', '?')}" for r in rows[:10])
+            lines.insert(-1, f"- очередь на G1zm0 (G1zm0): {len(rows)} ({nums})")
     if outcomes:
         lines.append("Последние исходы задач:")
         for o in outcomes:

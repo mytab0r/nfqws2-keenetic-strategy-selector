@@ -69,6 +69,7 @@ DNS-фильтр, GeoIP/GeoSite, BlockCheck, прогоны стратегий, 
 | mihomo как внешний процесс по control API (проект, ещё не в коде) | `openspec/changes/mihomo-rust/` |
 | Автомерж только при зелёном гейте; автоматическое ревью | `docs/contracts.md` C18, C19; `docs/agents-pr-policy.md` |
 | Сначала ресёрч, потом решение | `docs/research-policy.md`, `docs/capabilities.md` |
+| Тяжёлое/нелокальное делегируется на G1zm0, если proxmox перегружен или занят | `agents/roles/orchestrator.md`, `scripts/agent/capacity.py` |
 
 ## 6. Карта проекта (где что живо)
 

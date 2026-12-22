@@ -63,3 +63,20 @@ L0/L1; выбор зависимости, движка, внешнего сер�
 - Повторно используемое знание — урок в `agents/memory/lessons.md`;
   архитектурное решение — ADR в `agents/memory/decisions/`.
 - Новое знание об окружении/лимитах — `docs/capabilities.md`.
+
+## Распределение нагрузки: proxmox или G1zm0
+
+**Перед запуском тяжёлой работы проверить, можно ли делегировать на G1zm0**
+(linked-окружение Windows-хоста, решение владельца 23.12):
+`environmentId = db0a9629-239f-444c-bec0-9622f954eb33`, URL
+`https://t3-pc.pxbt.app`, LAN-фолбэк `http://192.168.1.144:3773`, вызов —
+`delegate_task` с `target.environmentId`.
+
+- Делегируется: Windows-хост (WinPE, win-recovery, PowerShell, firewall/UAC,
+  тесты на реальном ПК); тяжёлые сборки rustc/cargo и длинные CI-прогоны при
+  `load1 > 8` на proxmox или `ALERT` в `/var/log/orphan-reaper.log`; читающие
+  ревью/аудит-прогоны по репо при занятых слотах (`N2S_SLOTS=2`).
+- Не делегируется: правки в `/mnt/data/n2s-lab/src` (репозиторий на proxmox),
+  секреты, любые денежные/доступные последствия (эскалация владельцу).
+- Выбор URL и ёмкости — `scripts/agent/capacity.py::choose_url|decide`;
+  очередь — `<N2S_STATE>/g1zm0-queue.jsonl`.

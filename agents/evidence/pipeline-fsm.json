@@ -7,15 +7,7 @@
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
-  "red_log_tail": "    self.test = loader.discover(self.start, self.pattern, self.top)
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File /usr/lib/python3.11/unittest/loader.py, line 320, in discover
-    raise ImportError('Start directory is not importable: %r' % start_dir)
-ImportError: Start directory is not importable: 'scripts/agent/tests'",
-  "green_log_tail": ".............
-----------------------------------------------------------------------
-Ran 18 tests in 0.203s
-
-OK",
+  "red_log_tail": "    self.test = loader.discover(self.start, self.pattern, self.top)\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File /usr/lib/python3.11/unittest/loader.py, line 320, in discover\n    raise ImportError('Start directory is not importable: %r' % start_dir)\nImportError: Start directory is not importable: 'scripts/agent/tests'",
+  "green_log_tail": ".............\n----------------------------------------------------------------------\nRan 18 tests in 0.203s\n\nOK",
   "generated_at": "2026-12-21T14:19:10Z"
 }

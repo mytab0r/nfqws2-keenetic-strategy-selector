@@ -592,10 +592,19 @@ class PathAwareCITest(unittest.TestCase):
         self.assertIn("build-rust-compact.sh armv7", armv7["Build and test ARMv7 packages"]["run"])
         self.assertIn("qemu-arm ", armv7["Build and test ARMv7 packages"]["run"])
         self.assertNotIn("aarch64", armv7["Build and test ARMv7 packages"]["run"])
-        full_run = standalone["Build and test standalone ARM64 panel"]["run"]
-        for cmd in ("build-rust-full.py", "SHA256SUMS", "test-rust-full.py", "qemu-aarch64"):
+        full = standalone["Build and test standalone ARM64 panel"]
+        full_run = full["run"]
+        for cmd in ("cargo fetch --locked", "build-rust-full.py", "SHA256SUMS",
+                    "test-rust-full.py", "qemu-aarch64"):
             self.assertIn(cmd, full_run)
         self.assertNotIn("build-rust-compact.sh", full_run)
+        for job_name, steps in (("test-arm64", arm64), ("test-armv7", armv7),
+                                ("test-standalone", standalone)):
+            install = next(s["run"] for s in steps.values()
+                           if "apt-get install" in s.get("run", ""))
+            for pkg in ("clang", "llvm", "qemu-user"):
+                self.assertIn(pkg, install, job_name)
+        self.assertEqual(full["env"]["CC_aarch64_unknown_linux_musl"], "clang")
         for name in ("Build and test ARM64 packages", "Build and test ARMv7 packages",
                      "Build and test standalone ARM64 panel"):
             self.assertNotIn("test-rust-panel.py", name)

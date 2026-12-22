@@ -310,7 +310,7 @@
   шаги включать по выходам `scripts/ci-scope.py` (`id: scope`). Неизвестные
   пути, `.github/workflows/**`, сам классификатор, пустой/нулевой base и ошибка
   git дают `full=true` (fail-closed). Тяжёлый `test` делить на параллельные
-  `test-host`/`test-arm64`/`test-armv7`/`test-standalone` с aggregator-job `test` (`needs`, `if: always()`,
+  `test-host`/`test-arm64`/`test-armv7`/`test-standalone` с aggregator-job `test` (`needs`, `if: always()`, каждый job сам ставит свои toolchain/зависимости: `clang llvm qemu-user`, `cargo fetch --locked` для `--offline` standalone,
   падает при любом результате кроме `success`), сохраняя имя required check.
 - **Проверка:** `python3 -m unittest scripts/agent/tests/test_pipeline.py`
   (класс `PathAwareCITest` красный на базе без scope-условий, зелёный с ними);

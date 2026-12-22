@@ -172,12 +172,22 @@ async fn start_with(
         if targets.is_empty() {
             return Err(invalid("no targets"));
         }
-        let threads = (if req.threads <= 0 {
-            4
-        } else {
-            req.threads.min(8)
-        } as usize)
-            .min(targets.len());
+        let hw = crate::resources::detect();
+        let budget = hw.budget();
+        let (threads, warning) = resolve_threads(req.threads, targets.len(), &budget);
+        s.logs.append(
+            "blockcheck",
+            "info",
+            &format!(
+                "бюджет ресурсов: {}; запрошено threads={} -> {}",
+                hw.describe(&budget),
+                req.threads,
+                threads
+            ),
+        );
+        if let Some(warning) = warning {
+            s.logs.append("blockcheck", "warn", &warning);
+        }
         let snapshot = Snapshot {
             id: nfqws2_store::new_id()?,
             list_id: req.list_id,
@@ -205,6 +215,25 @@ async fn start_with(
 }
 #[cfg(test)]
 mod tests;
+fn resolve_threads(
+    requested: i32,
+    targets: usize,
+    budget: &crate::resources::Budget,
+) -> (usize, Option<String>) {
+    let within_budget = if requested <= 0 {
+        budget.threads
+    } else {
+        (requested as usize).min(budget.threads)
+    };
+    let threads = within_budget.max(1).min(targets.max(1));
+    let warning = (requested > 0 && requested as usize > budget.threads).then(|| {
+        format!(
+            "threads={requested} превышает бюджет {} — ограничено до {threads}",
+            budget.threads
+        )
+    });
+    (threads, warning)
+}
 fn launch(
     mut cmd: Command,
     recover: Option<Command>,

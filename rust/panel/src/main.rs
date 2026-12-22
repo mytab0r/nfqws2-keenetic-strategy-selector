@@ -23,6 +23,7 @@ mod preflight;
 #[cfg(unix)]
 mod process_group;
 mod release_assets;
+mod resources;
 mod runs;
 mod settings;
 mod socks5;

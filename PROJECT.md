@@ -1,0 +1,137 @@
+# PROJECT.md — паспорт проекта
+
+Входная точка для человека и агента. Отвечает на вопросы: зачем проект, где его
+границы, что уже решено, где что лежит и как проверить изменение. Глубже:
+`docs/goal.md` (цель и Definition of Done), `docs/contracts.md` (инварианты),
+`openspec/project.md` (контекст спецификаций), `openspec/design/` (живой дизайн).
+
+## 1. Цель
+
+`nfqws2-strategy` — панель управления обходом блокировок на роутерах Keenetic
+(Entware) и OpenWrt: стратегии `nfqws2`, туннели и маршрутизация AmneziaWG (AWG),
+DNS-фильтр, GeoIP/GeoSite, BlockCheck, прогоны стратегий, Telegram MTProto (TGWS).
+
+Целевое состояние (подробно и с критериями G1–G10 — `docs/goal.md`): роутер
+получает **Rust-панель `n2s-compact`** как основной продукт — без legacy-Go,
+с установкой и обновлением из фида, с автономным агентским конвейером и
+накоплением знаний.
+
+## 2. Границы
+
+**Входит:**
+- Rust-панель и её модули (`rust/`, 27 крейтов), React+Vite интерфейс (`frontend/`);
+- установщик, сборка фидов и релизные скрипты (`packaging/`, `scripts/`);
+- инженерный процесс: контракты, гейт, конвейер агентов, openspec (`agents/`,
+  `openspec/`, `docs/`).
+
+**Не входит:**
+- правка конфигурации KeeneticOS (`ndmc`, `interface WireguardN`) без отдельной
+  команды владельца;
+- legacy-Go (`cmd/`, `internal/`, `*.go`, `go.mod`, `go.sum`) — read-only;
+- свой криптокод WireGuard/AmneziaWG: используются готовые движки;
+- автоматические необратимые действия: релиз, деплой, ротация ключей — только
+  явный вызов владельца.
+
+## 3. Стейкхолдеры
+
+| Стейкхолдер | Интерес | Роль |
+|---|---|---|
+| Владелец (`mytab0r`) | рабочая панель на Keenetic KN-1010 и OpenWrt | цель, секреты, живые устройства, необратимые решения |
+| Пользователи панели | стабильный обход, сохранность настроек и ключей | принимают изменения через релизный фид |
+| Агенты (любая модель) | однозначные правила и проверяемый результат | code, тесты, openspec, память |
+| CI и автономный пул | зелёный гейт без человека | `scripts/agent/check.sh`, workflow-ы, раннер на proxmox |
+
+## 4. Ограничения
+
+- Платформы: Keenetic с Entware (os `mipsel`/`arm64`/`armv7`), OpenWrt; сборка
+  для роутера — фича `nfqws2-strategy/compact`.
+- Гейт перед коммитом — `scripts/agent/check.sh --fast`, перед PR — полный
+  `scripts/agent/check.sh`; красный гейт = нет коммита и PR.
+- Секреты не покидают файл/устройство; в публичный git не попадают данные
+  роутера (`docs/runbook-secrets.md`).
+- Коммиты подписаны `mytab0r`, без AI-атрибуции; документация и отчёты — по-русски.
+- Прямые правки на живом роутере запрещены, кроме отдельной команды владельца;
+  диагностика по умолчанию read-only (AGENTS.md §7).
+- Изменение публичного API или формата `awg.json` — только через change-план и
+  запись в `CHANGELOG.md`.
+
+## 5. Ключевые решения
+
+| Решение | Где зафиксировано |
+|---|---|
+| Rust — живая реализация, Go — legacy read-only | `docs/rust-migration-contract.md`, `docs/rust-native.md`, `docs/contracts.md` C2 |
+| Конвейер агентов: audit → plan → implement → verify → review → integrate → learn | `agents/memory/decisions/0001-agent-pipeline.md`, `agents/pipeline.yml` |
+| Непрерывность: автономный пул, salvage, авто-ревью | `agents/memory/decisions/0002-continuity-and-auto-review.md`, `docs/agent-autonomy.md` |
+| Обязательный CI-гейт `test` и изоляция тестов панели | `agents/memory/decisions/0003-ci-test-gate-and-panel-isolation.md`, `0004-test-required-gate.md` |
+| Path-aware CI при сохранении имён обязательных check-run | `agents/memory/decisions/0005-path-aware-ci.md`, `scripts/ci-scope.py` |
+| AWG: детект платформы, ядро `kmod-amneziawg` с пробой вместо таблицы версий, userspace-движок, OpenWrt-first | `openspec/changes/rust-awg-openwrt/` |
+| Инвариант вместо запрета: doctor и лечение данных AWG, а не отказ операций | `openspec/changes/rust-awg-selfheal/`, `docs/contracts.md` D1–D4 |
+| mihomo как внешний процесс по control API (проект, ещё не в коде) | `openspec/changes/mihomo-rust/` |
+| Автомерж только при зелёном гейте; автоматическое ревью | `docs/contracts.md` C18, C19; `docs/agents-pr-policy.md` |
+| Сначала ресёрч, потом решение | `docs/research-policy.md`, `docs/capabilities.md` |
+
+## 6. Карта проекта (где что живо)
+
+Полная карта с тестами — `openspec/design/map.md`. Кратко:
+
+| Путь | Статус | Что это |
+|---|---|---|
+| `rust/` | живой код | workspace из 27 крейтов: `panel` (`nfqws2-strategy`), `awg-profile`, `awg-rules`, `store`, `core`, `config`, `dns`, `monitor`, `runs`, `geo`, `auth`, `trace`, `tgws*`, `tools` и др. |
+| `frontend/` | живой код | React+Vite UI, сборка в один файл для `compact` |
+| `packaging/`, `scripts/` | живой код | установщик, сборка фидов/пакетов, релизные и CI-скрипты |
+| `agents/` | конвейер | роли, пакеты задач, уроки, ADR, эскалации, evidence |
+| `openspec/` | спецификации | `changes/<slug>/` (планы изменений), `design/` (постоянный дизайн), `project.md` |
+| `docs/`, `PROJECT.md` | контракты и вход | цель, контракты, runbook-и, политики |
+| `.github/` | CI | обязательные workflow-ы и шаблон PR |
+| `cmd/`, `internal/`, `*.go`, `go.mod`, `go.sum` | LEGACY, read-only | старая Go-реализация; правки запрещены |
+| каталоги сборки (dist, target, node_modules), `internal/server/web/` | GENERATED | руками не править, не коммитить |
+
+Архитектура — `openspec/design/architecture.md`, форматы данных —
+`openspec/design/data-model.md`, тесты — `openspec/design/testing.md`.
+
+## 7. Инварианты
+
+Реестр и проверки — `docs/contracts.md`:
+- C1–C20 — машинные контракты (секреты, запретные пути, сборка, тесты,
+  CHANGELOG, openspec, атрибуция, пакеты задач, автомерж, review, пул,
+  раздел «Рассмотренные варианты»);
+- D1–D4 — инварианты данных панели на устройстве (согласованность
+  `awg.json` и receipt маршрутизации); их нормализует самолечение, а не отказ.
+
+## 8. Как проверять
+
+```sh
+scripts/agent/check.sh --fast   # гигиена, секреты, запретные пути, синтаксис, агентские тесты
+scripts/agent/check.sh          # + fmt, clippy, compact-сборка, герметичные тесты, frontend
+python3 scripts/agent/audit.py  # находки: blocker/warn/info в agents/audit-report.json
+python3 scripts/agent/status.py # панель прогресса → STATUS.md
+```
+
+Новое поведение доказывается red→green: `scripts/agent/red_green.sh --task <slug>
+--cmd '<команда>'` пишет `agents/evidence/<slug>.json`. «Команда прошла» —
+не доказательство без проверки результата.
+
+## 9. Как ставить задачи и делегировать
+
+1. Идея или находка → change-план в `openspec/changes/<slug>/` (`proposal.md`,
+   `design.md`, `tasks.md`); перед решением — ресёрч по `docs/research-policy.md`
+   с разделом «Рассмотренные варианты».
+2. Изменение дизайна системы обновляет соответствующий файл `openspec/design/*`
+   в том же PR, что и код.
+3. Пакет задачи — `agents/tasks/<slug>.md` по шаблону
+   `agents/tasks/TEMPLATE.md`: контекст предзаполнен, `allowed_paths` указаны,
+   слов-триггеров ресёрча нет.
+4. Агент работает в своей ветке `task/<slug>` и (для пула) отдельном worktree;
+   основной сессии — оркестрация и решения, исполнение — субагенты.
+5. Не выводится из репозитория и меняет контракт/стоимость/доступы → эскалация
+   `agents/escalations/E-<slug>.md` (`STATUS: OPEN`), конвейер не блокируется.
+6. Новое знание → урок в `agents/memory/lessons.md` («Правило» и «Проверка»),
+   архитектурное решение → ADR в `agents/memory/decisions/`.
+
+## 10. Порядок чтения
+
+1. `PROJECT.md` (этот файл).
+2. `openspec/design/map.md` — куда идти с задачей.
+3. `docs/goal.md`, `docs/contracts.md`.
+4. `AGENTS.md` — правила работы и гейт.
+5. Change-план `openspec/changes/<slug>/` и затронутые `openspec/design/*`.

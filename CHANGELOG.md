@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+### Исправлено
+
+- Обновление compact больше не оставляет сервис остановленным: ошибка после
+  `stop_service` перезапускает сервис и пишет `stage=error` в маркер; маркер
+  `stopping` на старте панели трактуется как прерванное обновление, старый
+  `target_version` игнорируется, если он не новее текущей версии.
+- AWG-клиент реконсилирует receipt при изменившемся профиле: принадлежащий
+  панели процесс останавливается по receipt и перезапускается с новым
+  профилем (`up`/`down` работают), чужой процесс даёт ошибку с pid и
+  интерфейсом и не трогается.
+- Нативный AWG-детект проверяет `wireguard`+`xt_WGOBFS` и `amneziawg.ko`
+  (vermagic против ядра); при совпадении клиент загружает модуль через
+  `insmod` и идёт нативным путём, иначе называет причину. В `deps.sh` —
+  предупреждение о несовпадении vermagic.
+- Doctor: `GET /api/system/doctor`, `GET /api/system/doctor/{id}` и секция
+  `doctor` в `/api/diagnostics/report` (без секретов); проверки
+  `awg.receipt.stray_active`, `awg.receipt.dangling_target`,
+  `awg.engine.orphan_socket`, `awg.engine.native_available`,
+  `awg.engine.module_outdated` (модуль собран под другое ядро, ручная
+  пересборка `packaging/build-amneziawg-module.sh` под актуальный release).
+
 ### Тесты и CI
 
 - Path-aware CI: `scripts/ci-scope.py` классифицирует изменённые пути, а jobs

@@ -94,7 +94,27 @@ ensure_nfqws2() {
   return 1
 }
 
+ko_vermagic() {
+  [ -f "$1" ] || return 1
+  if command -v modinfo >/dev/null 2>&1; then
+    v=$(modinfo -F vermagic "$1" 2>/dev/null | head -n1)
+    [ -n "$v" ] && { printf '%s\n' "${v%% *}"; return 0; }
+  fi
+  tr '\000' '\n' < "$1" | sed -n \
+    -e 's/^vermagic=\([^ ]*\).*/\1/p' \
+    -e 's/^\([0-9][0-9A-Za-z._-]*\) .*SMP.*/\1/p' \
+    -e 's/^\([0-9][0-9A-Za-z._-]*\) .*mod_unload.*/\1/p' | head -n1
+}
+
 ensure_awg_engine() {
+  ko=${N2S_AWG_KO:-/opt/etc/awg-manager/modules/amneziawg.ko}
+  release=${N2S_UNAME_R:-$(uname -r 2>/dev/null || true)}
+  if [ ! -d /sys/module/amneziawg ] && [ -f "$ko" ] && [ -n "$release" ]; then
+    vermagic=$(ko_vermagic "$ko" || true)
+    if [ -n "$vermagic" ] && [ "$vermagic" != "$release" ]; then
+      log "warning: amneziawg.ko vermagic $vermagic != kernel $release; нативный AWG недоступен, используется amneziawg-go; нужна пересборка модуля под текущее ядро (packaging/build-amneziawg-module.sh)"
+    fi
+  fi
   [ -d /sys/module/amneziawg ] && return 0
   [ -x "$AWG_DIR/amneziawg-go" ] && return 0
   case "$(uname -m)" in
@@ -123,7 +143,9 @@ ensure_awg_engine() {
   return 0
 }
 
-ensure_dns || true
-ensure_nfqws2 || true
-ensure_awg_engine || true
-exit 0
+if [ "${N2S_DEPS_LIB_ONLY:-0}" != 1 ]; then
+  ensure_dns || true
+  ensure_nfqws2 || true
+  ensure_awg_engine || true
+  exit 0
+fi

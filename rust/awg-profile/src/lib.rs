@@ -38,8 +38,9 @@ pub use firmware::{
     missing_iface_warnings, vpn_prefix, LiveInterface,
 };
 mod deploy;
+pub mod doctor;
 mod endpoint;
-mod kernel;
+pub mod kernel;
 pub use endpoint::resolve_endpoint_addresses;
 mod peers;
 mod recovery;

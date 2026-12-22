@@ -144,6 +144,136 @@ pub(crate) fn version(root: &Path, run: &dyn Runner) -> String {
     "unknown".into()
 }
 
+/// Verified output of `amneziawg.ko`'s `.modinfo` vermagic entry. Accepts both
+/// `vermagic=4.9-ndm-5 SMP ...` and the bare `4.9-ndm-5 SMP ...` string.
+fn parse_vermagic(data: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(data);
+    for chunk in text.split(['\0', '\n']) {
+        let chunk = chunk.trim();
+        if let Some(value) = chunk.strip_prefix("vermagic=") {
+            if let Some(token) = value.split_whitespace().next() {
+                return Some(token.to_string());
+            }
+        }
+        let mut parts = chunk.split_whitespace();
+        let Some(first) = parts.next() else { continue };
+        let version_like = first.starts_with(|c: char| c.is_ascii_digit()) && first.contains('.');
+        let modinfo_like = first.contains("ndm")
+            || parts.next().is_some()
+            || chunk.contains("SMP")
+            || chunk.contains("mod_unload");
+        if version_like && modinfo_like {
+            return Some(first.to_string());
+        }
+    }
+    None
+}
+
+/// Whether the native (kernel) AmneziaWG path is usable on this host.
+pub(crate) fn native_usable(root: &Path) -> bool {
+    native_awg(root)["usable"] == true
+}
+
+const AWG_MODULE_CANDIDATES: [&str; 4] = [
+    "opt/etc/awg-manager/modules/amneziawg.ko",
+    "opt/lib/modules/amneziawg.ko",
+    "lib/modules/amneziawg.ko",
+    "usr/lib/amneziawg/amneziawg.ko",
+];
+
+/// Read-only, filesystem-only report of the native (kernel) AmneziaWG path.
+/// Every negative result names the exact missing piece, including a module
+/// built for another kernel release.
+pub fn native_awg(root: &Path) -> serde_json::Value {
+    use serde_json::json;
+    let kernel = std::fs::read_to_string(root.join("proc/version")).unwrap_or_default();
+    let kernel = kernel.trim().to_string();
+    let modules = std::fs::read_to_string(root.join("proc/modules")).unwrap_or_default();
+    let loaded = |name: &str| {
+        modules
+            .lines()
+            .any(|line| line.split_whitespace().next() == Some(name))
+    };
+    let detected = kernel.contains("ndm");
+    let wireguard = loaded("wireguard") || root.join("sys/module/wireguard").exists();
+    let obfs_module = loaded("xt_WGOBFS");
+    let amneziawg_loaded = root.join("sys/module/amneziawg").exists();
+    let kernel_release = std::fs::read_to_string(root.join("proc/sys/kernel/osrelease"))
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    let mut module_path: Option<String> = None;
+    let mut module_vermagic: Option<String> = None;
+    for candidate in AWG_MODULE_CANDIDATES {
+        if let Ok(bytes) = std::fs::read(root.join(candidate)) {
+            module_path = Some(candidate.to_string());
+            module_vermagic = parse_vermagic(&bytes);
+            break;
+        }
+    }
+    let module_matches = module_path.is_some()
+        && !kernel_release.is_empty()
+        && module_vermagic.as_deref() == Some(kernel_release.as_str());
+
+    let usable = detected && wireguard && obfs_module && (amneziawg_loaded || module_matches);
+    let reason = if !detected {
+        "нативный AmneziaWG не обнаружен".to_string()
+    } else if usable {
+        if amneziawg_loaded {
+            format!(
+                "нативный AmneziaWG доступен: wireguard+xt_WGOBFS, модуль amneziawg загружен (ядро {kernel_release})"
+            )
+        } else {
+            format!(
+                "нативный AmneziaWG доступен: wireguard+xt_WGOBFS, amneziawg.ko подходит ядру {kernel_release}"
+            )
+        }
+    } else {
+        let mut missing = Vec::new();
+        if !wireguard {
+            missing.push("wireguard не загружен".to_string());
+        }
+        if !obfs_module {
+            missing.push("xt_WGOBFS не загружен".to_string());
+        }
+        if !amneziawg_loaded && !module_matches {
+            match (&module_path, &module_vermagic) {
+                (Some(_), Some(vermagic)) if kernel_release.is_empty() => {
+                    missing.push(format!(
+                        "amneziawg.ko vermagic {vermagic}, версия ядра не определена"
+                    ));
+                }
+                (Some(_), Some(vermagic)) => {
+                    missing.push(format!(
+                        "amneziawg.ko vermagic {vermagic} != kernel {kernel_release}"
+                    ));
+                }
+                (Some(path), None) => {
+                    missing.push(format!(
+                        "amneziawg.ko найден ({path}), vermagic не распознан"
+                    ));
+                }
+                _ => missing.push("amneziawg.ko не найден".to_string()),
+            }
+        }
+        missing.join("; ")
+    };
+
+    json!({
+        "detected": detected,
+        "kernel": kernel,
+        "obfs_module": obfs_module,
+        "usable": usable,
+        "reason": reason,
+        "wireguard": wireguard,
+        "amneziawg_loaded": amneziawg_loaded,
+        "kernel_release": kernel_release,
+        "module_path": module_path,
+        "module_vermagic": module_vermagic,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

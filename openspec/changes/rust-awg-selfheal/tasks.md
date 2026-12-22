@@ -6,32 +6,39 @@ Keenetic — только по отдельной команде владель�
 
 ## Фаза 0 — наблюдаемость (ничего не меняет)
 
-- [ ] 0.1 Каркас `rust/awg-profile/src/doctor/`: `Check`, `Severity`, `Finding`,
+- [x] 0.1 Каркас `rust/awg-profile/src/doctor/`: `Check`, `Severity`, `Finding`,
       `Outcome`, `Host` (фасад над `nfqws2_store`, `router_command::Runner`,
       `awg_rules::kernel`), реестр `checks()`.
       Тест: реестр не пуст, id уникальны, `detect` не мутирует ФС (проверка по
       mtime/списку файлов).
 - [ ] 0.2 Реализовать `detect` для всех строк матрицы §1.1 design.md (лечения —
       заглушки `Outcome::Manual`). Никаких записей на диск.
-- [ ] 0.3 `panel/src/doctor.rs` + маршруты `GET /api/system/doctor`
+      Сейчас детектятся: `awg.receipt.stray_active`, `awg.receipt.dangling_target`,
+      `awg.engine.orphan_socket`, `awg.engine.native_available`,
+      `awg.engine.module_outdated`.
+- [x] 0.3 `panel/src/doctor.rs` + маршруты `GET /api/system/doctor`
       (отчёт) и `GET /api/system/doctor/{id}`; только чтение.
       Тест роутера: 200 и JSON-схема.
-- [ ] 0.4 Включить коды doctor в `GET /api/diagnostics/report`
+- [x] 0.4 Включить коды doctor в `GET /api/diagnostics/report`
       (allowlist полей, без секретов). Тест: в отчёте нет `private_key`,
       `preshared`, `password`, `endpoint` целиком.
 - [ ] 0.5 Прогон детекта на живом KN-1010 (read-only, по команде владельца):
       зафиксировать фактический вывод по каждому id в
       `openspec/changes/rust-awg-selfheal/reviews/doctor-baseline.md`.
+- [x] 0.6 `awg.engine.module_outdated`: детект `amneziawg.ko` с чужим
+      vermagic (KN-1010: ndm-5 против ndm-6), ручное лечение-отчёт;
+      пересборка скриптом `packaging/build-amneziawg-module.sh` (ADR
+      `adr-native-awg.md`). Тест: `doctor.rs`, `test-amneziawg-module-build.sh`.
 
 ## Фаза 1 — лечение данных
 
-- [ ] 1.1 `awg.receipt.stray_active` (тот самый инцидент): детект + лечение
+- [x] 1.1 `awg.receipt.stray_active` (тот самый инцидент): детект + лечение
       через `awg_rules::policy::write`; `auto = true`.
       Тест на реальной форме документа из awg.json (stray-профиль вне targets,
       `rust_managed: true`) — по образцу уже добавленного теста
       `stale_legacy_active_flag_does_not_block_rust_owned_routing_documents`.
       Проверка: `cargo test -p nfqws2-awg-profile --lib doctor`.
-- [ ] 1.2 Инфраструктура лечения: лок данных, бэкап в
+- [x] 1.2 Инфраструктура лечения: лок данных, бэкап в
       `<data>/var/doctor/<ts>/`, `journal.jsonl`, `heal(apply: bool)`,
       идемпотентность (второй прогон — `no-op`).
       Тест: повторный `heal` не меняет файлы; бэкап побайтно равен исходнику.
@@ -41,10 +48,15 @@ Keenetic — только по отдельной команде владель�
       `awg.engine.orphan_socket`, `fs.temp_residue`.
       Тесты: чужой `boot_id` → карантин; helper не совпадает → перезапись;
       сокет без owner-маркера → удаление вместе с `awgN`.
+      - [x] `awg.engine.orphan_socket` (detect + heal, подставной раннер)
+      - [ ] `rules.helper.stale`
+      - [ ] `accel.landmark.foreign_boot`
+      - [ ] `fs.temp_residue`
 - [ ] 1.5 Ручные лечения с отчётом: `awg.address.foreign_owner` (кейс
       `nwg4`/10.77.16.137), `awg.rules.orphan_route`, `nfqws.go_hooks`,
       `panel.duplicate`, `awg.receipt.dangling_target`, `awg.active_id.dangling`.
       Тест на каждый: `detect` находит, `heal` без `confirm` — `Manual`.
+      - [x] `awg.receipt.dangling_target` (detect + heal с бэкапом/журналом)
 - [ ] 1.6 Вызов на старте панели: `detect(all)` в журнал, затем
       `heal(auto && Blocking)` до
       `restore_clients_with_routing_endpoint_launch`

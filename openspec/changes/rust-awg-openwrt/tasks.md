@@ -269,6 +269,13 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       в stop/rollback). Юнит-тесты `kernel_tests::start_kernel_*`.
       На живом KN-1010 не проверялось: `amneziawg.ko` собран под 4.9-ndm-5,
       ядро 4.9-ndm-6.
+- [x] Нативный AWG: `kernel::native_awg` реально решает `usable`
+      (`wireguard` + `xt_WGOBFS` + загруженный `amneziawg` или `amneziawg.ko`
+      с vermagic текущего ядра), причина называет `vermagic X != kernel Y`;
+      `client/linux.rs` выбирает нативный путь и делает `insmod` через Runner;
+      doctor `awg.engine.native_available`, `/api/system/doctor`, отчёт
+      диагностики; `deps.sh` предупреждает о несовпадении vermagic.
+      Тесты на подставном раннере/фикстурах; живой KN-1010 — позже.
 - [x] Сборки rust49: x86_64 compact + full
       (`dist/rust-feeds/x86_64/2.0.0-ea-1+rust49`,
       `dist/rust-full/2.0.0-ea-1+rust49`, SHA256 OK, бинарь

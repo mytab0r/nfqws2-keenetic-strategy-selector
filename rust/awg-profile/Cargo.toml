@@ -15,13 +15,13 @@ semver = "1"
 sha2 = "0.11"
 getrandom = "0.2"
 flate2 = "1"
+nfqws2-router-command = { path = "../router-command" }
 
 [target.'cfg(unix)'.dependencies]
 socket2 = { version = "0.6", features = ["all"] }
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nfqws2-router-command = { path = "../router-command" }
 nfqws2-tls-roots = { path = "../tls-roots" }
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }

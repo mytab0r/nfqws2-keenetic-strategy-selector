@@ -13,6 +13,17 @@ use std::{io, sync::Mutex};
 mod compact;
 #[cfg(all(feature = "compact", any(test, target_os = "linux")))]
 mod compact_version;
+pub(crate) fn recover_interrupted_marker(
+    config: &nfqws2_config::Config,
+    logs: &nfqws2_monitor::LogBuffer,
+) {
+    #[cfg(all(target_os = "linux", feature = "compact"))]
+    compact::recover_interrupted_marker(config, logs);
+    #[cfg(not(all(target_os = "linux", feature = "compact")))]
+    {
+        let _ = (config, logs);
+    }
+}
 #[cfg(not(feature = "compact"))]
 mod release;
 #[cfg(feature = "compact")]

@@ -144,6 +144,7 @@ jobs:
           sh packaging/test-compact.sh
           sh packaging/test-bypass-hooks.sh
           sh packaging/test-install-deps.sh
+          sh packaging/test-amneziawg-module-build.sh
           sh packaging/test-update.sh
           sh packaging/test-rust-vpn-deploy.sh
       - name: Test compact host panel and integrations

@@ -1,0 +1,22 @@
+{
+  "task": "fix-awg-incident-20261222",
+  "cmd": "cargo test --locked --no-default-features --features nfqws2-strategy/compact -p nfqws2-strategy update::compact::tests::failure_after_stop && cargo test --locked -p nfqws2-awg-profile --lib changed_config_reconciles_owned_process_and_restarts_with_new_spec && cargo test --locked -p nfqws2-awg-profile --lib native_path_loads_matching_module_and_skips_userspace",
+  "base_rev": "55ad8bd3c967e9b46bec49e47014258557feebb9",
+  "head_rev": "worktree",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "Мутации: (1) compact.rs `if stop_attempted` → `if false` — failure_after_stop_restarts_service_and_saves_error_marker FAILED 0/1; (2) linux.rs ветка реконсиляции → Err — changed_config_reconciles_owned_process_and_restarts_with_new_spec FAILED 0/1; (3) kernel_mode_active → kernel::mode — native_path_loads_matching_module_and_skips_userspace FAILED 0/1. Все три восстановлены.",
+  "green_log_tail": "После восстановления: failure_after_stop 1 passed; changed_config_reconciles 1 passed; native_path_loads 1 passed. Полный scripts/agent/check.sh — ГЕЙТ ЗЕЛЁНЫЙ (C10 336+7+5 passed, nfqws2-awg-profile 296 passed, nfqws2-strategy 433+2 passed, clippy -D warnings, fmt, compact check, frontend 356 tests + build:compact).",
+  "generated_at": "2026-12-22T18:02:04Z",
+  "self_review": "Проверил: (1) compact.rs — recover_interrupted_marker вызывается в serve() до restore; orchestrate перезапускает сервис и пишет stage=error при любой ошибке после stop (включая ошибку stop), игнорирует target_version не новее текущей версии и сбрасывает stopping/error/неизвестные маркеры; тесты на подставных ops. (2) linux.rs/client.rs — реконсиляция receipt: свой процесс при изменившемся профиле останавливается по receipt (pid+starttime+exe+cmdline+ifindex+socket) и возвращает None для старта с новым spec; чужой owner → ошибка с pid и iface без убийства; down/release_detached_clients используют stop_owned_receipt. (3) kernel.rs — native_awg читает только ФС, проверяет wireguard+xt_WGOBFS+amneziawg.ko vermagic/osrelease и даёт конкретную причину; linux.rs выбирает нативный путь по native_usable и делает insmod через Runner до start_kernel; deps.sh предупреждает о несовпадении vermagic и имеет shell-тест. (4) doctor.rs — detect без записи, heal с бэкапом в var/doctor/<ts>/ и journal.jsonl, идемпотентность; panel /api/system/doctor, /{id}, секция doctor в /api/diagnostics/report без секретов (тест с ключами/паролем/endpoint). (5) openspec tasks/CHANGELOG обновлены; check.sh --fast и полный check.sh зелёные; живой Keenetic не трогал.",
+  "supplement": {
+    "owner_decision": "amneziawg.ko всегда пересобирать под актуальный ndm; userspace amneziawg-go — fallback до совпадения vermagic",
+    "cmd": "cargo test --locked -p nfqws2-awg-profile --lib doctor && cargo test --locked -p nfqws2-awg-profile --lib runtime && packaging/test-amneziawg-module-build.sh",
+    "red_failed": false,
+    "green_passed": true,
+    "red_log_tail": "Мутационная проверка дополнения не проводилась; тесты module_outdated проверяют расхождение vermagic 4.9-ndm-5 != kernel 4.9-ndm-6 на реальной форме фикстуры, совпадение и отсутствие модуля; shell-стенд с подставным make покрывает успех/чужой vermagic/несовпадение заголовков/отсутствие параметров (4 кейса passed).",
+    "self_review": "awg.engine.module_outdated — Warn, auto=false, detect только читает ФС, heal возвращает ручную инструкцию packaging/build-amneziawg-module.sh; native_awg usable только при совпадении vermagic загруженного/имеющегося модуля с osrelease, иначе reason с обоими vermagic; doctor native_available и panel /api/system/doctor + diagnostics report включают находку без секретов; deps.sh предупреждение с путём лечения; build-amneziawg-module.sh требует KERNEL_DIR с kernel.release == uname -r и проверяет vermagic собранного .ko; ADR adr-native-awg.md; docs/goal.md не менялся; полный check.sh зелёный. Реальная сборка .ko под 4.9-ndm-6 не выполнялась (нет toolchain/исходников в среде)."
+  }
+}

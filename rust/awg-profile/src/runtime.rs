@@ -448,28 +448,7 @@ impl Runtime {
     }
 
     fn detect_native_awg(&self) -> Value {
-        let mut kernel = String::new();
-        let mut obfs_module = false;
-        if let Ok(mut f) = File::open(self.root.join("proc/version")) {
-            let _ = f.read_to_string(&mut kernel);
-        }
-        if let Ok(mut f) = File::open(self.root.join("proc/modules")) {
-            let mut mods = String::new();
-            let _ = f.read_to_string(&mut mods);
-            obfs_module = mods
-                .lines()
-                .any(|l| l.split_whitespace().next() == Some("xt_WGOBFS"));
-        }
-        let detected = kernel.contains("ndm");
-        let usable = false;
-        let reason = if detected && obfs_module {
-            "прошивка поддерживает wireguard asc и xt_WGOBFS; обфускация включается при поднятии интерфейса (UpdateObfs), панель этот путь пока не использует и работает через встроенный amneziawg-go".to_string()
-        } else if detected {
-            "прошивка основана на ndm, но xt_WGOBFS не загружен".to_string()
-        } else {
-            "нативный AmneziaWG не обнаружен".to_string()
-        };
-        json!({"detected":detected,"kernel":kernel.trim(),"obfs_module":obfs_module,"usable":usable,"reason":reason})
+        crate::kernel::native_awg(&self.root)
     }
     pub fn client(&self, cfg: &Value, iface: &str, budget: Duration) -> Value {
         self.client_observation(cfg, iface, budget).0
@@ -1303,10 +1282,77 @@ mod tests {
         assert!(native["kernel"].as_str().unwrap().contains("ndm"));
         assert_eq!(native["obfs_module"], true);
         assert_eq!(native["usable"], false);
-        assert!(native["reason"]
-            .as_str()
-            .unwrap()
-            .contains("прошивка поддерживает wireguard asc и xt_WGOBFS"));
+        let reason = native["reason"].as_str().unwrap();
+        assert!(reason.contains("wireguard не загружен"), "{reason}");
+        assert!(reason.contains("amneziawg.ko не найден"), "{reason}");
+    }
+
+    fn native_root(version: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("proc/sys/kernel")).unwrap();
+        std::fs::write(dir.path().join("proc/version"), version).unwrap();
+        std::fs::write(
+            dir.path().join("proc/modules"),
+            "wireguard 123 0 - Live 0\nxt_WGOBFS 12345 0 - Live 0x0\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("proc/sys/kernel/osrelease"), "4.9-ndm-6\n").unwrap();
+        dir
+    }
+
+    #[test]
+    fn native_awg_usable_with_matching_module_vermagic() {
+        let dir = native_root("Linux version 4.9.223 (ndm@builder) #1 SMP");
+        let ko = dir.path().join("opt/lib/modules/amneziawg.ko");
+        std::fs::create_dir_all(ko.parent().unwrap()).unwrap();
+        std::fs::write(&ko, b"\x7fELF\0\x004.9-ndm-6 SMP mod_unload modversions\0").unwrap();
+        let rt = Runtime::new(dir.path(), dir.path().join("engine"));
+        let native = rt.detect_native_awg();
+        assert_eq!(native["usable"], true);
+        assert_eq!(native["amneziawg_loaded"], false);
+        assert_eq!(native["module_vermagic"], "4.9-ndm-6");
+        assert!(native["reason"].as_str().unwrap().contains("доступен"));
+    }
+
+    #[test]
+    fn native_awg_rejects_module_with_foreign_vermagic() {
+        let dir = native_root("Linux version 4.9.223 (ndm@builder) #1 SMP");
+        let ko = dir.path().join("opt/etc/awg-manager/modules/amneziawg.ko");
+        std::fs::create_dir_all(ko.parent().unwrap()).unwrap();
+        std::fs::write(&ko, b"\x7fELF\0vermagic=4.9-ndm-5 SMP mod_unload\0").unwrap();
+        let rt = Runtime::new(dir.path(), dir.path().join("engine"));
+        let native = rt.detect_native_awg();
+        assert_eq!(native["usable"], false);
+        assert_eq!(native["module_vermagic"], "4.9-ndm-5");
+        let reason = native["reason"].as_str().unwrap();
+        assert!(reason.contains("4.9-ndm-5"), "{reason}");
+        assert!(reason.contains("4.9-ndm-6"), "{reason}");
+        assert!(
+            reason.contains("amneziawg.ko vermagic 4.9-ndm-5 != kernel 4.9-ndm-6"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn native_awg_usable_when_module_loaded() {
+        let dir = native_root("Linux version 4.9.223 (ndm@builder) #1 SMP");
+        std::fs::create_dir_all(dir.path().join("sys/module/amneziawg")).unwrap();
+        let rt = Runtime::new(dir.path(), dir.path().join("engine"));
+        let native = rt.detect_native_awg();
+        assert_eq!(native["amneziawg_loaded"], true);
+        assert_eq!(native["usable"], true);
+        assert!(native["reason"].as_str().unwrap().contains("загружен"));
+    }
+
+    #[test]
+    fn native_awg_not_detected_on_non_ndm_kernel() {
+        let dir = native_root("Linux version 6.6.144 (openwrt@builder) #1 SMP");
+        std::fs::create_dir_all(dir.path().join("sys/module/amneziawg")).unwrap();
+        let rt = Runtime::new(dir.path(), dir.path().join("engine"));
+        let native = rt.detect_native_awg();
+        assert_eq!(native["detected"], false);
+        assert_eq!(native["usable"], false);
+        assert!(native["reason"].as_str().unwrap().contains("не обнаружен"));
     }
 
     #[test]

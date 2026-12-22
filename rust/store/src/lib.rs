@@ -60,6 +60,9 @@ pub fn valid_name(s: &str) -> bool {
 }
 
 impl Store {
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
     /// Owner-local IPC and receipts are excluded from portable backups.
     pub fn private_runtime_dir(&self) -> PathBuf {
         self.root.join(".store/runtime")

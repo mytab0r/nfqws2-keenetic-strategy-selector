@@ -288,22 +288,14 @@ fn panel_restart_reclaims_only_the_exact_own_engine_and_explicit_stop_releases_i
     assert!(socket.exists() && !reaper.is_finished());
     let next = Runtime::new(root, suite);
     fs::write(proc_dir.join("stat"), stat(151)).unwrap();
-    assert!(super::super::resume(&next, &spec).is_err());
+    let error = match super::super::resume(&next, &spec) {
+        Ok(_) => panic!("foreign owner must fail"),
+        Err(error) => error,
+    };
+    assert!(error.to_string().contains(&format!("pid {pid}")));
+    assert!(error.to_string().contains("awg0"));
     assert!(!reaper.is_finished() && read(&socket).unwrap() == Some(proof.clone()));
     fs::write(proc_dir.join("stat"), stat(150)).unwrap();
-    let mut edited = specification(&doc, row).unwrap();
-    edited.conf.push('\n');
-    assert!(super::super::resume(&next, &edited).is_err());
-    assert!(super::super::resume_after_edit(&next, &edited, Some([1; 32])).is_err());
-    let key = edited.conf.find("PublicKey = ").unwrap() + "PublicKey = ".len();
-    let unlike = if edited.conf.as_bytes()[key] == b'A' {
-        "B"
-    } else {
-        "A"
-    };
-    edited.conf.replace_range(key..=key, unlike);
-    assert!(super::super::resume_after_edit(&next, &edited, Some(proof.config)).is_err());
-    assert!(!reaper.is_finished() && read(&socket).unwrap() == Some(proof.clone()));
     crate::edit_document(&db, |d| {
         let row = d["servers"].as_array_mut().unwrap().last_mut().unwrap();
         row["config"]["endpoint"] = "192.0.2.10:444".into();
@@ -328,4 +320,226 @@ fn panel_restart_reclaims_only_the_exact_own_engine_and_explicit_stop_releases_i
             ["enabled"],
         false
     );
+}
+
+struct Fixture {
+    pid: u32,
+    proc_dir: std::path::PathBuf,
+    socket: std::path::PathBuf,
+    reaper: Option<thread::JoinHandle<std::process::ExitStatus>>,
+}
+
+impl Fixture {
+    fn alive(&self) -> bool {
+        self.reaper.as_ref().is_some_and(|h| !h.is_finished())
+    }
+    fn finish(&mut self) -> std::process::ExitStatus {
+        self.reaper.take().unwrap().join().unwrap()
+    }
+}
+
+fn spawn_fixture(root: &std::path::Path, iface: &str, suite: &std::path::Path) -> Fixture {
+    for path in [
+        "proc/sys/kernel/random".into(),
+        "var/run/amneziawg".into(),
+        format!("sys/class/net/{iface}"),
+    ] {
+        fs::create_dir_all(root.join(path)).unwrap();
+    }
+    fs::write(
+        root.join("proc/sys/kernel/random/boot_id"),
+        "01010101-0101-0101-0101-010101010101",
+    )
+    .unwrap();
+    fs::write(root.join(format!("sys/class/net/{iface}/ifindex")), "9").unwrap();
+    let socket = root.join(format!("var/run/amneziawg/{iface}.sock"));
+    let mut child = Command::new(suite)
+        .args(["--exact", WORKER, "--test-threads=1"])
+        .env(FIXTURE, &socket)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let proc_dir = root.join("proc").join(pid.to_string());
+    fs::create_dir(&proc_dir).unwrap();
+    symlink(suite, proc_dir.join("exe")).unwrap();
+    fs::write(proc_dir.join("cmdline"), b"amneziawg-go\0-f\0awg0\0").unwrap();
+    fs::write(
+        proc_dir.join("stat"),
+        format!("{pid} (awg) S {} 150", "0 ".repeat(18)),
+    )
+    .unwrap();
+    let until = Instant::now() + Duration::from_secs(4);
+    while !socket.exists() {
+        assert!(Instant::now() < until && child.try_wait().unwrap().is_none());
+        thread::sleep(Duration::from_millis(10));
+    }
+    let dev = root.join("sys/class/net").join(iface);
+    let gone = proc_dir.clone();
+    let reaper = thread::spawn(move || {
+        let result = child.wait().unwrap();
+        let _ = fs::remove_dir_all(dev);
+        let _ = fs::remove_dir_all(gone);
+        result
+    });
+    Fixture {
+        pid,
+        proc_dir,
+        socket,
+        reaper: Some(reaper),
+    }
+}
+
+fn setup_fixture_db(
+    root: &std::path::Path,
+    iface: &str,
+) -> (Store, serde_json::Value, crate::client::Spec) {
+    let db = Store::open(root.join("data")).unwrap();
+    crate::import(&db, &crate::tests::input(), "test").unwrap();
+    crate::edit_document(&db, |d| {
+        let cfg = &mut d["servers"].as_array_mut().unwrap().last_mut().unwrap()["config"];
+        cfg["enabled"] = true.into();
+        cfg["client"]["enabled"] = true.into();
+        cfg["client"]["rust_managed"] = true.into();
+        cfg["client_iface"] = iface.into();
+        Ok(())
+    })
+    .unwrap();
+    let doc = crate::read(&db).unwrap();
+    let row = doc["servers"].as_array().unwrap().last().unwrap();
+    let spec = specification(&doc, row).unwrap();
+    (db, doc, spec)
+}
+
+#[test]
+fn changed_config_reconciles_owned_process_and_restarts_with_new_spec() {
+    use std::os::unix::process::ExitStatusExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let suite = std::path::absolute(std::env::args_os().next().unwrap()).unwrap();
+    let (_db, doc, spec) = setup_fixture_db(root, "awg0");
+    let mut fixture = spawn_fixture(root, "awg0", &suite);
+    let panel = Runtime::new(root, suite.clone());
+    let proof = Receipt::capture(&panel, &spec, fixture.pid, &fixture.socket, None).unwrap();
+    proof.persist(&fixture.socket).unwrap();
+
+    let row = doc["servers"].as_array().unwrap().last().unwrap();
+    let mut edited = specification(&doc, row).unwrap();
+    edited.conf.push('\n');
+    assert_ne!(edited.conf, spec.conf);
+
+    let resumed = super::super::resume(&panel, &edited).unwrap();
+    assert!(resumed.is_none());
+    assert_eq!(fixture.finish().signal(), Some(libc::SIGTERM));
+    assert!(!fixture.socket.exists() && read(&fixture.socket).unwrap().is_none());
+
+    let mut fresh = spawn_fixture(root, "awg0", &suite);
+    let next = Runtime::new(root, suite.clone());
+    let record = Receipt::capture(&next, &edited, fresh.pid, &fresh.socket, None).unwrap();
+    record.persist(&fresh.socket).unwrap();
+    let mut tunnel = super::super::resume(&next, &edited).unwrap().unwrap();
+    assert!(read(&fresh.socket).unwrap().unwrap().pid == fresh.pid);
+    tunnel.stop().unwrap();
+    assert_eq!(fresh.finish().signal(), Some(libc::SIGTERM));
+}
+
+#[test]
+fn failed_previous_inheritance_stops_owned_process() {
+    use std::os::unix::process::ExitStatusExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let suite = std::path::absolute(std::env::args_os().next().unwrap()).unwrap();
+    let (_db, doc, spec) = setup_fixture_db(root, "awg0");
+    let mut fixture = spawn_fixture(root, "awg0", &suite);
+    let panel = Runtime::new(root, suite.clone());
+    let proof = Receipt::capture(&panel, &spec, fixture.pid, &fixture.socket, None).unwrap();
+    proof.persist(&fixture.socket).unwrap();
+    let row = doc["servers"].as_array().unwrap().last().unwrap();
+    let mut edited = specification(&doc, row).unwrap();
+    let key = edited.conf.find("PublicKey = ").unwrap() + "PublicKey = ".len();
+    let unlike = if edited.conf.as_bytes()[key] == b'A' {
+        "B"
+    } else {
+        "A"
+    };
+    edited.conf.replace_range(key..=key, unlike);
+    let resumed = super::super::resume_after_edit(&panel, &edited, Some(proof.config)).unwrap();
+    assert!(resumed.is_none());
+    assert_eq!(fixture.finish().signal(), Some(libc::SIGTERM));
+    assert!(!fixture.socket.exists() && read(&fixture.socket).unwrap().is_none());
+}
+
+#[test]
+fn down_stops_owned_receipt_after_profile_change() {
+    use std::os::unix::process::ExitStatusExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let suite = std::path::absolute(std::env::args_os().next().unwrap()).unwrap();
+    let (db, _doc, spec) = setup_fixture_db(root, "awg0");
+    let mut fixture = spawn_fixture(root, "awg0", &suite);
+    let runtime = Runtime::new(root, suite);
+    let proof = Receipt::capture(&runtime, &spec, fixture.pid, &fixture.socket, None).unwrap();
+    proof.persist(&fixture.socket).unwrap();
+    crate::edit_document(&db, |d| {
+        let row = d["servers"].as_array_mut().unwrap().last_mut().unwrap();
+        row["config"]["endpoint"] = "192.0.2.10:444".into();
+        Ok(())
+    })
+    .unwrap();
+    runtime.client_down(&db).unwrap();
+    assert_eq!(fixture.finish().signal(), Some(libc::SIGTERM));
+    assert!(!fixture.socket.exists() && read(&fixture.socket).unwrap().is_none());
+    assert_eq!(
+        crate::client::find(&crate::read(&db).unwrap(), &spec.id).unwrap()["config"]["client"]
+            ["enabled"],
+        false
+    );
+}
+
+#[test]
+fn foreign_owner_is_reported_for_up_and_down_without_touching_process() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let suite = std::path::absolute(std::env::args_os().next().unwrap()).unwrap();
+    let (db, doc, spec) = setup_fixture_db(root, "awg0");
+    let mut fixture = spawn_fixture(root, "awg0", &suite);
+    let runtime = Runtime::new(root, suite);
+    let proof = Receipt::capture(&runtime, &spec, fixture.pid, &fixture.socket, None).unwrap();
+    proof.persist(&fixture.socket).unwrap();
+    let row = doc["servers"].as_array().unwrap().last().unwrap();
+    let mut edited = specification(&doc, row).unwrap();
+    edited.conf.push('\n');
+
+    fs::write(
+        fixture.proc_dir.join("stat"),
+        format!("{} (awg) S {} 151", fixture.pid, "0 ".repeat(18)),
+    )
+    .unwrap();
+    let up_error = match super::super::resume(&runtime, &edited) {
+        Ok(_) => panic!("foreign owner must not resume"),
+        Err(error) => error,
+    };
+    assert!(up_error
+        .to_string()
+        .contains(&format!("pid {}", fixture.pid)));
+    assert!(up_error.to_string().contains("awg0"));
+    assert!(fixture.alive() && read(&fixture.socket).unwrap() == Some(proof.clone()));
+
+    let down_error = runtime.client_down(&db).unwrap_err();
+    assert!(down_error
+        .to_string()
+        .contains(&format!("pid {}", fixture.pid)));
+    assert!(down_error.to_string().contains("awg0"));
+    assert!(fixture.alive() && read(&fixture.socket).unwrap() == Some(proof));
+    assert_eq!(
+        crate::client::find(&crate::read(&db).unwrap(), &spec.id).unwrap()["config"]["client"]
+            ["enabled"],
+        true
+    );
+    unsafe {
+        libc::kill(fixture.pid as i32, libc::SIGTERM);
+    }
+    let _ = fixture.finish();
 }

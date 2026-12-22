@@ -238,7 +238,7 @@ fn redact_sensitive(text: &str) -> String {
     }
     out.join("\n")
 }
-async fn diagnostics_report(State(s): State<Shared>) -> Json<Value> {
+async fn diagnostics_report(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     let logs = s.logs.snapshot("", 500);
     let update_channel = s
         .store
@@ -262,7 +262,8 @@ async fn diagnostics_report(State(s): State<Shared>) -> Json<Value> {
             })
         })
         .collect();
-    Json(json!({
+    let doctor = crate::doctor::diagnostics_entries(&s)?;
+    Ok(Json(json!({
         "schema": 1,
         "generated_at": std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -275,8 +276,9 @@ async fn diagnostics_report(State(s): State<Shared>) -> Json<Value> {
         "logging_enabled": s.logs.enabled(),
         "trace_mode": *s.settings.trace.lock().unwrap_or_else(|e| e.into_inner()),
         "update_channel": update_channel,
+        "doctor": doctor,
         "logs": entries,
-    }))
+    })))
 }
 async fn clear(State(s): State<Shared>) -> Json<Value> {
     s.logs.clear();
@@ -286,6 +288,11 @@ async fn clear(State(s): State<Shared>) -> Json<Value> {
 #[cfg(test)]
 mod tests {
     use super::redact_sensitive;
+    use axum::{
+        body::{to_bytes, Body},
+        http::Request,
+    };
+    use tower::ServiceExt;
 
     #[test]
     fn diagnostics_redacts_secrets_but_keeps_normal_lines() {
@@ -297,5 +304,75 @@ mod tests {
         assert!(!out.contains("secret"));
         assert!(!out.contains("MIIB"));
         assert!(out.contains("[redacted sensitive line]"));
+    }
+    #[tokio::test]
+    async fn diagnostics_report_includes_doctor_without_secrets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = crate::http::AppState::open(
+            nfqws2_config::Config {
+                data_dir: tmp.path().join("db").display().to_string(),
+                ..Default::default()
+            },
+            tmp.path(),
+            true,
+        )
+        .unwrap();
+        let doc = serde_json::json!({
+            "active_id": "warp",
+            "routing": {"mode": "zones", "domain_source": "resolve"},
+            "rust_static_routing": {
+                "revision": 1, "committed_revision": 1, "pending_commit": false,
+                "targets": ["warp"], "committed_targets": ["warp"]
+            },
+            "servers": [{
+                "id": "warp",
+                "config": {
+                    "endpoint": "192.0.2.99:51820",
+                    "peers": [{"preshared_key": "PSK-SECRET", "public_key": "PUBLIC"}],
+                    "private_key": "PRIVATE-KEY-SECRET",
+                    "password": "PASSWORD-SECRET",
+                    "enabled": true,
+                    "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
+                        "zones": [{"enabled": true, "domains": ["example.test"]}]}
+                }
+            }]
+        });
+        std::fs::write(
+            state.store.root().join("awg.json"),
+            serde_json::to_vec(&doc).unwrap(),
+        )
+        .unwrap();
+        let app = crate::http::router(state);
+        let req = Request::builder()
+            .uri("/api/diagnostics/report")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(req).await.unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        let bytes = to_bytes(response.into_body(), 4 << 20).await.unwrap();
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let doctor = report["doctor"].as_array().expect("doctor entries");
+        assert!(doctor
+            .iter()
+            .any(|entry| entry["id"] == "awg.engine.native_available"));
+        for entry in doctor {
+            assert!(entry["id"].is_string());
+            assert!(entry["severity"].is_string());
+            assert!(entry["auto"].is_boolean());
+            assert!(entry["ok"].is_boolean());
+        }
+        for forbidden in [
+            "private_key",
+            "PRIVATE-KEY-SECRET",
+            "preshared",
+            "PSK-SECRET",
+            "password",
+            "PASSWORD-SECRET",
+            "endpoint",
+            "192.0.2.99:51820",
+        ] {
+            assert!(!text.contains(forbidden), "{forbidden} leaked: {text}");
+        }
     }
 }

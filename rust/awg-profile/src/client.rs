@@ -107,6 +107,10 @@ pub use failover::{Failover, Graph as FailoverGraph};
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::run_launcher;
+#[cfg(target_os = "linux")]
+pub(crate) fn doctor_socket_owned(root: &std::path::Path, iface: &str) -> io::Result<bool> {
+    linux::socket_owned(root, iface)
+}
 #[cfg(not(target_os = "linux"))]
 pub fn run_launcher(_: &std::path::Path, _: &str) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
@@ -1479,21 +1483,24 @@ impl Clients {
         );
         Ok(())
     }
+    #[cfg(test)]
     fn down(&self, db: &Store, present: impl FnOnce(&str) -> io::Result<bool>) -> io::Result<()> {
-        self.down_profile(db, None, false, present)
+        self.down_profile(None, db, None, false, present)
     }
     fn down_profile(
         &self,
+        runtime: Option<&Runtime>,
         db: &Store,
         id: Option<&str>,
         server: bool,
         present: impl FnOnce(&str) -> io::Result<bool>,
     ) -> io::Result<()> {
-        self.down_profile_with_routes(db, id, server, present, None)
+        self.down_profile_with_routes(runtime, db, id, server, present, None)
     }
 
     fn down_profile_with_routes(
         &self,
+        runtime: Option<&Runtime>,
         db: &Store,
         id: Option<&str>,
         server: bool,
@@ -1517,8 +1524,18 @@ impl Clients {
         standalone(&doc, wire(row))?;
         let name = iface(row, &doc)?;
         let alive = owned.get_mut(id).is_some_and(|t| t.tunnel.alive());
-        if !alive && present(&name)? {
-            return Err(invalid("интерфейс управляется другим процессом"));
+        if !alive {
+            #[cfg(target_os = "linux")]
+            if let Some(runtime) = runtime {
+                linux::stop_owned_receipt(&runtime.root, &name)?;
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = runtime;
+            if present(&name)? {
+                return Err(invalid(&format!(
+                    "интерфейс {name} управляется другим процессом"
+                )));
+            }
         }
         if let Some(withdraw) = withdraw.filter(|_| routed) {
             let live = alive.then(|| &owned[id]);
@@ -1705,7 +1722,8 @@ impl Runtime {
         }
     }
     pub fn client_down(&self, db: &Store) -> io::Result<()> {
-        self.clients.down(db, |iface| self.present(iface))
+        self.clients
+            .down_profile(Some(self), db, None, false, |iface| self.present(iface))
     }
 
     /// The panel holds the route operation gate before lifecycle/store locks.
@@ -1718,6 +1736,7 @@ impl Runtime {
     ) -> io::Result<()> {
         let _deployment = self.deployment_guard()?;
         self.clients.down_profile_with_routes(
+            Some(self),
             db,
             server,
             server.is_some(),
@@ -1778,7 +1797,7 @@ impl Runtime {
                 })
         } else {
             self.clients
-                .down_profile(db, Some(id), true, |iface| self.present(iface))
+                .down_profile(Some(self), db, Some(id), true, |iface| self.present(iface))
         }
     }
     pub fn restore_clients(&self, db: &Store, wan: &[String]) -> io::Result<()> {
@@ -1940,12 +1959,17 @@ impl Runtime {
             let doc = read(db)?;
             let mut specs = Vec::new();
             for (id, iface) in claims {
-                let row = find(&doc, &id)?;
-                let spec = Self::spec_for_release(&doc, row)?;
-                if spec.iface != iface {
-                    return Err(invalid("профиль сохранённого AWG-процесса изменился"));
-                }
-                let previous = settings::previous_fingerprint(row)?;
+                let prepared = find(&doc, &id).ok().and_then(|row| {
+                    Some((
+                        Self::spec_for_release(&doc, row).ok()?,
+                        settings::previous_fingerprint(row).ok().flatten(),
+                    ))
+                });
+                let Some((spec, previous)) = prepared.filter(|(spec, _)| spec.iface == iface)
+                else {
+                    linux::stop_owned_receipt(&self.root, &iface)?;
+                    continue;
+                };
                 if let Some(mut managed) = linux::resume_after_edit(self, &spec, previous)? {
                     managed.tunnel.detach()?;
                     specs.push((spec, previous));

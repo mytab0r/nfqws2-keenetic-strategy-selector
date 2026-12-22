@@ -873,6 +873,74 @@ fn terminate_receipt(root: &Path, socket: &Path, r: &receipt::Receipt) -> io::Re
     Ok(())
 }
 
+fn stop_receipt_process(
+    root: &Path,
+    socket: &Path,
+    iface: &str,
+    r: &receipt::Receipt,
+) -> io::Result<()> {
+    let nested = match &r.nested {
+        Some(saved) => {
+            if root != Path::new("/") {
+                return Err(invalid(
+                    "маршруты вложенного AWG доступны только в рабочей системе роутера",
+                ));
+            }
+            let nested = NestedTransport::resume(socket, iface, saved.clone())?;
+            nested.verify_retirement(saved)?;
+            Some(nested)
+        }
+        None => None,
+    };
+    terminate_receipt(root, socket, r)?;
+    if let Some(nested) = &nested {
+        nested.release()?;
+    }
+    r.remove_stale_socket(socket)?;
+    r.remove(socket)
+}
+
+fn foreign_owner(iface: &str, pid: u32, error: io::Error) -> io::Error {
+    invalid(&format!(
+        "процесс AWG {iface} (pid {pid}) не принадлежит панели: {error}"
+    ))
+}
+
+/// Stop the panel-owned receipt process on `iface` regardless of how the
+/// profile in `awg.json` changed. Foreign processes are left untouched.
+pub(super) fn stop_owned_receipt(root: &Path, iface: &str) -> io::Result<bool> {
+    let socket = socket_path(root, iface);
+    let record = match receipt::read(&socket) {
+        Ok(Some(record)) => record,
+        Ok(None) => return Ok(false),
+        Err(error) => {
+            return Err(invalid(&format!(
+                "процесс AWG {iface} не принадлежит панели: {error}"
+            )));
+        }
+    };
+    record
+        .owner(root, &socket)
+        .map_err(|error| foreign_owner(iface, record.pid, error))?;
+    let _marker = lock_marker(&socket.with_extension("n2s-owner"))?;
+    if receipt::read(&socket)?.as_ref() != Some(&record) {
+        return Err(invalid("запись клиента изменилась во время остановки"));
+    }
+    record
+        .owner(root, &socket)
+        .map_err(|error| foreign_owner(iface, record.pid, error))?;
+    stop_receipt_process(root, &socket, iface, &record)?;
+    Ok(true)
+}
+
+pub(super) fn socket_owned(root: &Path, iface: &str) -> io::Result<bool> {
+    let socket = socket_path(root, iface);
+    Ok(match receipt::read(&socket) {
+        Ok(Some(record)) => record.owner(root, &socket).is_ok(),
+        Ok(None) | Err(_) => false,
+    })
+}
+
 pub(super) fn retire_sealed(runtime: &Runtime, seal: &NativeRemovalSeal) -> io::Result<()> {
     let socket = socket_path(&runtime.root, &seal.iface);
     let Some(record) = receipt::read(&socket)? else {
@@ -1060,15 +1128,29 @@ pub(super) fn resume_after_edit(
         return Ok(None);
     }
     let fingerprint = if seen.matches_spec(spec) {
-        seen.verify(&runtime.root, &socket)?;
+        if let Err(error) = seen.verify(&runtime.root, &socket) {
+            if let Err(owner_error) = seen.owner(&runtime.root, &socket) {
+                return Err(foreign_owner(&spec.iface, seen.pid, owner_error));
+            }
+            return Err(error);
+        }
         Sha256::digest(spec.conf.as_bytes()).into()
     } else if let Some(previous) = previous.filter(|hash| seen.matches_config(spec, *hash)) {
         // A pending profile replacement may inherit only the proved daemon it
         // superseded. The unchanged client keys must also match the new spec.
-        seen.verify_for_spec(&runtime.root, &socket, spec)?;
+        if seen.verify_for_spec(&runtime.root, &socket, spec).is_err() {
+            if let Err(owner_error) = seen.owner(&runtime.root, &socket) {
+                return Err(foreign_owner(&spec.iface, seen.pid, owner_error));
+            }
+            stop_receipt_process(&runtime.root, &socket, &spec.iface, &seen)?;
+            return Ok(None);
+        }
         previous
     } else {
-        return Err(invalid("профиль сохранённого AWG-процесса изменился"));
+        seen.owner(&runtime.root, &socket)
+            .map_err(|error| foreign_owner(&spec.iface, seen.pid, error))?;
+        stop_receipt_process(&runtime.root, &socket, &spec.iface, &seen)?;
+        return Ok(None);
     };
     let key = spec
         .conf
@@ -1374,9 +1456,28 @@ fn kernel_conf(conf: &str) -> String {
 }
 
 fn kernel_mode_active(root: &Path, spec: &Spec, require_direct_mark: bool) -> bool {
-    spec.outer.is_none()
-        && !require_direct_mark
-        && crate::kernel::mode(root) == crate::kernel::Mode::Kernel
+    spec.outer.is_none() && !require_direct_mark && crate::kernel::native_usable(root)
+}
+
+/// Load the bundled amneziawg module when the native path is usable but the
+/// module is not loaded yet. Only valid after `native_usable` is true.
+fn load_native_module(root: &Path, run: &dyn Runner) -> io::Result<()> {
+    let native = crate::kernel::native_awg(root);
+    if native["usable"] != true || native["amneziawg_loaded"] == true {
+        return Ok(());
+    }
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let loaded = match native["module_path"].as_str() {
+        Some(path) => run
+            .run("insmod", &[path], deadline)
+            .map_err(|error| format!("insmod {path}: {error}")),
+        None => run
+            .run("modprobe", &["amneziawg"], deadline)
+            .map_err(|error| format!("modprobe amneziawg: {error}")),
+    };
+    loaded.map(|_| ()).map_err(|error| {
+        io::Error::other(format!("не удалось загрузить модуль amneziawg: {error}"))
+    })
 }
 
 fn engine_unavailable_text() -> String {
@@ -1648,7 +1749,7 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::R
 }
 pub(super) fn start(
     runtime: &Runtime,
-    mut spec: Spec,
+    spec: Spec,
     wan: &[String],
     temporary: bool,
     require_direct_mark: bool,
@@ -1659,12 +1760,34 @@ pub(super) fn start(
             "клиент AWG доступен только в рабочей системе роутера",
         ));
     }
+    start_router(
+        runtime,
+        spec,
+        wan,
+        temporary,
+        require_direct_mark,
+        transport,
+        Box::new(System),
+    )
+}
+
+/// Testable variant of [`start`] accepting the runner used for the native path.
+fn start_router(
+    runtime: &Runtime,
+    mut spec: Spec,
+    wan: &[String],
+    temporary: bool,
+    require_direct_mark: bool,
+    transport: Option<supervisor::TransportPreparation<'_>>,
+    kernel_run: Box<dyn Runner>,
+) -> io::Result<Box<dyn Tunnel>> {
     let cfg = conf::parse(&spec.conf, 0)?;
     let engine = runtime.engine();
-    let reusable =
-        crate::firmware::firmware_name(&spec.iface) && kernel_reusable(runtime, &spec, &System);
+    let reusable = crate::firmware::firmware_name(&spec.iface)
+        && kernel_reusable(runtime, &spec, kernel_run.as_ref());
     if reusable || kernel_mode_active(&runtime.root, &spec, require_direct_mark) {
-        match start_kernel(runtime, &spec, &cfg, Box::new(System))? {
+        load_native_module(&runtime.root, kernel_run.as_ref())?;
+        match start_kernel(runtime, &spec, &cfg, kernel_run)? {
             Some(tunnel) => return Ok(tunnel),
             None if reusable => return Err(kernel_unsupported_error(&runtime.root, &System)),
             None if engine["installed"] == true => {}
@@ -2114,7 +2237,9 @@ mod tests {
             Spec {
                 id: "profile1".into(),
                 iface: iface.into(),
-                conf: "[Interface]\nPrivateKey = SECRET\nAddress = 10.9.0.2/24\nDNS = 1.1.1.1\nMTU = 1420\nListenPort = 51820\n".into(),
+                conf: format!(
+                    "[Interface]\nPrivateKey = {OWN}\nAddress = 10.9.0.2/24\nDNS = 1.1.1.1\nMTU = 1420\nListenPort = 51820\n[Peer]\nPublicKey = {OWN}\nEndpoint = 192.0.2.10:443\nAllowedIPs = 0.0.0.0/0\n"
+                ),
                 endpoint: "192.0.2.10:443".into(),
                 outer: None,
                 permanent: false,
@@ -2142,7 +2267,7 @@ mod tests {
             assert!(!out.contains("Address = "));
             assert!(!out.contains("DNS = "));
             assert!(!out.contains("MTU = "));
-            assert!(out.contains("PrivateKey = SECRET"));
+            assert!(out.contains(&format!("PrivateKey = {OWN}")));
             assert!(out.contains("ListenPort = 51820"));
         }
 
@@ -2443,12 +2568,38 @@ mod tests {
                 .is_err());
         }
 
+        fn native_fixture(root: &Path, vermagic: Option<&str>, loaded: bool) {
+            fs::create_dir_all(root.join("proc/sys/kernel")).unwrap();
+            fs::write(
+                root.join("proc/version"),
+                "Linux version 4.9-ndm-6 (builder@host) #1\n",
+            )
+            .unwrap();
+            fs::write(
+                root.join("proc/modules"),
+                "wireguard 123 0 - Live 0x0\nxt_WGOBFS 12 0 - Live 0x0\n",
+            )
+            .unwrap();
+            fs::write(root.join("proc/sys/kernel/osrelease"), "4.9-ndm-6\n").unwrap();
+            if loaded {
+                fs::create_dir_all(root.join("sys/module/amneziawg")).unwrap();
+            } else if let Some(vermagic) = vermagic {
+                let dir = root.join("opt/etc/awg-manager/modules");
+                fs::create_dir_all(&dir).unwrap();
+                fs::write(
+                    dir.join("amneziawg.ko"),
+                    format!("vermagic={vermagic} SMP mod_unload\n"),
+                )
+                .unwrap();
+            }
+        }
+
         #[test]
         fn kernel_mode_selection_precedes_engine_requirement() {
             let root = tempfile::tempdir().unwrap();
             let spec = kernel_spec("awg3");
             assert!(!kernel_mode_active(root.path(), &spec, false));
-            fs::create_dir_all(root.path().join("sys/module/amneziawg")).unwrap();
+            native_fixture(root.path(), None, true);
             assert!(kernel_mode_active(root.path(), &spec, false));
             assert!(!kernel_mode_active(root.path(), &spec, true));
             let mut nested = kernel_spec("awg3");
@@ -2457,6 +2608,96 @@ mod tests {
                 peer_hex: "00".repeat(32),
             });
             assert!(!kernel_mode_active(root.path(), &nested, false));
+        }
+
+        #[test]
+        fn native_path_loads_matching_module_and_skips_userspace() {
+            let root = tempfile::tempdir().unwrap();
+            native_fixture(root.path(), Some("4.9-ndm-6"), false);
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let (mock, calls) = KernelMock::new(
+                vec![
+                    Ok(String::new()),
+                    Ok(String::new()),
+                    Ok(String::new()),
+                    Ok(String::new()),
+                ],
+                vec![ok_input()],
+            );
+            let mut tunnel = start_router(&runtime, spec, &[], false, false, None, Box::new(mock))
+                .expect("native tunnel");
+            let rendered = calls_text(&calls);
+            assert!(
+                rendered
+                    .iter()
+                    .any(|call| call == "insmod opt/etc/awg-manager/modules/amneziawg.ko"),
+                "{rendered:?}"
+            );
+            assert!(
+                rendered
+                    .iter()
+                    .any(|call| call == "ip link add dev awg3 type amneziawg"),
+                "{rendered:?}"
+            );
+            assert!(
+                !rendered.iter().any(|call| call.contains("amneziawg-go")),
+                "{rendered:?}"
+            );
+            assert!(!root.path().join("var/run/amneziawg/awg3.sock").exists());
+            assert!(!tunnel.alive());
+        }
+
+        #[test]
+        fn native_path_rejects_foreign_vermagic_without_loading() {
+            let root = tempfile::tempdir().unwrap();
+            native_fixture(root.path(), Some("4.9-ndm-5"), false);
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let (mock, calls) = KernelMock::new(vec![], vec![]);
+            let error = match start_router(&runtime, spec, &[], false, false, None, Box::new(mock))
+            {
+                Err(error) => error,
+                Ok(_) => panic!("expected engine unavailable"),
+            };
+            assert!(error.to_string().contains("движок недоступен"), "{error}");
+            let rendered = calls_text(&calls);
+            assert!(
+                !rendered.iter().any(|call| call.starts_with("insmod")
+                    || call.starts_with("modprobe")
+                    || call.starts_with("ip link add")),
+                "{rendered:?}"
+            );
+        }
+
+        #[test]
+        fn native_module_load_failure_is_explicit() {
+            let root = tempfile::tempdir().unwrap();
+            native_fixture(root.path(), Some("4.9-ndm-6"), false);
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let (mock, calls) =
+                KernelMock::new(vec![Err(io::Error::other("Invalid module format"))], vec![]);
+            let error = match start_router(&runtime, spec, &[], false, false, None, Box::new(mock))
+            {
+                Err(error) => error,
+                Ok(_) => panic!("expected insmod error"),
+            };
+            let message = error.to_string();
+            assert!(
+                message.contains("не удалось загрузить модуль amneziawg"),
+                "{message}"
+            );
+            assert!(message.contains("Invalid module format"), "{message}");
+            let rendered = calls_text(&calls);
+            assert!(
+                rendered.iter().any(|call| call.starts_with("insmod ")),
+                "{rendered:?}"
+            );
+            assert!(
+                !rendered.iter().any(|call| call.starts_with("ip link add")),
+                "{rendered:?}"
+            );
         }
 
         #[test]
@@ -2708,7 +2949,7 @@ mod tests {
         const AMNEZIAWG_LINK: &str =
             "52: nwg4: <POINTOPOINT,NOARP> mtu 1280 amneziawg state DOWN\n";
         const NWG4_DUMP: &str =
-            "SECRET\tpubkey\t51820\toff\npubkey\tpsk\t192.0.2.10:443\t0.0.0.0/0\t0\t0\t0\toff\n";
+            "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\tpubkey\t51820\toff\npubkey\tpsk\t192.0.2.10:443\t0.0.0.0/0\t0\t0\t0\toff\n";
 
         #[test]
         fn start_kernel_adopts_matching_nwg_without_creating_or_deleting() {
@@ -2750,7 +2991,11 @@ mod tests {
             let (mock, _) = KernelMock::new(
                 vec![
                     Ok(AMNEZIAWG_LINK.into()),
-                    Ok(NWG4_DUMP.replacen("SECRET", "OTHER", 1)),
+                    Ok(NWG4_DUMP.replacen(
+                        "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+                        "OTHER",
+                        1,
+                    )),
                 ],
                 vec![],
             );

@@ -20,32 +20,44 @@ def server(binary, data, modules, extra_env=None):
     env = dict(os.environ, N2S_NOAUTH="1", N2S_DATA=str(data), N2S_MODULE_DIR=str(modules),
                N2S_NFQWS2_CONF=str(data.parent / "nfqws2.conf"))
     env.update(extra_env or {})
-    with subprocess.Popen([binary, "serve", "-l", "127.0.0.1:0", "--ignore-saved-port"],
-                          env=env, stderr=subprocess.PIPE) as process:
-        try:
-            for line in process.stderr:
-                match = re.search(rb"listening on (127\.0\.0\.1:\d+)", line)
-                if match:
-                    break
-            else:
-                raise RuntimeError("panel exited before accepting connections")
-            origin = "http://" + match[1].decode()
-            opener = build_opener(ProxyHandler({}))
+    with tempfile.TemporaryFile() as log:
+        with subprocess.Popen([binary, "serve", "-l", "127.0.0.1:0", "--ignore-saved-port"],
+                              env=env, stderr=log) as process:
+            try:
+                deadline = time.monotonic() + 20
+                match = None
+                text = b""
+                while time.monotonic() < deadline:
+                    log.seek(0)
+                    text = log.read()
+                    match = re.search(rb"listening on (127\.0\.0\.1:\d+)", text)
+                    if match:
+                        break
+                    if process.poll() is not None:
+                        raise RuntimeError(f"panel exited ({process.returncode}) before accepting connections: {text[-2000:]!r}")
+                    time.sleep(0.05)
+                if not match:
+                    raise RuntimeError(f"panel did not accept connections in 20s: {text[-2000:]!r}")
+                origin = "http://" + match[1].decode()
+                opener = build_opener(ProxyHandler({}))
 
-            def fetch(path, payload=None, content_type="application/json", **headers):
-                req = Request(origin + path, data=payload, headers={"Content-Type": content_type, **headers})
+                def fetch(path, payload=None, content_type="application/json", **headers):
+                    req = Request(origin + path, data=payload, headers={"Content-Type": content_type, **headers})
+                    try:
+                        response = opener.open(req, timeout=8)
+                    except HTTPError as error:
+                        response = error
+                    with response:
+                        return response.status, response.read()
+
+                yield fetch
+            finally:
+                process.terminate()
                 try:
-                    response = opener.open(req, timeout=8)
-                except HTTPError as error:
-                    response = error
-                with response:
-                    return response.status, response.read()
-
-            yield fetch
-        finally:
-            process.terminate()
-            process.wait(timeout=10)
-
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
 
 def check(args, scratch):
     data, modules = scratch / "data", scratch / "modules"

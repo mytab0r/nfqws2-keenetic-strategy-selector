@@ -153,11 +153,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/n2s-modules/strategies" "$RUNNER_TEMP/n2s-modules/runs"
           cp target/release/nfqws2-strategies "$RUNNER_TEMP/n2s-modules/strategies/"
           cp target/release/nfqws2-runs "$RUNNER_TEMP/n2s-modules/runs/"
+          echo "== compact unit tests"
           timeout 600 env N2S_MODULE_DIR="$RUNNER_TEMP/n2s-modules" cargo test -p nfqws2-strategy --locked --no-default-features --features compact
+          echo "== tgws"
           timeout 120 python3 scripts/test-rust-tgws.py target/release/nfqws2-strategy
+          echo "== runs panel"
           timeout 180 python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy
+          echo "== release compact build"
           timeout 600 cargo build --locked --release -p nfqws2-strategy --no-default-features --features compact
+          echo "== panel integration"
           timeout 180 python3 scripts/test-rust-panel.py --panel target/release/nfqws2-strategy --runs target/release/nfqws2-runs
+          echo "== runs worker"
           timeout 180 python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy --worker target/release/nfqws2-runs
 
   test-arm64:

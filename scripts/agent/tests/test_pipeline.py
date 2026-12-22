@@ -604,6 +604,7 @@ class PathAwareCITest(unittest.TestCase):
                            if "apt-get install" in s.get("run", ""))
             for pkg in ("clang", "llvm", "qemu-user"):
                 self.assertIn(pkg, install, job_name)
+            self.assertIn("cargo fetch --locked", install, job_name)
         self.assertEqual(full["env"]["CC_aarch64_unknown_linux_musl"], "clang")
         for name in ("Build and test ARM64 packages", "Build and test ARMv7 packages",
                      "Build and test standalone ARM64 panel"):

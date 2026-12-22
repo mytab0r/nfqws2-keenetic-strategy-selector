@@ -193,6 +193,7 @@ jobs:
           rustup target add aarch64-unknown-linux-musl
           sudo apt-get update
           sudo apt-get install -y clang llvm qemu-user
+          cargo fetch --locked
           version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)
           test -n "$version"
           sh scripts/build-rust-compact.sh arm64 aarch64-3.10_kn "$version"
@@ -245,6 +246,7 @@ jobs:
           rustup target add armv7-unknown-linux-musleabihf
           sudo apt-get update
           sudo apt-get install -y clang llvm qemu-user
+          cargo fetch --locked
           version=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)
           test -n "$version"
           sh scripts/build-rust-compact.sh armv7 armv7-3.2 "$version"

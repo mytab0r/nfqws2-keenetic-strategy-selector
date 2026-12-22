@@ -1,0 +1,14 @@
+{
+  "task": "audit-gitignore-skip",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_audit_gitignore",
+  "base_rev": "98c110a3d6c11193e98c25a3bc6edfd41712db16",
+  "head_rev": "56cadfa7fa76e447edb1fb6180696ba79a3ade37",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": "...\n----------------------------------------------------------------------\nRan 3 tests in 0.029s\n\nOK\n",
+  "generated_at": "2026-12-22T22:12:50Z",
+  "self_review": "Перепроверено: unit tests 34 OK; audit blockers=0, dead_path исчез для gitignored путей, pipeline-fsm валиден; scripts/agent/check.sh --fast зелёный; red_green.sh без фиксированных /tmp/rg-*.log (mktemp + cleanup), формат evidence не изменён."
+}

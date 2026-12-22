@@ -28,18 +28,19 @@ command -v git >/dev/null || { echo "нужен git" >&2; exit 2; }
 BASE_REV="$(git merge-base "$BASE" HEAD 2>/dev/null || git rev-parse HEAD~1)"
 HEAD_REV="$(git rev-parse HEAD)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/rg-base-XXXXXX")"
+LOGS="$(mktemp -d "${TMPDIR:-/tmp}/rg-logs-XXXXXX")"
 
-cleanup() { git worktree remove --force "$WORK" >/dev/null 2>&1; rm -rf "$WORK"; }
+cleanup() { git worktree remove --force "$WORK" >/dev/null 2>&1; rm -rf "$WORK" "$LOGS"; }
 trap cleanup EXIT
 
 echo "== красный прогон (без фикса, $BASE_REV)"
 git worktree add --detach "$WORK" "$BASE_REV" >/dev/null 2>&1 || { echo "не удалось создать worktree на $BASE_REV" >&2; exit 2; }
-( cd "$WORK" && timeout "$TIMEOUT" bash -lc "$CMD" ) >/tmp/rg-red.log 2>&1
+( cd "$WORK" && timeout "$TIMEOUT" bash -lc "$CMD" ) >"$LOGS/red.log" 2>&1
 RED_RC=$?
 echo "   rc=$RED_RC (ожидается != 0)"
 
 echo "== зелёный прогон (с фиксом, $HEAD_REV)"
-( cd "$ROOT" && timeout "$TIMEOUT" bash -lc "$CMD" ) >/tmp/rg-green.log 2>&1
+( cd "$ROOT" && timeout "$TIMEOUT" bash -lc "$CMD" ) >"$LOGS/green.log" 2>&1
 GREEN_RC=$?
 echo "   rc=$GREEN_RC (ожидается 0)"
 
@@ -50,8 +51,8 @@ mkdir -p agents/evidence
 JSON="agents/evidence/${TASK}.json"
 json_str() { python3 -c 'import json,sys;print(json.dumps(sys.stdin.buffer.read().decode("utf-8","replace")))'; }
 CMD_JSON=$(printf '%s' "$CMD" | json_str)
-RED_TAIL=$(tail -5 /tmp/rg-red.log 2>/dev/null | head -c 400 | json_str)
-GREEN_TAIL=$(tail -5 /tmp/rg-green.log 2>/dev/null | head -c 400 | json_str)
+RED_TAIL=$(tail -5 "$LOGS/red.log" 2>/dev/null | head -c 400 | json_str)
+GREEN_TAIL=$(tail -5 "$LOGS/green.log" 2>/dev/null | head -c 400 | json_str)
 cat > "$JSON" <<JSON
 {
   "task": "${TASK}",

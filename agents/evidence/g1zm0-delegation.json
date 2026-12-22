@@ -1,0 +1,14 @@
+{
+  "task": "g1zm0-delegation",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_capacity_g1zm0",
+  "base_rev": "50f4715e98c0ef461b106fb81757a06ad8f762dc",
+  "head_rev": "cc871f66581881781ab875226f1a28e06dc81c60",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": "..............\n----------------------------------------------------------------------\nRan 14 tests in 0.009s\n\nOK\n",
+  "generated_at": "2026-12-22T22:55:02Z",
+  "self_review": "Проверены: классификация local/g1zm0/defer (Windows всегда G1zm0, локальные правки /mnt/data/n2s-lab/src никогда G1zm0, load>8/ALERT/занятые слоты), чтение load1 и отсутствие orphan-reaper как «нет ALERT», дедуп очереди G1zm0, LAN-фолбэк при ошибке/таймауте/non-2xx https, интеграция fill_slots без запуска локального слота. 14 новых тестов и все 89 агентских тестов OK; fast-гейт зелёный."
+}

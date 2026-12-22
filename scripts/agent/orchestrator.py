@@ -38,6 +38,14 @@ FAIL_CONCLUSIONS = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED",
                     "ACTION_REQUIRED", "STARTUP_FAILURE", "FAIL"}
 
 
+class SourceUnavailable(RuntimeError):
+    """Источник данных недоступен (сеть/CLI/не-JSON) — это не «пусто»."""
+
+    def __init__(self, source: str, detail: str = ""):
+        self.source = source
+        super().__init__(f"источник недоступен: {source}" + (f" ({detail})" if detail else ""))
+
+
 def default_project() -> str:
     return os.environ.get("N2S_T3_PROJECT") or DEFAULT_PROJECT
 
@@ -65,8 +73,37 @@ def short_id(thread_id: str) -> str:
     return tail[:8] or tid[:8] or "—"
 
 
+def _int_or_none(value):
+    """Терпимое int(): int/float/числовая строка → int, иначе None."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            try:
+                return int(float(text))
+            except ValueError:
+                return None
+    return None
+
+
+def _md(value) -> str:
+    """Экранирование ячейки markdown-таблицы: `|` и переводы строк."""
+    text = str(value if value is not None else "")
+    text = text.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    return text.replace("|", "\\|")
+
+
 def parse_threads(data) -> list[dict]:
-    """Нормализует `t3 thread list --json`. Возвращает список словарей."""
+    """Нормализует `t3 thread list --json`. Битые записи пропускаются поштучно."""
     if isinstance(data, dict):
         data = data.get("threads") or data.get("items") or data.get("data") or []
     if not isinstance(data, list):
@@ -75,24 +112,43 @@ def parse_threads(data) -> list[dict]:
     for t in data:
         if not isinstance(t, dict):
             continue
-        rec = dict(t)
-        tid = str(t.get("threadId") or t.get("id") or "")
-        prs = t.get("pullRequests") or []
-        numbers = [p["number"] for p in prs
-                   if isinstance(p, dict) and isinstance(p.get("number"), int)]
-        rec.update({
-            "id": tid,
-            "short": short_id(tid),
-            "title": str(t.get("title") or ""),
-            "status": str(t.get("status") or ""),
-            "model": str(t.get("model") or ""),
-            "itemCount": int(t.get("itemCount") or 0),
-            "updatedAt": str(t.get("updatedAt") or t.get("createdAt") or ""),
-            "prs": numbers,
-            "pullRequestCount": int(t.get("pullRequestCount") or len(numbers)),
-            "link": str(t.get("link") or ""),
-        })
-        out.append(rec)
+        try:
+            rec = dict(t)
+            tid = str(t.get("threadId") or t.get("id") or "")
+            raw_prs = t.get("pullRequests") or []
+            numbers = []
+            if isinstance(raw_prs, list):
+                for p in raw_prs:
+                    if isinstance(p, dict):
+                        n = _int_or_none(p.get("number"))
+                        if n is not None:
+                            numbers.append(n)
+            items = _int_or_none(t.get("itemCount"))
+            if items is None:
+                if t.get("itemCount") in (None, ""):
+                    items = 0
+                elif not isinstance(t.get("itemCount"), (dict, list)):
+                    items = 0
+                else:
+                    continue
+            pr_count = _int_or_none(t.get("pullRequestCount"))
+            if pr_count is None:
+                pr_count = len(numbers)
+            rec.update({
+                "id": tid,
+                "short": short_id(tid),
+                "title": str(t.get("title") or ""),
+                "status": str(t.get("status") or ""),
+                "model": str(t.get("model") or ""),
+                "itemCount": items,
+                "updatedAt": str(t.get("updatedAt") or t.get("createdAt") or ""),
+                "prs": numbers,
+                "pullRequestCount": pr_count,
+                "link": str(t.get("link") or ""),
+            })
+            out.append(rec)
+        except (TypeError, ValueError, AttributeError):
+            continue
     return out
 
 
@@ -124,30 +180,36 @@ def parse_prs(data) -> list[dict]:
     for p in data:
         if not isinstance(p, dict):
             continue
-        rec = dict(p)
-        rollup = p.get("statusCheckRollup") or []
-        checks = []
-        if isinstance(rollup, list):
-            for c in rollup:
-                if not isinstance(c, dict):
-                    continue
-                name = str(c.get("name") or c.get("context") or "?")
-                checks.append({"name": name, "state": check_state(c)})
-        rec.update({
-            "number": int(p.get("number") or 0),
-            "title": str(p.get("title") or ""),
-            "head": str(p.get("headRefName") or p.get("head") or ""),
-            "createdAt": str(p.get("createdAt") or ""),
-            "updatedAt": str(p.get("updatedAt") or ""),
-            "mergeStateStatus": str(p.get("mergeStateStatus") or ""),
-            "checks": checks,
-        })
-        rec["checks_state"] = (
-            "fail" if any(c["state"] == "fail" for c in checks)
-            else "pending" if any(c["state"] == "pending" for c in checks)
-            else "ok" if checks else "none"
-        )
-        out.append(rec)
+        try:
+            number = _int_or_none(p.get("number"))
+            if number is None:
+                continue
+            rec = dict(p)
+            rollup = p.get("statusCheckRollup") or []
+            checks = []
+            if isinstance(rollup, list):
+                for c in rollup:
+                    if not isinstance(c, dict):
+                        continue
+                    name = str(c.get("name") or c.get("context") or "?")
+                    checks.append({"name": name, "state": check_state(c)})
+            rec.update({
+                "number": number,
+                "title": str(p.get("title") or ""),
+                "head": str(p.get("headRefName") or p.get("head") or ""),
+                "createdAt": str(p.get("createdAt") or ""),
+                "updatedAt": str(p.get("updatedAt") or ""),
+                "mergeStateStatus": str(p.get("mergeStateStatus") or ""),
+                "checks": checks,
+            })
+            rec["checks_state"] = (
+                "fail" if any(c["state"] == "fail" for c in checks)
+                else "pending" if any(c["state"] == "pending" for c in checks)
+                else "ok" if checks else "none"
+            )
+            out.append(rec)
+        except (TypeError, ValueError, AttributeError):
+            continue
     return out
 
 
@@ -161,16 +223,28 @@ def parse_issues(data) -> list[dict]:
     for i in data:
         if not isinstance(i, dict):
             continue
-        rec = dict(i)
-        labels = i.get("labels") or []
-        names = [str(l.get("name")) for l in labels if isinstance(l, dict) and l.get("name")]
-        rec.update({
-            "number": int(i.get("number") or 0),
-            "title": str(i.get("title") or ""),
-            "labels": labels,
-            "label_names": names,
-        })
-        out.append(rec)
+        try:
+            number = _int_or_none(i.get("number"))
+            if number is None:
+                continue
+            rec = dict(i)
+            labels = i.get("labels") or []
+            names = []
+            if isinstance(labels, list):
+                for l in labels:
+                    if isinstance(l, dict) and l.get("name"):
+                        names.append(str(l.get("name")))
+                    elif isinstance(l, str) and l:
+                        names.append(l)
+            rec.update({
+                "number": number,
+                "title": str(i.get("title") or ""),
+                "labels": labels,
+                "label_names": names,
+            })
+            out.append(rec)
+        except (TypeError, ValueError, AttributeError):
+            continue
     return out
 
 
@@ -198,11 +272,18 @@ def parse_outcomes(lines) -> list[dict]:
 
 
 def load_outcomes(path: Path) -> list[dict]:
-    """Читает файл исходов; отсутствие файла — не ошибка, пустой список."""
+    """Читает файл исходов; отсутствие файла — пустой список, сбой чтения — SourceUnavailable."""
     try:
         return parse_outcomes(path.read_text(errors="ignore"))
-    except OSError:
+    except FileNotFoundError:
         return []
+    except OSError as e:
+        raise SourceUnavailable("outcomes.jsonl", str(e)) from e
+
+
+def fetch_outcomes(path: Path) -> list[dict]:
+    """Синоним load_outcomes для единообразия fetch_* (ошибка чтения ≠ пусто)."""
+    return load_outcomes(path)
 
 
 def _finding(severity: str, kind: str, subject: str, reason: str) -> dict:
@@ -313,56 +394,59 @@ def _warn(msg: str) -> None:
 
 
 def fetch_threads(project: str) -> list[dict]:
+    src = "t3 thread list"
     try:
         r = run_cmd([t3_bin(), "thread", "list", "--project", project, "--json"], timeout=30)
     except (OSError, subprocess.TimeoutExpired) as e:
-        _warn(f"t3 thread list недоступен: {e}")
-        return []
+        raise SourceUnavailable(src, str(e)) from e
     if r.returncode != 0:
-        _warn(f"t3 thread list rc={r.returncode}: {(r.stderr or r.stdout or '').strip()[:200]}")
-        return []
+        raise SourceUnavailable(src, f"rc={r.returncode}: {(r.stderr or r.stdout or '').strip()[:200]}")
     try:
-        return parse_threads(json.loads(r.stdout or "[]"))
-    except ValueError:
-        _warn("t3 thread list вернул не JSON")
-        return []
+        data = json.loads(r.stdout or "[]")
+    except ValueError as e:
+        raise SourceUnavailable(src, "не JSON") from e
+    if not isinstance(data, list):
+        raise SourceUnavailable(src, "ожидался JSON-массив")
+    return parse_threads(data)
 
 
 def fetch_prs() -> list[dict]:
+    src = "gh pr list"
     cmd = ["gh", "pr", "list", "--state", "open", "--json",
            "number,title,headRefName,createdAt,updatedAt,mergeStateStatus,statusCheckRollup",
            "--limit", "100"]
     try:
         r = run_cmd(cmd, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as e:
-        _warn(f"gh pr list недоступен: {e}")
-        return []
+        raise SourceUnavailable(src, str(e)) from e
     if r.returncode != 0:
-        _warn(f"gh pr list rc={r.returncode}: {(r.stderr or '').strip()[:200]}")
-        return []
+        raise SourceUnavailable(src, f"rc={r.returncode}: {(r.stderr or r.stdout or '').strip()[:200]}")
     try:
-        return parse_prs(json.loads(r.stdout or "[]"))
-    except ValueError:
-        _warn("gh pr list вернул не JSON")
-        return []
+        data = json.loads(r.stdout or "[]")
+    except ValueError as e:
+        raise SourceUnavailable(src, "не JSON") from e
+    if not isinstance(data, list):
+        raise SourceUnavailable(src, "ожидался JSON-массив")
+    return parse_prs(data)
 
 
 def fetch_issues() -> list[dict]:
+    src = "gh issue list"
     cmd = ["gh", "issue", "list", "--state", "open", "--label", "agent:queue",
            "--json", "number,title,labels,createdAt,updatedAt", "--limit", "100"]
     try:
         r = run_cmd(cmd, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as e:
-        _warn(f"gh issue list недоступен: {e}")
-        return []
+        raise SourceUnavailable(src, str(e)) from e
     if r.returncode != 0:
-        _warn(f"gh issue list rc={r.returncode}: {(r.stderr or '').strip()[:200]}")
-        return []
+        raise SourceUnavailable(src, f"rc={r.returncode}: {(r.stderr or r.stdout or '').strip()[:200]}")
     try:
-        return parse_issues(json.loads(r.stdout or "[]"))
-    except ValueError:
-        _warn("gh issue list вернул не JSON")
-        return []
+        data = json.loads(r.stdout or "[]")
+    except ValueError as e:
+        raise SourceUnavailable(src, "не JSON") from e
+    if not isinstance(data, list):
+        raise SourceUnavailable(src, "ожидался JSON-массив")
+    return parse_issues(data)
 
 
 # ------------------------------------------------------------ форматирование
@@ -379,8 +463,8 @@ def format_status(threads: list[dict], prs: list[dict], issues: list[dict]) -> s
                   "|---|---|---|---|---|---|"]
         for t in sorted(threads, key=lambda x: str(x.get("updatedAt") or ""), reverse=True):
             prs_s = ",".join(f"#{n}" for n in t.get("prs") or []) or "—"
-            lines.append(f"| `{t.get('short', '—')}` | {t.get('status') or '—'} | "
-                         f"{t.get('model') or '—'} | {t.get('itemCount', 0)} | "
+            lines.append(f"| `{_md(t.get('short', '—'))}` | {_md(t.get('status') or '—')} | "
+                         f"{_md(t.get('model') or '—')} | {t.get('itemCount', 0)} | "
                          f"{_fmt_dt(t.get('updatedAt'))} | {prs_s} |")
     else:
         lines.append("_нет данных_")
@@ -389,17 +473,20 @@ def format_status(threads: list[dict], prs: list[dict], issues: list[dict]) -> s
     if prs:
         lines += ["| PR | ветка | merge | проверки | создан |", "|---|---|---|---|---|"]
         for p in prs:
-            checks = " ".join(f"{c['name']}:{c['state']}" for c in p.get("checks") or []) or "—"
-            lines.append(f"| #{p.get('number', '?')} {p.get('title', '')} | `{p.get('head') or '—'}` | "
-                         f"{p.get('mergeStateStatus') or '—'} | {checks} | {_fmt_dt(p.get('createdAt'))} |")
+            checks = " ".join(f"{_md(c['name'])}:{c['state']}"
+                              for c in p.get("checks") or []) or "—"
+            lines.append(f"| #{p.get('number', '?')} {_md(p.get('title', ''))} | "
+                         f"`{_md(p.get('head') or '—')}` | "
+                         f"{_md(p.get('mergeStateStatus') or '—')} | {checks} | "
+                         f"{_fmt_dt(p.get('createdAt'))} |")
     else:
         lines.append("_нет открытых PR_")
 
     lines += ["", f"## Очередь `agent:queue` ({len(issues)})"]
     if issues:
         for i in issues:
-            labels = ",".join(i.get("label_names") or [])
-            lines.append(f"- #{i.get('number')} {i.get('title', '')}"
+            labels = ",".join(_md(x) for x in (i.get("label_names") or []))
+            lines.append(f"- #{i.get('number')} {_md(i.get('title', ''))}"
                          + (f" [{labels}]" if labels else ""))
     else:
         lines.append("_очередь пуста_")
@@ -412,7 +499,7 @@ def format_audit(findings: list[dict]) -> str:
     lines = [f"Находки деградации: {len(findings)}"]
     for f in findings:
         lines.append(f"- [{f.get('severity', 'warn')}] `{f.get('kind', '?')}` "
-                     f"{f.get('subject', '')} — {f.get('reason', '')}")
+                     f"{_md(f.get('subject', ''))} — {_md(f.get('reason', ''))}")
     s = summarize(findings)
     lines.append(f"Итог: blocker {s['blocker']}, warn {s['warn']}, info {s['info']}")
     return "\n".join(lines)
@@ -431,7 +518,7 @@ def format_report(threads, prs, issues, findings, now=None) -> str:
         "## Сводка",
         "",
         f"- тредов: {len(threads)}"
-        + (f" ({', '.join(f'{k}: {v}' for k, v in sorted(statuses.items()))})" if threads else ""),
+        + (f" ({', '.join(f'{_md(k)}: {v}' for k, v in sorted(statuses.items()))})" if threads else ""),
         f"- открытых PR: {len(prs)}",
         f"- задач в очереди (`agent:queue`): {len(issues)}",
         f"- находок деградации: {s['total']} (blocker {s['blocker']}, warn {s['warn']})",
@@ -472,7 +559,10 @@ def delegate(title: str, task: str | Path, project: str | None = None,
         raise ValueError(f"пустая задача: {task}")
     cmd = [t3_bin(), "thread", "start", project,
            "--provider", provider, "--model", model, "--title", title, "-"]
-    r = run_cmd(cmd, input_text=text, timeout=120)
+    try:
+        r = run_cmd(cmd, input_text=text, timeout=120)
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"t3 thread start превысил таймаут {e.timeout} с") from e
     if r.returncode != 0:
         raise RuntimeError(f"t3 thread start rc={r.returncode}: {(r.stderr or r.stdout or '').strip()[:400]}")
     out = (r.stdout or "").strip()
@@ -518,6 +608,23 @@ def _add_thresholds(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--repeat-min", type=int, default=REPEAT_MIN)
 
 
+def _load_sources(project: str, outcomes_path: Path | None = None) -> tuple[dict, list[str]]:
+    """Собирает источники; недоступность любого — ошибка, а не пустой список."""
+    data: dict = {}
+    errors: list[str] = []
+    calls = [("threads", lambda: fetch_threads(project)),
+             ("prs", fetch_prs),
+             ("issues", fetch_issues)]
+    if outcomes_path is not None:
+        calls.append(("outcomes", lambda: fetch_outcomes(outcomes_path)))
+    for name, fn in calls:
+        try:
+            data[name] = fn()
+        except SourceUnavailable as e:
+            errors.append(str(e))
+    return data, errors
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Оркестратор: наблюдение, аудит, делегирование")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -550,7 +657,7 @@ def main(argv=None) -> int:
         try:
             res = delegate(args.title, args.task, args.project, args.model,
                            explicit_model=args.model is not None)
-        except (OSError, ValueError, RuntimeError) as e:
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as e:
             _warn(str(e))
             return 2
         if args.model is None and res["model"] != DEFAULT_MODEL:  # pragma: no cover
@@ -562,9 +669,12 @@ def main(argv=None) -> int:
         return 0
 
     if args.cmd == "status":
-        threads = fetch_threads(args.project)
-        prs = fetch_prs()
-        issues = fetch_issues()
+        data, errors = _load_sources(args.project)
+        if errors:
+            for e in errors:
+                _warn(e)
+            return 2
+        threads, prs, issues = data["threads"], data["prs"], data["issues"]
         if args.json:
             print(json.dumps({"threads": threads, "prs": prs, "issues": issues},
                              ensure_ascii=False, indent=2, default=str))
@@ -572,10 +682,13 @@ def main(argv=None) -> int:
             print(format_status(threads, prs, issues))
         return 0
 
-    threads = fetch_threads(args.project)
-    prs = fetch_prs()
-    issues = fetch_issues()
-    outcomes = load_outcomes(Path(args.outcomes))
+    data, errors = _load_sources(args.project, Path(args.outcomes))
+    if errors:
+        for e in errors:
+            _warn(e)
+        return 2
+    threads, prs, issues = data["threads"], data["prs"], data["issues"]
+    outcomes = data["outcomes"]
     findings = find_degradations(
         threads, prs, outcomes, issues,
         min_items=args.min_items, pr_stale_hours=args.pr_stale_hours,

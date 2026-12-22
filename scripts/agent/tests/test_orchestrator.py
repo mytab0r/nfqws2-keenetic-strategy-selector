@@ -64,6 +64,39 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(orch.parse_threads({"threads": data}), out)
         self.assertEqual(orch.parse_threads("bad"), [])
 
+    def test_parse_threads_tolerates_bad_items_and_fields(self):
+        data = [
+            {"threadId": "bad-items", "itemCount": {}},
+            "not-a-dict",
+            {"threadId": "good", "itemCount": "3.0",
+             "pullRequests": [{"number": {}}, {"number": "5"}]},
+        ]
+        out = orch.parse_threads(data)
+        self.assertEqual([t["id"] for t in out], ["good"])
+        self.assertEqual(out[0]["itemCount"], 3)
+        self.assertEqual(out[0]["prs"], [5])
+
+    def test_parse_prs_tolerates_bad_records(self):
+        data = [
+            {"number": "3.0", "statusCheckRollup": []},
+            {"number": {}},
+            {"number": 5, "statusCheckRollup": [
+                None,
+                {"name": "c|a\nb", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            ]},
+        ]
+        out = orch.parse_prs(data)
+        self.assertEqual([p["number"] for p in out], [3, 5])
+        self.assertEqual(out[1]["checks"], [{"name": "c|a\nb", "state": "ok"}])
+
+    def test_parse_issues_tolerates_bad_records(self):
+        data = [{"number": {}}, {"number": "7", "title": "t",
+                                 "labels": [{"name": "agent:queue"}, "x"]}]
+        out = orch.parse_issues(data)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["number"], 7)
+        self.assertEqual(out[0]["label_names"], ["agent:queue", "x"])
+
     def test_parse_prs_checks_states(self):
         data = [pr(statusCheckRollup=[
             {"name": "contracts", "status": "COMPLETED", "conclusion": "FAILURE"},
@@ -211,6 +244,24 @@ class FormatTest(unittest.TestCase):
         self.assertIn("2026-12-22 12:00 UTC", report)
         self.assertIn("thread_failed", report)
 
+    def test_markdown_escapes_pipes_and_newlines(self):
+        prs = orch.parse_prs([pr(number=1, title="a|b\nc", headRefName="task/x|y",
+                                 statusCheckRollup=[{"name": "chk|1\n2",
+                                                     "status": "COMPLETED",
+                                                     "conclusion": "SUCCESS"}])])
+        issues = orch.parse_issues([{"number": 2, "title": "q|r\ns",
+                                     "labels": [{"name": "a|b"}]}])
+        text = orch.format_status([], prs, issues)
+        self.assertIn("a\\|b c", text)
+        self.assertIn("task/x\\|y", text)
+        self.assertIn("chk\\|1 2:ok", text)
+        self.assertIn("q\\|r s", text)
+        self.assertIn("a\\|b", text)
+        findings = [orch._finding("warn", "k", "s|t\nu", "r|1\n2")]
+        audit_text = orch.format_audit(findings)
+        self.assertIn("s\\|t u", audit_text)
+        self.assertIn("r\\|1 2", audit_text)
+
 
 class CliTest(unittest.TestCase):
     def test_status_cli_uses_fetchers(self):
@@ -252,6 +303,45 @@ class CliTest(unittest.TestCase):
         payload = json.loads(buf.getvalue())
         self.assertEqual(rc, 1)
         self.assertEqual(payload["findings"][0]["kind"], "thread_failed")
+
+    def test_source_unavailable_fails_closed(self):
+        def boom():
+            raise orch.SourceUnavailable("gh pr list", "rc=1: boom")
+
+        for argv in (["status", "--project", "p"],
+                     ["audit", "--project", "p"],
+                     ["report", "--project", "p"]):
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(orch, "fetch_threads", return_value=[]), \
+                 mock.patch.object(orch, "fetch_prs", side_effect=boom), \
+                 mock.patch.object(orch, "fetch_issues", return_value=[]), \
+                 mock.patch.object(orch, "load_outcomes", return_value=[]), \
+                 redirect_stdout(out), redirect_stderr(err):
+                rc = orch.main(argv)
+            self.assertEqual(rc, 2, argv)
+            self.assertIn("источник недоступен: gh pr list", err.getvalue())
+            self.assertEqual(out.getvalue(), "")
+
+    def test_fetch_threads_rc_error_raises_source_unavailable(self):
+        cp = subprocess.CompletedProcess(["t3"], 1, "", "нет сервера")
+        with mock.patch.object(orch, "run_cmd", return_value=cp):
+            with self.assertRaises(orch.SourceUnavailable) as ctx:
+                orch.fetch_threads("p")
+        self.assertIn("источник недоступен: t3 thread list", str(ctx.exception))
+
+    def test_fetch_non_json_raises_source_unavailable(self):
+        cp = subprocess.CompletedProcess(["gh"], 0, "not json", "")
+        with mock.patch.object(orch, "run_cmd", return_value=cp):
+            with self.assertRaises(orch.SourceUnavailable):
+                orch.fetch_prs()
+            with self.assertRaises(orch.SourceUnavailable):
+                orch.fetch_issues()
+
+    def test_outcomes_missing_ok_unreadable_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(orch.fetch_outcomes(Path(td) / "absent.jsonl"), [])
+            with self.assertRaises(orch.SourceUnavailable):
+                orch.fetch_outcomes(Path(td))
 
 
 class DelegateTest(unittest.TestCase):
@@ -326,6 +416,24 @@ class DelegateTest(unittest.TestCase):
                                    return_value=self._cp(rc=1, stderr="boom")):
                 with self.assertRaises(RuntimeError):
                     orch.delegate("T", task, project="p")
+
+    def test_delegate_timeout_is_clear_error_and_cli_rc2(self):
+        with tempfile.TemporaryDirectory() as td:
+            task = Path(td) / "task.md"
+            task.write_text("x")
+            err = subprocess.TimeoutExpired(cmd=["t3"], timeout=120)
+            with mock.patch.object(orch.subprocess, "run", side_effect=err):
+                with self.assertRaises(RuntimeError) as ctx:
+                    orch.delegate("T", task, project="p")
+            self.assertIn("таймаут", str(ctx.exception))
+            out, errbuf = io.StringIO(), io.StringIO()
+            with mock.patch.object(orch.subprocess, "run", side_effect=err), \
+                 redirect_stdout(out), redirect_stderr(errbuf):
+                rc = orch.main(["delegate", "--title", "T", "--task", str(task),
+                                "--project", "p"])
+        self.assertEqual(rc, 2)
+        self.assertIn("таймаут", errbuf.getvalue())
+        self.assertNotIn("Traceback", errbuf.getvalue())
 
     def test_cli_delegate_prints_id_and_link(self):
         with tempfile.TemporaryDirectory() as td:

@@ -42,7 +42,10 @@ python3 scripts/agent/orchestrator.py delegate --title "Заголовок" --ta
 Пороги переопределяются флагами `audit`/`report`: `--pr-stale-hours`,
 `--running-stale-min`, `--min-items`, `--repeat-min`, `--outcomes`.
 `audit` возвращает 0 при отсутствии находок и 1 при наличии; `--json` даёт
-`{"generated_at", "findings": [...], "summary"}`.
+`{"generated_at", "findings": [...], "summary"}`. Недоступный источник (rc≠0,
+не-JSON, ошибка чтения) не превращается в «пусто»: `status`/`audit`/`report`
+пишут `источник недоступен: <name>` и завершаются кодом 2 (отсутствие файла
+`outcomes.jsonl` по-прежнему означает пустой список).
 
 ## Ритм запуска
 

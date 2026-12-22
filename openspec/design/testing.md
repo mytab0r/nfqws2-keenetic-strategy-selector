@@ -10,7 +10,7 @@
 | Уровень | Что проверяет | Где и чем запускается |
 |---|---|---|
 | Unit (герметичные) | чистая логика без ОС/сети: `nfqws2-core`, `nfqws2-store`, `nfqws2-awg-rules` | `cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules` (C10, ci job `rust`) |
-| Unit в крейтах панели | `awg-profile`, `config`, `panel` и др.; часть требует реального NFQUEUE/iptables/netns | `cargo test --workspace --locked --offline` в `test-host` (self-hosted, `.github/workflows/compact.yml`); известные средовые падения — `docs/ci-known-failures.md` |
+| Unit в крейтах панели | `awg-profile`, `config`, `panel` и др.; часть требует реального NFQUEUE/iptables/netns | `cargo test --workspace --locked --offline` в `test-host` (`ubuntu-latest`, `.github/workflows/compact.yml`); известные средовые падения — `docs/ci-known-failures.md` |
 | Подставной раннер (моки) | поведение команд роутера без запуска утилит | реализация `nfqws2_router_command::Runner` в тестах (`System`, `KernelMock`, тестовые `Runner` в `awg-profile`/`awg-rules`); фикстуры `/sys`, `/proc` во временных каталогах |
 | Интеграция процесса панели | HTTP API, сборка, изоляция состояния, запуск/остановка | `scripts/test-rust-panel.py`, `scripts/test-rust-runs.py`, `scripts/test-rust-tgws.py`, `scripts/test-rust-full.py` (в `test-host` с таймаутами и дедлайном чтения stderr) |
 | Упаковка | фиды, скрипты установки/обновления, bootstrap | `scripts/test-compact-feed.py`, `packaging/test-*.sh`, `scripts/test-install-site.py`; в `test-host`/`install-site` |

@@ -22,6 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from hygiene import has_research_section  # noqa: E402
 
 def has_open_status(text: str) -> bool:
     """Маркдаун-устойчиво: `STATUS: OPEN` и `- **STATUS:** OPEN` (шаблон E-*)."""
@@ -128,6 +130,11 @@ def audit_openspec() -> None:
     if not base.is_dir():
         return
     for d in sorted(p for p in base.iterdir() if p.is_dir()):
+        plans = [d / n for n in ("proposal.md", "design.md") if (d / n).is_file()]
+        if plans and not any(has_research_section(p.read_text(errors="ignore")) for p in plans):
+            add(f"openspec.no_research.{d.name}", "process", "warn", f"openspec/changes/{d.name}",
+                "В change-плане нет раздела «Рассмотренные варианты» (docs/research-policy.md): "
+                "не видно, проверялись ли готовые решения.", "planner")
         t = d / "tasks.md"
         if not t.is_file():
             continue

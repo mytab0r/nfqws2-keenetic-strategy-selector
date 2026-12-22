@@ -15,6 +15,7 @@
   C15 авторство коммитов владельца (warning)
   C16 отслеживаемые данные с роутера (warning до чистки)
   C17 пакеты задач не отправляют исполнителя в ресёрч
+  C20 изменённый change-план содержит раздел «Рассмотренные варианты»
 """
 from __future__ import annotations
 
@@ -288,6 +289,38 @@ def check_openspec() -> None:
         ok("C13", "структура openspec/changes корректна")
 
 
+RESEARCH_SECTION = re.compile(
+    r"(?im)^(?:#{1,6}\s*|\*\*)(?:[0-9]+[.)]\s*)?"
+    r"(?:рассмотренн\w*\s+вариант\w*|альтернатив\w*|варианты\s+и\s+выбор|alternatives?)\b"
+)
+PLAN_FILE = re.compile(r"^openspec/changes/([^/]+)/(proposal|design)\.md$")
+
+
+def has_research_section(text: str) -> bool:
+    return bool(RESEARCH_SECTION.search(text))
+
+
+def research_violations(root: Path, files: list[str]) -> list[str]:
+    """Slug-и change-планов из files, где ни proposal.md, ни design.md не
+    содержат раздела о рассмотренных вариантах (C20)."""
+    bad = []
+    for slug in sorted({m.group(1) for f in files if (m := PLAN_FILE.match(f))}):
+        d = root / "openspec" / "changes" / slug
+        plans = [d / name for name in ("proposal.md", "design.md") if (d / name).is_file()]
+        if not any(has_research_section(p.read_text(errors="ignore")) for p in plans):
+            bad.append(slug)
+    return bad
+
+
+def check_research(files: list[str]) -> None:
+    bad = research_violations(ROOT, files)
+    if bad:
+        err("C20", "в изменённых change-планах нет раздела «Рассмотренные варианты»: "
+            + ", ".join(bad[:4]) + " — см. docs/research-policy.md")
+    else:
+        ok("C20", "раздел о рассмотренных вариантах в изменённых change-планах есть")
+
+
 AI_ATTR = re.compile(r"(Co-Authored-By:|Generated with|Created by Claude|noreply@anthropic\.com|🤖)", re.I)
 
 
@@ -336,6 +369,7 @@ def main() -> int:
     check_changelog(files)
     check_tasks()
     check_openspec()
+    check_research(files)
     check_commit_messages(base)
 
     print()

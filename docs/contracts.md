@@ -1,5 +1,7 @@
 # Контракты репозитория
 
+Паспорт проекта и карта документов — `PROJECT.md`.
+
 Машиночитаемый список инвариантов. У каждого — ID, формулировка и **проверка**
 (команда, которая падает при нарушении). Контракт без проверки — не контракт.
 Гейт `scripts/agent/check.sh` исполняет всё, что помечено ✔.
@@ -26,6 +28,7 @@
 | C18 | PR мержится только автоматически и только при зелёном гейте (`rust`+`frontend`+`contracts`+`test` на `n2s`, все проверки на `main`); ручной мерж не требуется, отсутствующая проверка = не мержим | `.github/workflows/automerge.yml` ✔ | нет |
 | C19 | Ревью автоматическое (`scripts/agent/review.py`): self-review `SELF_REVIEW:`, scope/allowed_paths (раннер всегда; CI — если есть `agents/tasks/<slug>.md`), evidence red→green, `check.sh --fast` | `review.py` + `test_review_gate_*` ✔ | нет |
 | C19 | Пул агентов работает только в отдельных worktree `worktrees/slot-N`; главное дерево — территория сессий, задачи в пересекающихся областях одновременно не берутся | `autonomy.py` (flock слотов + `conflicting()`) ✔ | нет |
+| C20 | Изменённый change-план (`openspec/changes/<slug>/{proposal,design}.md` из diff) содержит раздел «Рассмотренные варианты» (или аналог: «Альтернативы», «Варианты и выбор», «Alternatives»); старые планы без раздела — warn в `audit.py` (`openspec.no_research.<slug>`) | `hygiene.py` (diff) ✔ + `audit.py` (warn) | нет |
 
 ## Инварианты данных панели (проверяются на устройстве, не в CI)
 

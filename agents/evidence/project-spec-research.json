@@ -1,0 +1,14 @@
+{
+  "task": "project-spec-research",
+  "cmd": "python3 -c \"import sys,tempfile,pathlib; sys.path.insert(0,\\\"scripts/agent\\\"); import hygiene; t=tempfile.TemporaryDirectory(); r=pathlib.Path(t.name); d=r/\\\"openspec/changes/demo\\\"; d.mkdir(parents=True); (d/\\\"proposal.md\\\").write_text(\\\"# c\\\\n\\\"); assert hygiene.research_violations(r,[\\\"openspec/changes/demo/proposal.md\\\"])==[\\\"demo\\\"]; print(\\\"C20 ok\\\")\"",
+  "base_rev": "55ad8bd3c967e9b46bec49e47014258557feebb9",
+  "head_rev": "d21fc1e9adfb0834ca46584e85844aecab48da73",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nAttributeError: module 'hygiene' has no attribute 'research_violations'\n",
+  "green_log_tail": "C20 ok\n",
+  "generated_at": "2026-12-22T21:44:12Z",
+  "self_review": "Проверены границы (только docs/MD/openspec/scripts agent/tests, без legacy-Go и generated), тест C20 красный на базе и зелёный на ветке, контракты C1–C20, секретов нет."
+}

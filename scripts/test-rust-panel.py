@@ -154,7 +154,7 @@ def check(args, scratch):
             assert json.load(response)["status"] == "restarting"
         # Graceful shutdown may spend up to 8s in iptables/nfqueue cleanup on a
         # hosted runner, so keep polling past that deadline.
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             try:
                 with http.open(location + "/api/dnsserver", timeout=4) as response:

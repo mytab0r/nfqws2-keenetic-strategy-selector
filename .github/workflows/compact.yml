@@ -153,12 +153,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/n2s-modules/strategies" "$RUNNER_TEMP/n2s-modules/runs"
           cp target/release/nfqws2-strategies "$RUNNER_TEMP/n2s-modules/strategies/"
           cp target/release/nfqws2-runs "$RUNNER_TEMP/n2s-modules/runs/"
-          N2S_MODULE_DIR="$RUNNER_TEMP/n2s-modules" cargo test -p nfqws2-strategy --locked --no-default-features --features compact
-          python3 scripts/test-rust-tgws.py target/release/nfqws2-strategy
-          python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy
-          cargo build --locked --release -p nfqws2-strategy --no-default-features --features compact
-          python3 scripts/test-rust-panel.py --panel target/release/nfqws2-strategy --runs target/release/nfqws2-runs
-          python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy --worker target/release/nfqws2-runs
+          timeout 600 env N2S_MODULE_DIR="$RUNNER_TEMP/n2s-modules" cargo test -p nfqws2-strategy --locked --no-default-features --features compact
+          timeout 120 python3 scripts/test-rust-tgws.py target/release/nfqws2-strategy
+          timeout 180 python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy
+          timeout 600 cargo build --locked --release -p nfqws2-strategy --no-default-features --features compact
+          timeout 180 python3 scripts/test-rust-panel.py --panel target/release/nfqws2-strategy --runs target/release/nfqws2-runs
+          timeout 180 python3 scripts/test-rust-runs.py --panel target/release/nfqws2-strategy --worker target/release/nfqws2-runs
 
   test-arm64:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'

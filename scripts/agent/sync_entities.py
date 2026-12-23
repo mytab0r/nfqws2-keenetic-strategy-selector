@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-STATE = Path(os.environ.get("N2S_STATE", "/mnt/data/n2s-lab/agent-state"))
+STATE = Path(os.environ.get("N2S_STATE", "/mnt/data/n2s-lab/agent-state"))  # machine-scan: allow — STATE раннера
 MANAGED_START = "<!-- n2s:managed:start -->"
 MANAGED_END = "<!-- n2s:managed:end -->"
 TASK_RE = re.compile(r"^- \[([ xX])\]\s+(\d+\.\d+)\s+(.*)$")

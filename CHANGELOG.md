@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### mihomo
+
+- Новый Rust-крейт `nfqws2-mihomo` (пункт 1.1 change `mihomo-rust`): поиск
+  бинарника `mihomo`, затем `mihomo-rs` (PATH и `/opt/sbin`, `/opt/bin`),
+  разбор версии из `mihomo -v`, проверка процесса по `/proc/<pid>`, клиент
+  control API `/version` (TCP и unix-socket) и явная ошибка `MihomoNotFound`.
+
 ### AWG и маршрутизация
 
 - Единый проход `wg show` для списка и detail: кэш `DumpCache` (TTL 30с, ключ по

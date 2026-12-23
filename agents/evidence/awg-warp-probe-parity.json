@@ -1,0 +1,13 @@
+{
+  "task": "awg-warp-probe-parity",
+  "cmd": "cargo test --locked -p nfqws2-awg-profile --lib -- uapi_message_never_emits_listen_port warp_endpoint_candidates_order",
+  "base_rev": "26b65a1",
+  "head_rev": "6df0f7a30b9dda5a0d5b48e12df50117a5068576",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "base (origin/n2s) files: compile errors E0061 — new parity behaviour absent; tests fail red",
+  "green_log_tail": "running 2 tests ... ok; test result: ok. 2 passed",
+  "self_review": "проверено: cargo fmt --check, cargo clippy --all-targets -D warnings и полный check.sh зелёные после rebase на origin/n2s; изменены только rust/awg-profile, CHANGELOG, openspec/changes/rust-awg-engine/tasks.md; legacy Go не тронут; секретов нет; CHANGELOG исправлен на реальную команду ip route add"
+}

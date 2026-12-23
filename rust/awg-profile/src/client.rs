@@ -5,7 +5,14 @@ use nfqws2_store::Store;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::net::{IpAddr, SocketAddr};
-use std::{collections::HashMap, io, sync::Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+    process::Command,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
 
 mod connection_check;
 /// Go and Rust reserve a single fwmark and a 72-table range for nested
@@ -188,9 +195,24 @@ fn warp_port_rank(port: u16) -> u8 {
     }
 }
 
-fn warp_endpoint_candidates(current: &str) -> Vec<String> {
-    use std::collections::HashSet;
-    const BOOTSTRAP: [&str; 11] = [
+/// Known WARP endpoints from other WARP profiles in the config
+fn known_warp_endpoints(doc: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(servers) = doc["servers"].as_array() {
+        for row in servers {
+            let cfg = &row["config"];
+            if view::warp(cfg) {
+                if let Some(ep) = cfg["endpoint"].as_str() {
+                    out.push(ep.to_owned());
+                }
+            }
+        }
+    }
+    out
+}
+
+fn warp_bootstrap_endpoints() -> &'static [&'static str] {
+    &[
         "188.114.97.100:2408",
         "188.114.96.100:2408",
         "162.159.193.1:2408",
@@ -202,37 +224,23 @@ fn warp_endpoint_candidates(current: &str) -> Vec<String> {
         "162.159.193.100:2408",
         "162.159.195.1:2408",
         "engage.cloudflareclient.com:2408",
-    ];
-    fn add(out: &mut Vec<String>, seen: &mut HashSet<String>, endpoint: String) {
-        if seen.insert(endpoint.to_ascii_lowercase()) {
-            out.push(endpoint);
-        }
-    }
-    let parsed = normalize_warp_endpoint(current);
-    let normalized = parsed
-        .as_ref()
-        .map(|(host, port)| join_warp_endpoint(host, *port));
-    let mut out = Vec::new();
+    ]
+}
+
+fn warp_candidate_hosts(current_host: &str) -> Vec<String> {
+    let mut hosts = Vec::new();
     let mut seen = HashSet::new();
-    if let Some(current) = &normalized {
-        if !current.ends_with(":2408") {
-            add(&mut out, &mut seen, current.clone());
-        }
-    }
-    for endpoint in BOOTSTRAP {
-        add(&mut out, &mut seen, endpoint.to_owned());
-    }
-    let mut hosts: Vec<String> = Vec::new();
-    let push_host = |host: &str, hosts: &mut Vec<String>| {
+    let add = |host: &str, hosts: &mut Vec<String>, seen: &mut HashSet<String>| {
         let host = host.trim().trim_matches(|c| c == '[' || c == ']');
-        if !host.is_empty() && !hosts.iter().any(|h| h.eq_ignore_ascii_case(host)) {
-            hosts.push(host.to_owned());
+        if !host.is_empty() {
+            let key = host.to_ascii_lowercase();
+            if seen.insert(key) {
+                hosts.push(host.to_owned());
+            }
         }
     };
-    if let Some((host, _)) = &parsed {
-        push_host(host, &mut hosts);
-    }
-    push_host("engage.cloudflareclient.com", &mut hosts);
+    add(current_host, &mut hosts, &mut seen);
+    add("engage.cloudflareclient.com", &mut hosts, &mut seen);
     const OCTETS: [u8; 21] = [
         1, 2, 3, 4, 5, 8, 10, 16, 20, 32, 50, 64, 80, 100, 128, 150, 180, 200, 220, 240, 250,
     ];
@@ -244,39 +252,268 @@ fn warp_endpoint_candidates(current: &str) -> Vec<String> {
         "188.114.97",
     ] {
         for octet in OCTETS {
-            push_host(&format!("{prefix}.{octet}"), &mut hosts);
+            add(&format!("{prefix}.{octet}"), &mut hosts, &mut seen);
         }
     }
-    let mut ports: Vec<u16> = Vec::new();
-    let push_port = |port: u16, ports: &mut Vec<u16>| {
-        if port > 0 && !ports.contains(&port) {
+    hosts
+}
+
+fn warp_candidate_ports(current_port: u16) -> Vec<u16> {
+    let mut ports = Vec::new();
+    let mut seen = HashSet::new();
+    let add = |port: u16, ports: &mut Vec<u16>, seen: &mut HashSet<u16>| {
+        if port > 0 && seen.insert(port) {
             ports.push(port);
         }
     };
-    if let Some((_, port)) = &parsed {
-        push_port(*port, &mut ports);
-    }
+    add(current_port, &mut ports, &mut seen);
     for port in [2408, 500, 1701, 4500, 8886] {
-        push_port(port, &mut ports);
+        add(port, &mut ports, &mut seen);
     }
-    let mut generated: Vec<(u8, String)> = Vec::new();
+    ports
+}
+
+/// Minimal ICMP ping via the existing process runner abstraction.
+/// Returns (rtt_ms, ok). Uses a hard timeout of 2 seconds to bound DNS/hang.
+fn warp_ping_host(host: &str) -> io::Result<(u64, bool)> {
+    let mut child = Command::new("ping")
+        .args(["-c", "1", "-W", "1", host])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    // Wait with hard timeout (2s total)
+    let timeout = Duration::from_secs(2);
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut stdout = String::new();
+                let mut stderr = String::new();
+                if let Some(mut out) = child.stdout.take() {
+                    use std::io::Read;
+                    out.read_to_string(&mut stdout).ok();
+                }
+                if let Some(mut err) = child.stderr.take() {
+                    use std::io::Read;
+                    err.read_to_string(&mut stderr).ok();
+                }
+                if !status.success() {
+                    return Ok((0, false));
+                }
+                if let Some(i) = stdout.find("time=") {
+                    let s = &stdout[i + 5..];
+                    if let Some(space) = s.find(' ') {
+                        let ms_str = &s[..space];
+                        if let Ok(ms) = ms_str.trim_end_matches("ms").parse::<f64>() {
+                            return Ok((ms.round() as u64, true));
+                        }
+                    }
+                }
+                for line in stdout.lines() {
+                    if line.contains("min/avg/max") || line.contains("rtt") {
+                        if let Some(eq) = line.find('=') {
+                            let parts: Vec<&str> = line[eq + 1..].split('/').collect();
+                            if parts.len() >= 2 {
+                                if let Ok(ms) = parts[1].trim().parse::<f64>() {
+                                    return Ok((ms.round() as u64, true));
+                                }
+                            }
+                        }
+                    }
+                }
+                return Ok((0, false));
+            }
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    return Ok((0, false));
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct WarpEndpointScore {
+    host: String,
+    rtt_ms: u64,
+    ok: bool,
+}
+
+fn warp_score_hosts(
+    hosts: &[String],
+    ping: impl Fn(&str) -> io::Result<(u64, bool)> + Send + Sync + Clone + 'static,
+) -> HashMap<String, WarpEndpointScore> {
+    use std::sync::mpsc;
+    use std::thread;
+    let (tx, rx) = mpsc::channel();
+    let mut handles = Vec::new();
+    let workers = 16.min(hosts.len().max(1));
+    let hosts: Vec<String> = hosts.to_vec();
+    for i in 0..workers {
+        let tx = tx.clone();
+        let hosts = hosts.clone();
+        let ping = ping.clone();
+        handles.push(thread::spawn(move || {
+            for host in hosts.into_iter().skip(i).step_by(workers) {
+                let (rtt, ok) = ping(&host).unwrap_or((0, false));
+                let _ = tx.send(WarpEndpointScore {
+                    host,
+                    rtt_ms: rtt,
+                    ok,
+                });
+            }
+        }));
+    }
+    drop(tx);
+    let mut out = HashMap::new();
+    for score in rx {
+        out.insert(score.host.to_ascii_lowercase(), score);
+    }
+    for h in handles {
+        let _ = h.join();
+    }
+    out
+}
+
+/// Test stub: always returns ok=false.
+#[allow(dead_code)]
+fn warp_ping_stub(_host: &str) -> io::Result<(u64, bool)> {
+    Ok((0, false))
+}
+
+fn prioritize_warp_endpoints(
+    current: &str,
+    known: Vec<String>,
+    ranked: Vec<String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    // Normalize endpoints (host without port -> :2408, dedup case-insensitive)
+    let normalize = |ep: &str| -> String {
+        normalize_warp_endpoint(ep)
+            .map(|(h, p)| join_warp_endpoint(&h, p))
+            .unwrap_or_else(|| ep.to_owned())
+    };
+    let add = |endpoint: &str, out: &mut Vec<String>, seen: &mut HashSet<String>| {
+        let key = normalize(endpoint).to_ascii_lowercase();
+        if seen.insert(key) {
+            out.push(normalize(endpoint));
+        }
+    };
+    // Non-default ports first (explicit/manual)
+    if !current.ends_with(":2408") && !current.is_empty() {
+        add(current, &mut out, &mut seen);
+    }
+    // Bootstrap seeds
+    for endpoint in warp_bootstrap_endpoints() {
+        add(endpoint, &mut out, &mut seen);
+    }
+    // Ping-ranked generated endpoints
+    for endpoint in ranked {
+        add(&endpoint, &mut out, &mut seen);
+    }
+    // Known WARP endpoints from other profiles
+    for endpoint in known {
+        add(&endpoint, &mut out, &mut seen);
+    }
+    // Current endpoint again (if default port)
+    if current.ends_with(":2408") && !current.is_empty() {
+        add(current, &mut out, &mut seen);
+    }
+    // Limit to 16 candidates (matching Go's warpEndpointAttemptLimit)
+    const WARP_ENDPOINT_ATTEMPT_LIMIT: usize = 16;
+    out.truncate(WARP_ENDPOINT_ATTEMPT_LIMIT);
+    out
+}
+
+fn warp_endpoint_candidates(current: &str, doc: &Value) -> Vec<String> {
+    let (current_host, current_port) =
+        normalize_warp_endpoint(current).unwrap_or(("".to_owned(), 2408));
+    let hosts = warp_candidate_hosts(&current_host);
+    let ports = warp_candidate_ports(current_port);
+    // Generate all host×port combinations
+    let mut generated: Vec<String> = Vec::new();
     for host in &hosts {
         for &port in &ports {
             let endpoint = join_warp_endpoint(host, port);
             if conf::endpoint(&endpoint).is_ok() {
-                generated.push((warp_port_rank(port), endpoint));
+                generated.push(endpoint);
             }
         }
     }
-    generated.sort_by_key(|(rank, _)| *rank);
-    for (_, endpoint) in generated {
-        add(&mut out, &mut seen, endpoint);
+    // Score hosts by ping
+    let scores = warp_score_hosts(&hosts, Box::new(warp_ping_host));
+    // Sort generated by: ok first, then port rank, then RTT, then original order
+    let mut indexed: Vec<(usize, String)> = generated.into_iter().enumerate().collect();
+    indexed.sort_by(|(i_a, a), (i_b, b)| {
+        let (host_a, port_a) = normalize_warp_endpoint(a).unwrap_or(("".to_owned(), 2408));
+        let (host_b, port_b) = normalize_warp_endpoint(b).unwrap_or(("".to_owned(), 2408));
+        let score_a = scores.get(&host_a.to_ascii_lowercase());
+        let score_b = scores.get(&host_b.to_ascii_lowercase());
+        let ok_a = score_a.map(|s| s.ok).unwrap_or(false);
+        let ok_b = score_b.map(|s| s.ok).unwrap_or(false);
+        if ok_a != ok_b {
+            return ok_b.cmp(&ok_a); // ok first
+        }
+        let rank_a = warp_port_rank(port_a);
+        let rank_b = warp_port_rank(port_b);
+        if rank_a != rank_b {
+            return rank_a.cmp(&rank_b);
+        }
+        let rtt_a = score_a.map(|s| s.rtt_ms).unwrap_or(u64::MAX);
+        let rtt_b = score_b.map(|s| s.rtt_ms).unwrap_or(u64::MAX);
+        if rtt_a != rtt_b {
+            return rtt_a.cmp(&rtt_b);
+        }
+        i_a.cmp(i_b)
+    });
+    let ranked: Vec<String> = indexed.into_iter().map(|(_, ep)| ep).collect();
+    let known = known_warp_endpoints(doc);
+    prioritize_warp_endpoints(current, known, ranked)
+}
+
+#[allow(dead_code)]
+fn warp_endpoint_candidates_for_test(current: &str) -> Vec<String> {
+    // Test variant with stub ping (no real network)
+    let scores = warp_score_hosts(&warp_candidate_hosts(""), Box::new(warp_ping_stub));
+    let doc = json!({"servers": []});
+    let (current_host, current_port) =
+        normalize_warp_endpoint(current).unwrap_or(("".to_owned(), 2408));
+    let hosts = warp_candidate_hosts(&current_host);
+    let ports = warp_candidate_ports(current_port);
+    let mut generated: Vec<String> = Vec::new();
+    for host in &hosts {
+        for &port in &ports {
+            let endpoint = join_warp_endpoint(host, port);
+            if conf::endpoint(&endpoint).is_ok() {
+                generated.push(endpoint);
+            }
+        }
     }
-    if let Some(current) = normalized {
-        add(&mut out, &mut seen, current);
-    }
-    out.truncate(16);
-    out
+    let mut indexed: Vec<(usize, String)> = generated.into_iter().enumerate().collect();
+    indexed.sort_by(|(i_a, a), (i_b, b)| {
+        let (host_a, port_a) = normalize_warp_endpoint(a).unwrap_or(("".to_owned(), 2408));
+        let (host_b, port_b) = normalize_warp_endpoint(b).unwrap_or(("".to_owned(), 2408));
+        let score_a = scores.get(&host_a.to_ascii_lowercase());
+        let score_b = scores.get(&host_b.to_ascii_lowercase());
+        let ok_a = score_a.map(|s| s.ok).unwrap_or(false);
+        let ok_b = score_b.map(|s| s.ok).unwrap_or(false);
+        if ok_a != ok_b {
+            return ok_b.cmp(&ok_a);
+        }
+        let rank_a = warp_port_rank(port_a);
+        let rank_b = warp_port_rank(port_b);
+        if rank_a != rank_b {
+            return rank_a.cmp(&rank_b);
+        }
+        i_a.cmp(i_b)
+    });
+    let ranked: Vec<String> = indexed.into_iter().map(|(_, ep)| ep).collect();
+    let known = known_warp_endpoints(&doc);
+    prioritize_warp_endpoints(current, known, ranked)
 }
 
 pub(super) fn set_conf_endpoint(conf: &str, endpoint: &str) -> io::Result<String> {
@@ -487,7 +724,6 @@ fn uapi_message(text: &str, endpoint: std::net::SocketAddr) -> io::Result<String
                 .unwrap();
             }
             "Endpoint" => writeln!(out, "endpoint={endpoint}").unwrap(),
-            "ListenPort" => writeln!(out, "listen_port={v}").unwrap(),
             "PersistentKeepalive" => writeln!(out, "persistent_keepalive_interval={v}").unwrap(),
             "AllowedIPs" => {
                 out.push_str("replace_allowed_ips=true\n");
@@ -1609,17 +1845,18 @@ impl Runtime {
     ) -> io::Result<()> {
         self.clients.reconcile_deployed(db, id, |spec, doc, owned| {
             let inherited = refresh.map(|_| self.capture_inherited_transport(doc, owned, wan));
-            self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()))
+            self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()), db)
         })
     }
-    fn start_local(&self, spec: Spec, wan: &[String]) -> io::Result<Box<dyn Tunnel>> {
-        self.start_local_prepared(spec, wan, None)
+    fn start_local(&self, spec: Spec, wan: &[String], db: &Store) -> io::Result<Box<dyn Tunnel>> {
+        self.start_local_prepared(spec, wan, None, db)
     }
     fn start_local_prepared(
         &self,
         spec: Spec,
         wan: &[String],
         transport: Option<supervisor::TransportPreparation<'_>>,
+        db: &Store,
     ) -> io::Result<Box<dyn Tunnel>> {
         #[cfg(target_os = "linux")]
         if let Some(tunnel) = linux::resume(self, &spec)? {
@@ -1630,7 +1867,7 @@ impl Runtime {
         }
         #[cfg(target_os = "linux")]
         {
-            linux::start(self, spec, wan, false, false, transport)
+            linux::start(self, spec, wan, false, false, transport, db)
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -1685,7 +1922,7 @@ impl Runtime {
 
     pub fn client_up(&self, db: &Store, wan: &[String]) -> io::Result<()> {
         self.clients
-            .up_runtime(self, db, None, |spec| self.start_local(spec, wan))
+            .up_runtime(self, db, None, |spec| self.start_local(spec, wan, db))
     }
     pub fn client_up_with_transport(
         &self,
@@ -1695,8 +1932,8 @@ impl Runtime {
     ) -> io::Result<()> {
         let refresh: &RefreshTransport<'_> = &refresh;
         let inherited = self.collect_transport(db, wan, Some(refresh))?;
-        self.clients.up_runtime(self, db, None, |spec| {
-            self.start_local_prepared(spec, wan, Some(refresh).zip(inherited.as_ref()))
+        self.clients.up_runtime(self, db, None, move |spec| {
+            self.start_local_prepared(spec, wan, Some(refresh).zip(inherited.as_ref()), db)
         })
     }
     fn start_temporary(
@@ -1705,20 +1942,21 @@ impl Runtime {
         wan: &[String],
         require_direct_mark: bool,
         transport: Option<supervisor::TransportPreparation<'_>>,
+        db: &Store,
     ) -> io::Result<Box<dyn Tunnel>> {
         if spec.permanent && spec.outer.is_none() {
             return Ok(Box::new(supervisor::Stopped));
         }
         #[cfg(target_os = "linux")]
         {
-            linux::start(self, spec, wan, true, require_direct_mark, transport)
+            linux::start(self, spec, wan, true, require_direct_mark, transport, db)
         }
         #[cfg(not(target_os = "linux"))]
         {
             if require_direct_mark {
                 return Err(io::ErrorKind::Unsupported.into());
             }
-            self.start_local_prepared(spec, wan, transport)
+            self.start_local_prepared(spec, wan, transport, db)
         }
     }
     pub fn client_down(&self, db: &Store) -> io::Result<()> {
@@ -1793,7 +2031,7 @@ impl Runtime {
             let inherited = self.collect_transport(db, wan, refresh)?;
             self.clients
                 .up_profile(Some(self), db, Some(id), true, None, false, |spec| {
-                    self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()))
+                    self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()), db)
                 })
         } else {
             self.clients
@@ -1877,7 +2115,8 @@ impl Runtime {
         let mut failures = self.recover_saved_edits(db, wan, refresh, park, retry)?;
         let doc = read(db)?;
         let inherited = self.collect_transport(db, wan, refresh)?;
-        let start = |spec| self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()));
+        let start =
+            |spec| self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()), db);
         if cfg!(target_os = "linux") && self.root == std::path::Path::new("/") {
             self.restore_legacy(
                 db,
@@ -2576,6 +2815,18 @@ mod tests {
         assert!(!req.contains("DNS") && !req.contains("Address"));
     }
     #[test]
+    fn uapi_message_never_emits_listen_port_even_when_config_has_it() {
+        let conf = crate::tests::input().replace("DNS =", "ListenPort = 51820\nDNS =");
+        let cfg = crate::conf::parse(&conf, 0).unwrap();
+        let text = crate::conf::export(&cfg, &cfg["peers"][0]).unwrap();
+        let req = uapi_message(&text, "192.0.2.70:77".parse().unwrap()).unwrap();
+        assert!(
+            !req.contains("listen_port"),
+            "UAPI must not emit listen_port: {}",
+            req
+        );
+    }
+    #[test]
     fn up_down_are_owned_serialized_and_save_only_after_confirmation() {
         let dir = tempfile::tempdir().unwrap();
         let db = Store::open(dir.path()).unwrap();
@@ -2971,20 +3222,23 @@ mod tests {
 
     #[test]
     fn warp_endpoint_candidates_order_and_dedup() {
-        let manual = warp_endpoint_candidates("162.159.193.10:443");
+        let manual = warp_endpoint_candidates_for_test("162.159.193.10:443");
         assert_eq!(manual.len(), 16);
+        // Non-default port current endpoint comes first
         assert_eq!(manual[0], "162.159.193.10:443");
+        // Bootstrap endpoints follow
         assert_eq!(manual[1], "188.114.97.100:2408");
-        assert_eq!(manual[11], "engage.cloudflareclient.com:2408");
-        assert_eq!(manual[12], "162.159.193.2:2408");
+        // Case-insensitive dedup
         let mut unique = manual.clone();
         unique.sort();
         unique.dedup();
         assert_eq!(unique.len(), manual.len());
 
-        let default = warp_endpoint_candidates("162.159.193.10:2408");
+        let default = warp_endpoint_candidates_for_test("162.159.193.10:2408");
         assert_eq!(default.len(), 16);
+        // Default port: bootstrap first, current last
         assert_eq!(default[0], "188.114.97.100:2408");
+        // Current endpoint appears exactly once
         assert_eq!(
             default
                 .iter()

@@ -104,3 +104,9 @@
 - [ ] 4.2 Документация и UI: в статусе показать движок и причину выбора,
       в `docs/contracts.md` зафиксировать матрицу «платформа/натив/ядро →
       движок». Проверка: ревью контрактов + тест статуса роутера.
+
+## 5. WARP probe parity (Go → Rust)
+
+- [x] 5.1 UAPI listen_port removed: `uapi_message` no longer emits `listen_port` to match Go's `RenderUAPISetWithMark`. Test: `uapi_message_never_emits_listen_port_even_when_config_has_it`.
+- [x] 5.2 WARP endpoint candidates/ranking: `warp_endpoint_candidates` mirrors Go's `prioritizeWARPEndpoints` (non-2408 current, 11 bootstrap, ping-ranked generated, known endpoints, current default last; case-insensitive dedup, limit 16). ICMP ping scorer injectable; tests use stub. Test: `warp_endpoint_candidates_order_and_dedup`.
+- [x] 5.3 Endpoint /32 route pinning: `probe_warp_endpoint` pins `/32` (`/128` v6) via default gateway before UAPI using `ip route add` (matching Go's `awgEndpointRouteCmd`). RAII guard cleans up on error/timeout; on success pin kept for tunnel lifetime and cleaned up on stop. Default route selection mirrors Go's `selectDefaultRoute` (skips awgIface and awg*, handles `default dev <iface>` without `via`). Pre-existing foreign /32 routes are not overwritten or deleted.

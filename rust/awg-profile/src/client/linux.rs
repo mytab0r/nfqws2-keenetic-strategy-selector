@@ -4,18 +4,23 @@ use super::{
 };
 use crate::runtime::request;
 use nfqws2_router_command::{Runner, System};
+use nfqws2_store::Store;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use std::sync::{Arc, Mutex};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
     net::{IpAddr, SocketAddr},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    process::Child,
+    process::{Child, Command},
     thread,
     time::{Duration, Instant},
 };
+
+/// Type alias for the complex pinned route type to reduce clippy::type_complexity
+type PinnedRoute = Arc<Mutex<Option<(IpAddr, Option<IpAddr>, String)>>>;
 
 fn call(program: &str, args: &[&str]) -> io::Result<String> {
     System.run(program, args, Instant::now() + Duration::from_secs(4))
@@ -207,6 +212,8 @@ struct Owner {
     temporary: Option<launcher::Launch>,
     marker: Option<fs::File>,
     nested: Option<NestedTransport>,
+    /// Currently pinned endpoint route (gw, dev) for cleanup on stop/endpoint change.
+    pinned_route: PinnedRoute,
 }
 fn read_hex_flags(path: &Path) -> io::Result<u32> {
     fs::read_to_string(path)?
@@ -382,6 +389,10 @@ impl Tunnel for Owner {
             // The guardian still owns this child. Closing its private control
             // socket also waits for it to reap the engine.
             drop(self.temporary.take());
+        }
+        // Clean up pinned endpoint route on stop
+        if let Ok(Some((ip, gw, dev))) = self.pinned_route.lock().map(|mut g| g.take()) {
+            let _ = del_endpoint_route(ip, gw, &dev);
         }
         terminate_receipt(&self.root, &self.socket, r)?;
         if let Some(n) = &self.nested {
@@ -1189,6 +1200,7 @@ pub(super) fn resume_after_edit(
         marker: Some(marker),
         socket,
         nested,
+        pinned_route: Arc::new(Mutex::new(None)),
     };
     Ok(Some(Managed {
         tunnel: Box::new(owner),
@@ -1682,14 +1694,178 @@ fn start_kernel(
     }
 }
 
-pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::Result<String> {
+/// Select default route gateway and device.
+/// Mirrors Go's selectDefaultRoute in util_linux.go: skips only the awgIface
+/// and valid AWG client interface names (awg*), not wg* or nwg*.
+fn select_default_route(
+    ip: IpAddr,
+    awg_iface: &str,
+) -> io::Result<Option<(Option<IpAddr>, String)>> {
+    let route_cmd = if ip.is_ipv4() {
+        "ip route show default"
+    } else {
+        "ip -6 route show default"
+    };
+    let output = Command::new("sh").args(["-c", route_cmd]).output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut fallback_dev = None;
+    for line in stdout.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.is_empty() || parts[0] != "default" {
+            continue;
+        }
+        let mut gw = None;
+        let mut dev = None;
+        for i in 1..parts.len().saturating_sub(1) {
+            match parts[i] {
+                "via" if i + 1 < parts.len() => {
+                    gw = parts[i + 1].parse::<IpAddr>().ok();
+                }
+                "dev" if i + 1 < parts.len() => {
+                    dev = Some(parts[i + 1].to_owned());
+                }
+                _ => {}
+            }
+        }
+        let Some(dev) = dev else {
+            continue;
+        };
+        // Skip only awgIface and valid AWG client interfaces (awg*)
+        if dev == awg_iface || dev.starts_with("awg") {
+            continue;
+        }
+        if gw.is_some() {
+            return Ok(Some((gw, dev)));
+        }
+        if fallback_dev.is_none() {
+            fallback_dev = Some(dev);
+        }
+    }
+    Ok(fallback_dev.map(|dev| (None, dev)))
+}
+
+/// Add a /32 (v6 /128) route to endpoint IP via default gateway.
+/// Uses `ip route add` (not replace) to avoid overwriting pre-existing foreign routes.
+/// Returns (gateway_ip, device, added_by_us) for cleanup; gateway_ip is None if no via.
+/// If route already exists (foreign), returns added_by_us=false so we don't delete it.
+fn add_endpoint_route(
+    ip: IpAddr,
+    awg_iface: &str,
+) -> io::Result<Option<(Option<IpAddr>, String, bool)>> {
+    let Some((gw, dev)) = select_default_route(ip, awg_iface)? else {
+        return Ok(None);
+    };
+    let (prefix, command) = if ip.is_ipv4() {
+        (32, "ip -4 route add")
+    } else {
+        (128, "ip -6 route add")
+    };
+    let cmd = if let Some(gw) = gw {
+        format!("{} {}/{} via {} dev {}", command, ip, prefix, gw, dev)
+    } else {
+        format!("{} {}/{} dev {}", command, ip, prefix, dev)
+    };
+    // Check if route already exists
+    let check_cmd = if ip.is_ipv4() {
+        format!("ip -4 route show {}/{} dev {}", ip, prefix, dev)
+    } else {
+        format!("ip -6 route show {}/{} dev {}", ip, prefix, dev)
+    };
+    let exists = Command::new("sh")
+        .args(["-c", &check_cmd])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if exists {
+        // Route already exists (possibly foreign), don't add and don't delete on cleanup
+        return Ok(Some((gw, dev, false)));
+    }
+    let output = Command::new("sh").args(["-c", &cmd]).output()?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    Ok(Some((gw, dev, true)))
+}
+
+/// Remove the /32 route added by add_endpoint_route.
+fn del_endpoint_route(ip: IpAddr, gw: Option<IpAddr>, dev: &str) -> io::Result<()> {
+    let prefix = if ip.is_ipv4() { 32 } else { 128 };
+    let cmd = if let Some(gw) = gw {
+        if ip.is_ipv4() {
+            format!("ip -4 route del {}/{} via {} dev {}", ip, prefix, gw, dev)
+        } else {
+            format!("ip -6 route del {}/{} via {} dev {}", ip, prefix, gw, dev)
+        }
+    } else {
+        if ip.is_ipv4() {
+            format!("ip -4 route del {}/{} dev {}", ip, prefix, dev)
+        } else {
+            format!("ip -6 route del {}/{} dev {}", ip, prefix, dev)
+        }
+    };
+    let _ = Command::new("sh").args(["-c", &cmd]).output();
+    Ok(())
+}
+
+/// RAII guard for endpoint route pin.
+struct EndpointRouteGuard {
+    ip: IpAddr,
+    gw: Option<IpAddr>,
+    dev: String,
+    active: bool,
+    added_by_us: bool,
+}
+
+impl Drop for EndpointRouteGuard {
+    fn drop(&mut self) {
+        if self.active && self.added_by_us {
+            let _ = del_endpoint_route(self.ip, self.gw, &self.dev);
+        }
+    }
+}
+
+impl EndpointRouteGuard {
+    fn new(ip: IpAddr, gw: Option<IpAddr>, dev: String, added_by_us: bool) -> Self {
+        Self {
+            ip,
+            gw,
+            dev,
+            active: true,
+            added_by_us,
+        }
+    }
+    /// Keep the route pinned (don't cleanup on drop).
+    fn keep_pinned(mut self) {
+        self.active = false;
+    }
+}
+
+pub(super) fn probe_warp_endpoint(
+    spec: &Spec,
+    socket: &Path,
+    pid: u32,
+    doc: &serde_json::Value,
+    pinned_route: PinnedRoute,
+    awg_iface: &str,
+) -> io::Result<String> {
     let mut attempts = 0usize;
     let mut failures: Vec<String> = Vec::new();
-    for candidate in super::warp_endpoint_candidates(&spec.endpoint) {
+    for candidate in super::warp_endpoint_candidates(&spec.endpoint, doc) {
         let addr = match resolve_endpoint(&candidate) {
             Ok(addr) => addr,
             Err(e) => {
                 failures.push(format!("{candidate}: resolve: {e}"));
+                continue;
+            }
+        };
+        // Pin /32 route to endpoint before UAPI
+        let route_guard = match add_endpoint_route(addr.ip(), awg_iface) {
+            Ok(Some((gw, dev, added_by_us))) => {
+                Some(EndpointRouteGuard::new(addr.ip(), gw, dev, added_by_us))
+            }
+            Ok(None) => None,
+            Err(e) => {
+                failures.push(format!("{addr}: route pin: {e}"));
                 continue;
             }
         };
@@ -1705,7 +1881,7 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::R
             Ok(response) => response,
             Err(e) => {
                 failures.push(format!("{addr}: uapi: {e}"));
-                continue;
+                continue; // RAII guard cleans up
             }
         };
         if response != b"errno=0\n\n" {
@@ -1713,7 +1889,7 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::R
                 "{addr}: reject {}",
                 String::from_utf8_lossy(&response).trim()
             ));
-            continue;
+            continue; // RAII guard cleans up
         }
         let deadline = Instant::now() + Duration::from_millis(1800);
         let mut observed = (None, 0u64);
@@ -1735,6 +1911,12 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::R
                 observed = (endpoint, handshake);
                 if endpoint == Some(addr) && handshake >= since && handshake > 0 {
                     eprintln!("WARP endpoint selected: {addr}");
+                    if let Some(guard) = route_guard {
+                        // Store pinned route in Owner for cleanup on stop/endpoint change
+                        let mut pr = pinned_route.lock().unwrap();
+                        *pr = Some((addr.ip(), guard.gw, guard.dev.clone()));
+                        guard.keep_pinned(); // keep /32 route for tunnel lifetime
+                    }
                     return Ok(addr.to_string());
                 }
             }
@@ -1742,6 +1924,7 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::R
                 break;
             }
         }
+        // RAII guard cleans up on timeout
         failures.push(format!(
             "{addr}: no handshake endpoint={:?} hs={} since={since}",
             observed.0, observed.1
@@ -1759,6 +1942,7 @@ pub(super) fn start(
     temporary: bool,
     require_direct_mark: bool,
     transport: Option<supervisor::TransportPreparation<'_>>,
+    db: &Store,
 ) -> io::Result<Box<dyn Tunnel>> {
     if runtime.root != Path::new("/") {
         return Err(invalid(
@@ -1773,10 +1957,12 @@ pub(super) fn start(
         require_direct_mark,
         transport,
         Box::new(System),
+        db,
     )
 }
 
 /// Testable variant of [`start`] accepting the runner used for the native path.
+#[allow(clippy::too_many_arguments)]
 fn start_router(
     runtime: &Runtime,
     mut spec: Spec,
@@ -1785,6 +1971,7 @@ fn start_router(
     require_direct_mark: bool,
     transport: Option<supervisor::TransportPreparation<'_>>,
     kernel_run: Box<dyn Runner>,
+    db: &Store,
 ) -> io::Result<Box<dyn Tunnel>> {
     let cfg = conf::parse(&spec.conf, 0)?;
     let engine = runtime.engine();
@@ -1869,7 +2056,6 @@ fn start_router(
         message.insert_str("set=1\n".len(), &format!("fwmark={mark}\n"));
     }
     let mut marker = marker;
-    let mut warp_endpoint = None;
     // The launcher terminates an unclaimed engine on panel death. Publish the
     // boot-scoped proof before allowing the engine to outlive its launcher.
     let started = (|| {
@@ -1883,14 +2069,6 @@ fn start_router(
             &message,
             &mut marker,
         )?;
-        if spec.warp_probe && spec.outer.is_none() {
-            let selected = probe_warp_endpoint(&spec, &socket, launch.pid())?;
-            if selected != spec.endpoint.trim() {
-                spec.conf = super::set_conf_endpoint(&spec.conf, &selected)?;
-                spec.endpoint = selected.clone();
-            }
-            warp_endpoint = Some(selected);
-        }
         let r = receipt::Receipt::capture(
             runtime,
             &spec,
@@ -1899,15 +2077,16 @@ fn start_router(
             nested.as_ref().map(NestedTransport::snapshot),
         )?;
         r.persist(&socket)?;
+        let launch_pid = launch.pid();
         let lease = if temporary {
             Some(launch)
         } else {
             launch.commit()?;
             None
         };
-        Ok::<_, io::Error>((r, lease))
+        Ok::<_, io::Error>((r, lease, launch_pid))
     })();
-    let (proof, temporary) = match started {
+    let (proof, temporary, launch_pid) = match started {
         Ok(r) => r,
         Err(error) => {
             // A failed acknowledgement can follow detach. Preserve nested
@@ -1920,9 +2099,10 @@ fn start_router(
             return Err(error);
         }
     };
+    let socket_for_probe = socket.clone();
     let mut owner = Owner {
         root: runtime.root.clone(),
-        warp_endpoint,
+        warp_endpoint: None,
         pid: proof.pid,
         socket,
         tx_packets,
@@ -1933,12 +2113,29 @@ fn start_router(
         temporary,
         marker: Some(marker),
         nested,
+        pinned_route: Arc::new(Mutex::new(None)),
     };
     if owner.nested.is_some() {
         owner.repair_nested()?;
     }
     if owner.interval == "0" {
         owner.probe()?;
+    }
+    if spec.warp_probe && spec.outer.is_none() {
+        let doc = crate::read(db)?;
+        let selected = probe_warp_endpoint(
+            &spec,
+            &socket_for_probe,
+            launch_pid,
+            &doc,
+            owner.pinned_route.clone(),
+            &spec.iface,
+        )?;
+        if selected != spec.endpoint.trim() {
+            spec.conf = super::set_conf_endpoint(&spec.conf, &selected)?;
+            spec.endpoint = selected.clone();
+        }
+        owner.warp_endpoint = Some(selected);
     }
     Ok(Box::new(owner))
 }
@@ -2031,6 +2228,7 @@ mod tests {
             temporary: None,
             marker: None,
             nested: None,
+            pinned_route: Arc::new(Mutex::new(None)),
         };
         assert!(owner
             .active_replacement_peer(&spec, &row["config"], false, None)
@@ -2118,6 +2316,7 @@ mod tests {
             temporary: None,
             nested: None,
             marker: None,
+            pinned_route: Arc::new(Mutex::new(None)),
         };
         assert_eq!(owner.snapshot().unwrap()["tun_tx_packets"], 125);
         owner.probe().unwrap();
@@ -2630,8 +2829,10 @@ mod tests {
                 ],
                 vec![ok_input()],
             );
-            let mut tunnel = start_router(&runtime, spec, &[], false, false, None, Box::new(mock))
-                .expect("native tunnel");
+            let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
+            let mut tunnel =
+                start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db)
+                    .expect("native tunnel");
             let rendered = calls_text(&calls);
             assert!(
                 rendered
@@ -2660,11 +2861,12 @@ mod tests {
             let runtime = Runtime::new(root.path(), root.path().join("engine"));
             let spec = kernel_spec("awg3");
             let (mock, calls) = KernelMock::new(vec![], vec![]);
-            let error = match start_router(&runtime, spec, &[], false, false, None, Box::new(mock))
-            {
-                Err(error) => error,
-                Ok(_) => panic!("expected engine unavailable"),
-            };
+            let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
+            let error =
+                match start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db) {
+                    Err(error) => error,
+                    Ok(_) => panic!("expected engine unavailable"),
+                };
             assert!(error.to_string().contains("движок недоступен"), "{error}");
             let rendered = calls_text(&calls);
             assert!(
@@ -2683,11 +2885,12 @@ mod tests {
             let spec = kernel_spec("awg3");
             let (mock, calls) =
                 KernelMock::new(vec![Err(io::Error::other("Invalid module format"))], vec![]);
-            let error = match start_router(&runtime, spec, &[], false, false, None, Box::new(mock))
-            {
-                Err(error) => error,
-                Ok(_) => panic!("expected insmod error"),
-            };
+            let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
+            let error =
+                match start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db) {
+                    Err(error) => error,
+                    Ok(_) => panic!("expected insmod error"),
+                };
             let message = error.to_string();
             assert!(
                 message.contains("не удалось загрузить модуль amneziawg"),

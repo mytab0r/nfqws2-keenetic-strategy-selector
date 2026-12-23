@@ -2119,10 +2119,11 @@ impl Runtime {
         routing: Option<RoutedEditHooks<'_>>,
     ) -> io::Result<Option<String>> {
         let _deployment = self.deployment_guard()?;
+        let db_ref = db;
         let warning = self.clients.save_config(
-            db,
+            db_ref,
             input,
-            |spec| self.start_saved_edit(spec, wan),
+            move |spec| self.start_saved_edit(spec, wan, db_ref),
             |name| self.present(name),
             |doc, owned, next, phase| {
                 self.prepare_saved_edit(doc, owned, next, wan, refresh, phase)
@@ -2131,7 +2132,7 @@ impl Runtime {
         )?;
         // A binding the kernel can never carry must not pass as a silent skip.
         let dead =
-            crate::firmware::missing_iface_warnings(&self.root, &crate::read(db)?).join("; ");
+            crate::firmware::missing_iface_warnings(&self.root, &crate::read(db_ref)?).join("; ");
         Ok(Some(match (warning, dead.is_empty()) {
             (Some(warning), false) => format!("{warning}; {dead}"),
             (Some(warning), true) => warning,
@@ -2180,9 +2181,14 @@ impl Runtime {
         Ok(())
     }
 
-    fn start_saved_edit(&self, spec: Spec, wan: &[String]) -> io::Result<Box<dyn Tunnel>> {
+    fn start_saved_edit(
+        &self,
+        spec: Spec,
+        wan: &[String],
+        db: &Store,
+    ) -> io::Result<Box<dyn Tunnel>> {
         self.record_nested(&spec.iface, false);
-        self.start_local(spec, wan)
+        self.start_local(spec, wan, db)
     }
 
     pub(super) fn recover_saved_edits(
@@ -2325,7 +2331,7 @@ impl Runtime {
                                 owned.get_mut(id).ok_or(io::ErrorKind::WouldBlock)?,
                                 spec,
                                 prepare,
-                                |spec| self.start_saved_edit(spec, wan),
+                                |spec| self.start_saved_edit(spec, wan, db),
                                 |candidates| self.routed_retry_hints(candidates, wan),
                             );
                         }
@@ -2344,7 +2350,7 @@ impl Runtime {
                     |doc, known, spec, phase| {
                         self.prepare_saved_edit(doc, known, spec, wan, refresh, phase)
                     },
-                    |spec| self.start_saved_edit(spec, wan),
+                    |spec| self.start_saved_edit(spec, wan, db),
                     park,
                     initial,
                 )?;

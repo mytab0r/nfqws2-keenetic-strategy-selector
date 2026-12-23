@@ -11,7 +11,7 @@ Keenetic — только по отдельной команде владель�
       `awg_rules::kernel`), реестр `checks()`.
       Тест: реестр не пуст, id уникальны, `detect` не мутирует ФС (проверка по
       mtime/списку файлов).
-- [ ] 0.2 Реализовать `detect` для всех строк матрицы §1.1 design.md (лечения —
+- [x] 0.2 Реализовать `detect` для всех строк матрицы §1.1 design.md (лечения —
       заглушки `Outcome::Manual`). Никаких записей на диск.
       Сейчас детектятся: `awg.receipt.stray_active`, `awg.receipt.dangling_target`,
       `awg.engine.orphan_socket`, `awg.engine.native_available`,

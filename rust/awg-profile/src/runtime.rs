@@ -7,6 +7,68 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+/// Выбор движка AmneziaWG.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum EngineChoice {
+    /// Нативный путь прошивки (Keenetic nwg* или kernel amneziawg).
+    NativeFirmware,
+    /// Userspace Rust-движок (n2s-awg-engine).
+    RustUserspace,
+    /// Kernel-модуль kmod-amneziawg (OpenWrt).
+    KernelModule,
+    /// Движок недоступен с причиной.
+    None(String),
+}
+
+/// Проверка, включён ли нативный путь в конфигурации.
+/// Пока нативный путь всегда включён; расширение — через настройку профиля.
+fn native_path_enabled(_native: &Value) -> bool {
+    true
+}
+
+/// Чистая функция выбора движка.
+/// - `native` — результат `detect_native_awg` / `native_awg`.
+/// - `kernel` — режим ядра (kmod-amneziawg загружен).
+/// - `artifact` — путь к userspace артефакту (n2s-awg-engine).
+/// - `occupied` — занятые имена интерфейсов (проверка конфликтов вынесена в launcher).
+pub(crate) fn select_engine(
+    native: &Value,
+    kernel: bool,
+    artifact: Option<&Path>,
+    _occupied: &[String],
+) -> EngineChoice {
+    let detected = native.get("detected").and_then(|v| v.as_bool()).unwrap_or(false);
+    let obfs_module = native.get("obfs_module").and_then(|v| v.as_bool()).unwrap_or(false);
+    let usable = native.get("usable").and_then(|v| v.as_bool()).unwrap_or(false);
+
+    // 1. Нативный путь прошивки пригоден: detected + obfs_module + включён
+    if detected && obfs_module && native_path_enabled(native) {
+        return EngineChoice::NativeFirmware;
+    }
+
+    // 2. Нативный userspace-артефакт (Rust-движок)
+    if artifact.is_some() {
+        return EngineChoice::RustUserspace;
+    }
+
+    // 3. Kernel-модуль
+    if kernel {
+        return EngineChoice::KernelModule;
+    }
+
+    // 4. Ничего не доступно
+    let reason = if !detected {
+        "нативный AmneziaWG не обнаружен"
+    } else if !obfs_module {
+        "xt_WGOBFS не загружен"
+    } else if artifact.is_none() {
+        "артефакт Rust-движка отсутствует"
+    } else {
+        "движок недоступен"
+    };
+    EngineChoice::None(reason.to_string())
+}
+
 #[cfg(any(test, target_os = "linux"))]
 mod ipv6;
 

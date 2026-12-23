@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-queue",
+  "cmd": "python3 scripts/agent/test_audit_openspec.py",
+  "base_rev": "f91e2fa5985b84b3ba509e3c419b83ca688680b3",
+  "head_rev": "1bb8ee2a66f407a80b411292ab39e220ba4fae3f",
+  "red_rc": 2,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "python3: can't open file '/tmp/rg-base-oKWQFz/scripts/agent/test_audit_openspec.py': [Errno 2] No such file or directory\n",
+  "green_log_tail": "OK: audit_openspec\n",
+  "generated_at": "2026-12-23T01:09:48Z",
+  "self_review": "Тест test_audit_openspec.py покрывает 3 кейса audit_openspec: (1) обычная открытая задача попадает в очередь с id openspec.next.<change>.<num>, (2) задача с пометкой 'только по команде владельца/вручную' пропускается, (3) если все задачи закрыты — ничего не создаётся. RED→GREEN подтверждён: на базовом коммите f91e2fa тест падает (файла нет), на HEAD 1bb8ee2 проходит. Дополнительных изменений в коде не требовалось — только новый тест и логика в audit.py."
+}

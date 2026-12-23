@@ -1,0 +1,14 @@
+{
+  "task": "selfheal-1.3-apply",
+  "cmd": "cargo test -p nfqws2-strategy doctor_apply",
+  "base_rev": "11daf793c9b16dc93d6e17a9af7acc09f62efc86",
+  "head_rev": "afe654ba3aa3eb3c5dae0cb0bdaf232c9ecb29cc",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "test doctor_apply_* отсутствуют на базе (0 tests)",
+  "green_log_tail": "8 passed; 0 failed",
+  "generated_at": "2026-12-23T23:50:00Z",
+  "self_review": "Проверил: POST /api/system/doctor/apply требует confirm=true, неизвестный id и неверный checks → 400; занятый .store/lock → 409 (проба Store::try_transaction, само лечение берёт лок штатно, без вложенного дедлока); heal_checks валидирует id и фильтрует реестр; тесты роутера на 200/400/409/all; doctor-тесты panel 8 passed, awg-profile 43 passed; clippy -D warnings зелёный; check.sh полный зелёный."
+}

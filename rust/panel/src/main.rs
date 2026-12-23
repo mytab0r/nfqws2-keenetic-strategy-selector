@@ -165,7 +165,6 @@ async fn serve(
         env::var_os("N2S_NOAUTH").is_some_and(|v| v == "1"),
         log_path,
     )?;
-    update::recover_interrupted_marker(&state.config, &state.logs);
     let listener = if let Some(socket) =
         previous.filter(|s| s.local_addr().is_ok_and(|a| a.to_string() == addr))
     {

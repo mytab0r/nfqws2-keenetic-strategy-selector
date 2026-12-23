@@ -257,7 +257,7 @@ pub fn live_interfaces(
     prefix: &str,
 ) -> io::Result<Vec<LiveInterface>> {
     // Initialize cache for this root so dumps can be stored.
-    get_or_init_cache(root);
+    drop(get_or_init_cache(root));
     let net = root.join("sys/class/net");
     let entries = match std::fs::read_dir(&net) {
         Ok(entries) => entries,

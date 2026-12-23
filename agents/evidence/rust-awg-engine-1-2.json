@@ -1,0 +1,11 @@
+{
+  "task": "rust-awg-engine-1-2",
+  "issue": 59,
+  "cmd": "cargo test -p nfqws2-awg-profile native_usable_matches_engine_choice && scripts/agent/check.sh --fast",
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "до правки native_awg считал usable=detected && wireguard && obfs_module && (amneziawg_loaded || module_matches): для detected=true, obfs_module=true без wireguard/модуля usable=false, тогда как select_engine возвращал NativeFirmware — новый тест native_usable_matches_engine_choice падал на этом сочетании.",
+  "green_log_tail": "test runtime::tests::native_usable_matches_engine_choice ... ok\nFAST-ГЕЙТ ЗЕЛЁНЫЙ",
+  "generated_at": "2026-12-23T10:42:00Z",
+  "self_review": "Проверил: единый предикат native_firmware_eligible(detected && obfs_module) в kernel.rs используется и в native_awg.usable, и в native_usable, и в select_engine; поведение doctor.rs при vermagic mismatch сохранено отдельной проверкой; тест покрывает все 4 комбинации detected/obfs_module; обновлены тесты native_awg_* и native_path_rejects_foreign_vermagic_without_loading под новую семантику; cargo test -p nfqws2-awg-profile (305 passed), clippy -D warnings, fmt, check.sh --fast зелёные. Полный check.sh не гонял."
+}

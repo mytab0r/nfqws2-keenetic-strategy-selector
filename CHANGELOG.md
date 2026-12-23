@@ -13,6 +13,16 @@
 
 - **WARP endpoint /32 route pinning**: `probe_warp_endpoint` adds a `/32` (IPv6 `/128`) route via default gateway before UAPI probe using `ip route add` (not replace, to avoid overwriting foreign /32 routes; matching Go's `awgEndpointRouteCmd`). RAII guard cleans up on error/timeout; on successful handshake the pin is kept for tunnel lifetime (matching Go's behaviour in `warp_endpoint_linux.go`). Default route selection mirrors Go's `selectDefaultRoute`: skips `awg`/`wg`/`nwg` interfaces, handles `default dev <iface>` without `via`.
 
+### AWG-профиль
+
+- Единый предикат пригодности нативного прошивки (`nfqws2-awg-profile::kernel::native_firmware_eligible`):
+  `detected && obfs_module` — то же правило, что и в `select_engine` для `NativeFirmware`.
+  `native_awg.usable` и `native_usable` теперь вычисляются через этот предикат (ранее требовали
+  `wireguard` + загруженный/подходящий `amneziawg.ko`). Добавлен тест
+  `native_usable_matches_engine_choice`, проверяющий согласованность по всем 4 комбинациям
+  `detected/obfs_module`. `detect_native_available` в doctor.rs сообщает о vermagic mismatch
+  отдельно, не влияя на `usable`.
+
 ## [2.0.0-ea-1+rust51]
 
 ### mihomo

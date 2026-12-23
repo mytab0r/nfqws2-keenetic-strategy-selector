@@ -783,14 +783,36 @@ fn native_details(native: &Value) -> Value {
 
 fn detect_native_available(host: &Host<'_>) -> io::Result<Finding> {
     let native = crate::kernel::native_awg(host.root);
-    if native["usable"] == true || native["detected"] != true {
+    // Native firmware path is eligible when detected && obfs_module (same as select_engine)
+    let eligible = crate::kernel::native_firmware_eligible(&native);
+    if !native["detected"].as_bool().unwrap_or(false) {
         return Ok(Finding::clean());
     }
-    let reason = native["reason"].as_str().unwrap_or_default();
-    Ok(Finding::new(
-        format!("нативный AmneziaWG недоступен: {reason}"),
-        native_details(&native),
-    ))
+    // Check for vermagic mismatch specifically
+    let kernel_release = native["kernel_release"].as_str().unwrap_or_default();
+    let module_vermagic = native["module_vermagic"].as_str().unwrap_or_default();
+    let amneziawg_loaded = native["amneziawg_loaded"].as_bool().unwrap_or(false);
+    let module_path = native["module_path"].as_str().is_some();
+    let vermagic_mismatch = !amneziawg_loaded
+        && module_path
+        && !kernel_release.is_empty()
+        && module_vermagic != kernel_release;
+    if vermagic_mismatch {
+        return Ok(Finding::new(
+            format!(
+                "нативный AmneziaWG доступен, но модуль собран под другое ядро: модуль vermagic={module_vermagic} != kernel {kernel_release}"
+            ),
+            native_details(&native),
+        ));
+    }
+    if !eligible {
+        let reason = native["reason"].as_str().unwrap_or_default();
+        return Ok(Finding::new(
+            format!("нативный AmneziaWG недоступен: {reason}"),
+            native_details(&native),
+        ));
+    }
+    Ok(Finding::clean())
 }
 
 fn heal_native_available(host: &Host<'_>, _apply: bool) -> io::Result<Outcome> {
@@ -2301,7 +2323,8 @@ mod tests {
             found.finding.summary
         );
         let details = found.finding.details.as_ref().unwrap();
-        assert_eq!(details["usable"], false);
+        // usable is now detected && obfs_module (same as select_engine), vermagic mismatch doesn't affect it
+        assert_eq!(details["usable"], true);
         assert_eq!(details["module_vermagic"], "4.9-ndm-5");
         assert_eq!(details["kernel_release"], "4.9-ndm-6");
         assert_eq!(details["wireguard"], true);

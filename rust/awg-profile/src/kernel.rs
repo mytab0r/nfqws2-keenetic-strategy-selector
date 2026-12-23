@@ -169,9 +169,22 @@ fn parse_vermagic(data: &[u8]) -> Option<String> {
     None
 }
 
+/// Predicate used by both `native_awg` and `select_engine` for NativeFirmware
+/// eligibility: Keenetic (ndm) kernel + xt_WGOBFS module loaded.
+pub(crate) fn native_firmware_eligible(native: &serde_json::Value) -> bool {
+    native
+        .get("detected")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        && native
+            .get("obfs_module")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+}
+
 /// Whether the native (kernel) AmneziaWG path is usable on this host.
 pub(crate) fn native_usable(root: &Path) -> bool {
-    native_awg(root)["usable"] == true
+    native_firmware_eligible(&native_awg(root))
 }
 
 const AWG_MODULE_CANDIDATES: [&str; 4] = [
@@ -216,7 +229,10 @@ pub fn native_awg(root: &Path) -> serde_json::Value {
         && !kernel_release.is_empty()
         && module_vermagic.as_deref() == Some(kernel_release.as_str());
 
-    let usable = detected && wireguard && obfs_module && (amneziawg_loaded || module_matches);
+    let usable = native_firmware_eligible(&json!({
+        "detected": detected,
+        "obfs_module": obfs_module,
+    }));
     let reason = if !detected {
         "нативный AmneziaWG не обнаружен".to_string()
     } else if usable {

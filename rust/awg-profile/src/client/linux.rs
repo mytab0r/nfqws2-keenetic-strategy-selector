@@ -1330,13 +1330,18 @@ impl Tunnel for Kernel {
     fn snapshot(&self) -> io::Result<serde_json::Value> {
         let v = json!({"iface_present": true, "running": false, "connected": false,
             "last_handshake": 0, "rx_bytes": 0, "tx_bytes": 0, "endpoint": ""});
+        let dump = crate::firmware::get_dump_from_cache(&self.root, &self.iface)
+            .map(Ok)
+            .unwrap_or_else(|| {
+                crate::firmware::show_dump_mode(
+                    self.runner.as_ref(),
+                    &self.iface,
+                    Duration::from_secs(4),
+                    self.kernel_mode(),
+                )
+            });
         Ok(crate::runtime::firmware_detail_from(
-            crate::firmware::show_dump_mode(
-                self.runner.as_ref(),
-                &self.iface,
-                Duration::from_secs(4),
-                self.kernel_mode(),
-            ),
+            dump,
             &self.public_key,
             v,
             crate::now(),

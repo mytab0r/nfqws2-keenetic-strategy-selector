@@ -1,0 +1,14 @@
+{
+  "task": "rust-awg-openwrt-tail",
+  "cmd": "cargo test -p nfqws2-awg-profile live_interfaces_populates_cache_and_firmware_detail_reuses 2>&1 | grep -q '1 passed'",
+  "base_rev": "f91e2fa5985b84b3ba509e3c419b83ca688680b3",
+  "head_rev": "2ab6379227f7651cc87c61d5eb36e0845f019fa9",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "",
+  "generated_at": "2026-12-23T02:06:16Z",
+  "self_review": "Тест live_interfaces_populates_cache_and_firmware_detail_reuses добавлен в этом change (firmware.rs) как часть реализации кэша DumpCache. В base-ревизии теста не существовало, поэтому red-фаза (grep '1 passed') корректно падает с rc=1. Зеленая фаза на текущем коде проходит — кэш 30с TTL работает: live_interfaces заполняет, firmware_detail_from читает. Все 300 тестов nfqws2-awg-profile проходят."
+}

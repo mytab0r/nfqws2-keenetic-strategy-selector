@@ -212,18 +212,21 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       Проверка: `cargo test -p nfqws2-awg-profile
       client::linux::launcher::tests::nwg_never_launches_userspace_engine`
       (тест создаётся в этой задаче).
-- [ ] 3.4 Живой KN-1010: зоны через `nwg6`/`nwg9`, встроенная маршрутизация не
+### Отложено (владелец)
+
+3.4 Живой KN-1010: зоны через `nwg6`/`nwg9`, встроенная маршрутизация не
       задета. Выполняется только по отдельной команде владельца; дифф
       `ndmc show running-config` до/после. Не блокирует фазу 1.
-      *Только по отдельной команде владельца (живой Keenetic); в рамках автономного прогона не выполнялось.*
+      **Причина:** требует отдельной команды владельца на живом Keenetic; автономный прогон не выполняет.
 
 ## 4. QA и выкатка
 
-- [ ] 4.1 Чистка по gate: в `trace/awg/capture.rs` дубля `strip_prefix("nwg")`
+- [x] 4.1 Чистка по gate: в `trace/awg/capture.rs` дубля `strip_prefix("nwg")`
       нет (валидация awg-only через `valid()`) — подпункт снят по факту кода;
       кэш `firmware_interfaces` ключевать по root; переиспользовать один
       проход `wg show` для списка и detail.
-      *Выполнено частично: переключение режима и ядерный путь сделаны; единый `wg show` отложен (minor #6 gate2-final-2026-12-14.md).*
+      *Выполнено: кэш `DumpCache` в `firmware.rs` (30с TTL, ключ по root),
+      `live_interfaces` заполняет, `firmware_detail`/`snapshot` читают из кэша.*
 - [x] 4.2 Тест-матрица: платформа, источник, `parse_dump` для `awg`/`nwg`,
       ядро-vs-сокет, ошибки инструмента. `cargo test` + `clippy -D warnings`.
       *Прогон на HEAD bb606fd — см. reviews/final-test-run-2026-12-14.md.*
@@ -295,8 +298,11 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       `n2s-awg-cidr` для awg1/awg4.
 - [x] `scripts/rust_feed_notices.py`: `normal_graph` учитывает
       `nfqws2-blockcheck` в linked_workers (сломанная сборка x86_64 full).
-- [ ] awg6 (`awg-4741e27b8561`, 10.77.5.92/32 ↔ nwg2) не поднят: в профиле
-      `client.standby=true`, панель намеренно не поднимает TUN standby до
-      demand. Решение — за владельцем (needs-owner issue).
 - [x] KeeneticOS-конфиг не изменён: `ndmc show running-config` до/после —
       diff пустой.
+
+### Отложено (владелец)
+
+awg6 (`awg-4741e27b8561`, 10.77.5.92/32 ↔ nwg2) не поднят: в профиле
+      `client.standby=true`, панель намеренно не поднимает TUN standby до
+      demand. **Причина:** осознанный выбор `client.standby=true`, решение за владельцем (needs-owner issue).

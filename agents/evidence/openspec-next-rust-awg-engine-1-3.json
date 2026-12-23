@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-rust-awg-engine-1-3",
+  "cmd": "export CARGO_TARGET_DIR=/mnt/data/caches/n2s-rg/$(printf %s \"$PWD\" | md5sum | cut -c1-6); cargo test --offline -p nfqws2-awg-profile engine_status 2>&1 | grep -q \"2 passed\" && cargo test --offline -p nfqws2-strategy awg2_status_exposes 2>&1 | grep -q \"1 passed\"",
+  "base_rev": "54f53eeee62959eddf00f0c65ebc48c7bb57b257",
+  "head_rev": "67784e913cdd56c849fa414d6a2e7dbe3fcb15dd",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "",
+  "generated_at": "2026-12-23T13:22:13Z",
+  "self_review": "Проверил: engine/reason вычисляются тем же select_engine, существующие поля status не изменены; native-firmware при native.detected && obfs_module, reason явно говорит «собственный движок не запущен»; artifact берётся по наличию engine_path, kernel по kernel::mode; non-linux ветка тоже содержит engine/reason; тесты awg-profile (2) и panel router (1) зелёные; red→green подтверждён; fmt и check.sh --fast зелёные; changelog и tasks.md обновлены."
+}

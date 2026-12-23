@@ -503,7 +503,7 @@ impl Runtime {
             a => a,
         };
         if !cfg!(target_os = "linux") {
-            return json!({"installed":false,"arch":arch,"supported":false,"tun_ok":false,"error":"клиент AWG2 поддерживается только на роутере (Linux)","awg_version":"","awg3_supported":false,"update_available":false,"target_version":"","backend":"bundled","native":{"detected":false,"kernel":"","obfs_module":false,"usable":false,"reason":""}});
+            return json!({"installed":false,"arch":arch,"supported":false,"tun_ok":false,"error":"клиент AWG2 поддерживается только на роутере (Linux)","awg_version":"","awg3_supported":false,"update_available":false,"target_version":"","backend":"bundled","native":{"detected":false,"kernel":"","obfs_module":false,"usable":false,"reason":""},"engine":"none","reason":"клиент AWG2 поддерживается только на роутере (Linux)"});
         }
         let mut info = json!({"installed":false,"target_version":TARGET,"awg_version":"","awg3_supported":false,"update_available":false});
         if let Ok(meta) = self.engine.metadata() {
@@ -522,7 +522,23 @@ impl Runtime {
         info["supported"] = json!(matches!(arch, "arm64" | "arm" | "mips" | "mipsle"));
         info["tun_ok"] = json!(self.root.join("dev/net/tun").exists());
         info["backend"] = json!("bundled");
-        info["native"] = json!(self.detect_native_awg());
+        let native = self.detect_native_awg();
+        let kernel = crate::kernel::mode(&self.root) == crate::kernel::Mode::Kernel;
+        let artifact = self.engine.exists().then_some(self.engine.as_path());
+        let (engine, reason): (&str, String) = match select_engine(&native, kernel, artifact, &[]) {
+            EngineChoice::NativeFirmware => (
+                "native-firmware",
+                "используется нативный путь прошивки; собственный движок не запущен".into(),
+            ),
+            EngineChoice::RustUserspace => {
+                ("rust-userspace", "выбран встроенный Rust-движок".into())
+            }
+            EngineChoice::KernelModule => ("kernel", "загружен kmod-amneziawg".into()),
+            EngineChoice::None(reason) => ("none", reason),
+        };
+        info["native"] = native;
+        info["engine"] = json!(engine);
+        info["reason"] = json!(reason);
         info
     }
 
@@ -1529,6 +1545,26 @@ mod tests {
         let choice = select_engine(&native, false, None, &[]);
         eprintln!("choice: {:?}", choice);
         assert!(matches!(choice, EngineChoice::None(reason) if reason.contains("не обнаружен")));
+    }
+
+    #[test]
+    fn engine_status_reports_native_firmware_without_own_engine() {
+        let dir = native_root("Linux version 4.9.223 (ndm@builder) #1 SMP");
+        let rt = Runtime::new(dir.path(), dir.path().join("missing-engine"));
+        let status = rt.engine();
+        assert_eq!(status["engine"], "native-firmware");
+        assert_eq!(status["native"]["detected"], true);
+        assert_eq!(status["native"]["obfs_module"], true);
+        assert!(status["reason"].as_str().unwrap().contains("не запущен"));
+    }
+
+    #[test]
+    fn engine_status_reports_none_with_reason_when_nothing_available() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = Runtime::new(dir.path(), dir.path().join("missing-engine"));
+        let status = rt.engine();
+        assert_eq!(status["engine"], "none");
+        assert!(status["reason"].as_str().unwrap().contains("не обнаружен"));
     }
 
     /// `native_usable` / `native_firmware_eligible` agrees with `select_engine == NativeFirmware`

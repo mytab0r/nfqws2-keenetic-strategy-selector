@@ -28,7 +28,7 @@
       Проверка: unit `native_usable_matches_engine_choice` (для всех
       комбинаций `detected/obfs_module` значение `usable` согласовано с
       выбором), существующие тесты `native_awg_*` в `runtime.rs` зелёные.
-- [ ] 1.3 Статус `GET /api/awg2` (и диагностика) отдаёт `engine` и `reason`
+- [x] 1.3 Статус `GET /api/awg2` (и диагностика) отдаёт `engine` и `reason`
       рядом с `native`, без изменения существующих полей; при
       `NativeFirmware` явно указано, что свой движок не запущен.
       Проверка: unit на JSON-схему `engine == "native-firmware"` при

@@ -346,3 +346,15 @@
   `http://192.168.1.144:3773` с тем же `environmentId`.
 - **Проверка:** `python3 -m unittest scripts.agent.tests.test_capacity_g1zm0`;
   `scripts/agent/check.sh --fast`.
+
+## L-029 Машинозависимые адреса — в env, не в код (C21)
+- **Область:** agents,capacity,docs
+- **Наблюдение:** адреса G1zm0 (LAN-IP, uuid окружения, `t3-pc.pxbt.app`) и путь
+  хоста были зашиты в `scripts/agent/capacity.py` — репозиторий знал про
+  конкретную машину владельца, перенос на другой хост ломал делегирование молча.
+- **Правило:** локальные IP, uuid окружения, личные домены и пути хоста читать
+  из окружения (`/opt/hermes-ops/agent.env`, экспортируется раннером); в коде
+  только `os.environ.get(...)` с fail-closed поведением при пустом значении.
+  Осознанное исключение помечать комментарием `machine-scan: allow`.
+- **Проверка:** `python3 -m unittest scripts.agent.tests.test_hygiene_machine`;
+  `BASE=origin/n2s python3 scripts/agent/hygiene.py --base origin/n2s` (C21).

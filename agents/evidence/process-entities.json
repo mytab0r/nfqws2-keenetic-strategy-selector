@@ -1,0 +1,14 @@
+{
+  "task": "process-entities",
+  "cmd": "python3 -m unittest scripts/agent/tests/test_sync_entities.py",
+  "base_rev": "21a62dfa5e11acf827eac6c6d702af9b5d2fe867",
+  "head_rev": "a4bcbb1f65e36e103989a5d56ae172599999aa20",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "y\", line 154, in loadTestsFromName\n    module = __import__(module_name)\n             ^^^^^^^^^^^^^^^^^^^^^^^\nModuleNotFoundError: No module named 'scripts/agent/tests/test_sync_entities'\n\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": ".......project scope/number недоступен: N2S_PROJECT_NUMBER не задан\n.\n----------------------------------------------------------------------\nRan 8 tests in 0.015s\n\nOK\n",
+  "generated_at": "2026-12-23T20:26:53Z",
+  "self_review": "SELF_REVIEW: парсер/синк покрыты 8 тестами (идемпотентность, dry-run, partial failure, managed-блок, parser реальных changes); Projects-часть не проверена вживую (нет scope project) — деградация зафиксирована; workflow entities.yml не запускался до merge."
+}

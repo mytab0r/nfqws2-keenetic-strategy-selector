@@ -10,6 +10,9 @@ use std::{
     time::Duration,
 };
 
+pub mod config;
+pub use config::{generate_yaml, write_config, MihomoState};
+
 use serde::{Deserialize, Serialize};
 
 /// Error returned when mihomo binary cannot be found.

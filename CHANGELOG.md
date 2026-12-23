@@ -7,6 +7,10 @@
 
 ### mihomo
 
+- **Генератор `config.yaml`** (пункт 2.1 change `mihomo-rust`): `MihomoState` → детерминированный YAML
+  (`generate_yaml`: фиксированный порядок ключей `proxies`, `proxy-groups`, `rules`, `dns`, `tun`,
+  списки в порядке вставки, экранирование строк) и запись `<data>/mihomo/config.yaml` с режимом 0600
+  (`write_config`). Тесты: `deterministic_and_fixed_top_level_order`, `write_config_mode_0600` и др.
 - **API `/api/mihomo/status`** (пункт 1.2 change `mihomo-rust`): статус mihomo в API панели
   — `running` (по receipt PID), `version` (бинарник или control API `/version`),
   `controller` (адрес control API из receipt), `error` (ошибки control API или отсутствие бинарника).

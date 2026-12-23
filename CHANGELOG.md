@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### AWG и маршрутизация
+
+- Единый проход `wg show` для списка и detail: кэш `DumpCache` (TTL 30с, ключ по
+  root) в `nfqws2-awg-profile`; `live_interfaces` заполняет, `firmware_detail` и
+  `snapshot` читают из кэша. Это устраняет повторные вызовы `wg show` при
+  открытии карточки интерфейса.
+
 ### Панель
 
 - Адаптивный бюджет ресурсов (`rust/panel/src/resources.rs`): панель читает

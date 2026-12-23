@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [2.0.0-ea-1+rust51]
+
 ### mihomo
 
 - Новый Rust-крейт `nfqws2-mihomo` (пункт 1.1 change `mihomo-rust`): поиск

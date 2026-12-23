@@ -28,7 +28,25 @@ AGENT_OWNERS = {"implementer", "verifier", "integrator"}
 LABELS = {
     "agent:queue": "0e8a16",
     "escalation": "b60205",
+    "type:bug": "d73a4a",
+    "type:chore": "cfd3d7",
+    "priority:P0": "b60205",
+    "priority:P1": "d93f0b",
+    "priority:P2": "fbca04",
+    "priority:P3": "ededed",
+    "severity:blocker": "b60205",
+    "severity:major": "d93f0b",
+    "severity:minor": "fbca04",
 }
+
+
+def taxonomy_labels(f: dict) -> list[str]:
+    """Таксономия из docs/process-model.md: находка аудита — bug/chore + priority/severity."""
+    sev = f.get("severity", "warn")
+    severity = {"blocker": "blocker", "warn": "major", "info": "minor"}.get(sev, "minor")
+    priority = {"blocker": "P1", "warn": "P2", "info": "P3"}.get(sev, "P2")
+    kind = "type:chore" if f.get("kind") == "openspec" or sev == "info" else "type:bug"
+    return [kind, f"priority:{priority}", f"severity:{severity}"]
 FINGERPRINT_RE = re.compile(r"<!--\s*n2s-fingerprint:\s*([0-9a-f]{64})\s*-->")
 GH_RETRIES = int(os.environ.get("N2S_GH_RETRIES", "4"))
 GH_BACKOFF = float(os.environ.get("N2S_GH_BACKOFF", "2"))
@@ -164,8 +182,13 @@ def main() -> int:
         if args.dry_run:
             print(f"[dry-run] create [{label}] {title}")
         else:
-            r = gh("issue", "create", "--title", title, "--body",
-                   body_for(f, report), "--label", label)
+            extra = taxonomy_labels(f) if label == "agent:queue" else []
+            for name in extra:
+                ensure_label(name, LABELS.get(name, "ededed"), args.dry_run)
+            cmd = ["issue", "create", "--title", title, "--body", body_for(f, report), "--label", label]
+            for name in extra:
+                cmd += ["--label", name]
+            r = gh(*cmd)
             if r.returncode != 0:
                 print(f"queue_issue: не создан {f['id']}: {r.stderr.strip()[:200]}", file=sys.stderr)
                 raise SystemExit(1)

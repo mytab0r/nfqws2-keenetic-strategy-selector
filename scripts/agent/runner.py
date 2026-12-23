@@ -99,6 +99,7 @@ COSTS = STATE / "costs.jsonl"
 def record_outcome(**kw) -> None:
     """Пишет исход задачи в STATE/outcomes.jsonl — сырьё для scripts/agent/learn.py."""
     kw["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    kw.setdefault("thread_id", os.environ.get("N2S_THREAD_ID", ""))
     try:
         OUTCOMES.parent.mkdir(parents=True, exist_ok=True)
         with OUTCOMES.open("a") as fh:

@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-0-2",
+  "cmd": "CARGO_TARGET_DIR=/mnt/data/caches/n2s-target cargo test -p nfqws2-awg-profile --lib doctor -q && for id in awg.address.panel_collision awg.address.foreign_owner awg.engine.foreign_go awg.rules.orphan_route rules.helper.stale accel.landmark.foreign_boot nfqws.go_hooks fs.temp_residue panel.duplicate awg.active_id.dangling data.json.valid; do grep -q \"id: \\\"$id\\\"\" rust/awg-profile/src/doctor.rs || exit 1; done",
+  "base_rev": "9b4bf6b7cf08eb0f195c4084e5c0cf9d3110487f",
+  "head_rev": "e73264c0cf22ad5abbf9d9f8dd8796c8794ab4a7",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 9 tests\n.........\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 295 filtered out; finished in 0.02s\n\n",
+  "green_log_tail": "\nrunning 9 tests\n.........\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 295 filtered out; finished in 0.02s\n\n",
+  "generated_at": "2026-12-23T07:27:28Z",
+  "self_review": "все 16 id матрицы §1.1 в реестре; detect только читает (тесты проверяют отсутствие мутаций); лечения новых проверок — Manual; 39 doctor-тестов OK, clippy -D warnings и check.sh --fast зелёные"
+}

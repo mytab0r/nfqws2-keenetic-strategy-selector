@@ -2181,7 +2181,12 @@ impl Runtime {
         Ok(())
     }
 
-    fn start_saved_edit(&self, spec: Spec, wan: &[String], db: &Store) -> io::Result<Box<dyn Tunnel>> {
+    fn start_saved_edit(
+        &self,
+        spec: Spec,
+        wan: &[String],
+        db: &Store,
+    ) -> io::Result<Box<dyn Tunnel>> {
         self.record_nested(&spec.iface, false);
         self.start_local(spec, wan, db)
     }

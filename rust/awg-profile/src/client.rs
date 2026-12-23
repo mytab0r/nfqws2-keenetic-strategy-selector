@@ -5,7 +5,14 @@ use nfqws2_store::Store;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::net::{IpAddr, SocketAddr};
-use std::{collections::{HashMap, HashSet}, io, sync::Mutex, process::Command};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+    process::Command,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
 
 mod connection_check;
 /// Go and Rust reserve a single fwmark and a 72-table range for nested
@@ -267,35 +274,65 @@ fn warp_candidate_ports(current_port: u16) -> Vec<u16> {
 }
 
 /// Minimal ICMP ping via the existing process runner abstraction.
-/// Returns (rtt_ms, ok).
+/// Returns (rtt_ms, ok). Uses a hard timeout of 2 seconds to bound DNS/hang.
 fn warp_ping_host(host: &str) -> io::Result<(u64, bool)> {
-    let output = Command::new("ping")
+    let mut child = Command::new("ping")
         .args(["-c", "1", "-W", "1", host])
-        .output()?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    if let Some(i) = stdout.find("time=") {
-        let s = &stdout[i + 5..];
-        if let Some(space) = s.find(' ') {
-            let ms_str = &s[..space];
-            if let Ok(ms) = ms_str.trim_end_matches("ms").parse::<f64>() {
-                return Ok((ms.round() as u64, true));
-            }
-        }
-    }
-    // Fallback: parse summary line
-    for line in stdout.lines() {
-        if line.contains("min/avg/max") || line.contains("rtt") {
-            if let Some(eq) = line.find('=') {
-                let parts: Vec<&str> = line[eq + 1..].split('/').collect();
-                if parts.len() >= 2 {
-                    if let Ok(ms) = parts[1].trim().parse::<f64>() {
-                        return Ok((ms.round() as u64, true));
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    // Wait with hard timeout (2s total)
+    let timeout = Duration::from_secs(2);
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut stdout = String::new();
+                let mut stderr = String::new();
+                if let Some(mut out) = child.stdout.take() {
+                    use std::io::Read;
+                    out.read_to_string(&mut stdout).ok();
+                }
+                if let Some(mut err) = child.stderr.take() {
+                    use std::io::Read;
+                    err.read_to_string(&mut stderr).ok();
+                }
+                if !status.success() {
+                    return Ok((0, false));
+                }
+                if let Some(i) = stdout.find("time=") {
+                    let s = &stdout[i + 5..];
+                    if let Some(space) = s.find(' ') {
+                        let ms_str = &s[..space];
+                        if let Ok(ms) = ms_str.trim_end_matches("ms").parse::<f64>() {
+                            return Ok((ms.round() as u64, true));
+                        }
                     }
                 }
+                for line in stdout.lines() {
+                    if line.contains("min/avg/max") || line.contains("rtt") {
+                        if let Some(eq) = line.find('=') {
+                            let parts: Vec<&str> = line[eq + 1..].split('/').collect();
+                            if parts.len() >= 2 {
+                                if let Ok(ms) = parts[1].trim().parse::<f64>() {
+                                    return Ok((ms.round() as u64, true));
+                                }
+                            }
+                        }
+                    }
+                }
+                return Ok((0, false));
             }
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    return Ok((0, false));
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(e),
         }
     }
-    Ok((0, false))
 }
 
 #[derive(Clone)]
@@ -305,7 +342,10 @@ struct WarpEndpointScore {
     ok: bool,
 }
 
-fn warp_score_hosts(hosts: &[String], ping: impl Fn(&str) -> io::Result<(u64, bool)> + Send + Sync + Clone + 'static) -> HashMap<String, WarpEndpointScore> {
+fn warp_score_hosts(
+    hosts: &[String],
+    ping: impl Fn(&str) -> io::Result<(u64, bool)> + Send + Sync + Clone + 'static,
+) -> HashMap<String, WarpEndpointScore> {
     use std::sync::mpsc;
     use std::thread;
     let (tx, rx) = mpsc::channel();
@@ -319,7 +359,11 @@ fn warp_score_hosts(hosts: &[String], ping: impl Fn(&str) -> io::Result<(u64, bo
         handles.push(thread::spawn(move || {
             for host in hosts.into_iter().skip(i).step_by(workers) {
                 let (rtt, ok) = ping(&host).unwrap_or((0, false));
-                let _ = tx.send(WarpEndpointScore { host, rtt_ms: rtt, ok });
+                let _ = tx.send(WarpEndpointScore {
+                    host,
+                    rtt_ms: rtt,
+                    ok,
+                });
             }
         }));
     }
@@ -339,7 +383,11 @@ fn warp_ping_stub(_host: &str) -> io::Result<(u64, bool)> {
     Ok((0, false))
 }
 
-fn prioritize_warp_endpoints(current: &str, known: Vec<String>, ranked: Vec<String>) -> Vec<String> {
+fn prioritize_warp_endpoints(
+    current: &str,
+    known: Vec<String>,
+    ranked: Vec<String>,
+) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     // Normalize endpoints (host without port -> :2408, dedup case-insensitive)
@@ -2067,7 +2115,8 @@ impl Runtime {
         let mut failures = self.recover_saved_edits(db, wan, refresh, park, retry)?;
         let doc = read(db)?;
         let inherited = self.collect_transport(db, wan, refresh)?;
-        let start = |spec| self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()), db);
+        let start =
+            |spec| self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()), db);
         if cfg!(target_os = "linux") && self.root == std::path::Path::new("/") {
             self.restore_legacy(
                 db,
@@ -2771,7 +2820,11 @@ mod tests {
         let cfg = crate::conf::parse(&conf, 0).unwrap();
         let text = crate::conf::export(&cfg, &cfg["peers"][0]).unwrap();
         let req = uapi_message(&text, "192.0.2.70:77".parse().unwrap()).unwrap();
-        assert!(!req.contains("listen_port"), "UAPI must not emit listen_port: {}", req);
+        assert!(
+            !req.contains("listen_port"),
+            "UAPI must not emit listen_port: {}",
+            req
+        );
     }
     #[test]
     fn up_down_are_owned_serialized_and_save_only_after_confirmation() {

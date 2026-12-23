@@ -21,7 +21,7 @@
       `NativeFirmware`, движок не спавнится), `native_detected_without_obfs_does_not_pick_native`,
       `openwrt_without_kernel_picks_rust_engine`, `no_artifact_and_no_kernel_reports_none`
       с mock `Runner`.
-- [ ] 1.2 `detect_native_awg` остаётся единственным источником признаков
+- [x] 1.2 `detect_native_awg` остаётся единственным источником признаков
       прошивки (не дублировать чтение `proc/version`/`proc/modules` в новом
       модуле); `usable` вычисляется по тому же правилу, что в
       `select_engine`, без расхождения полей.

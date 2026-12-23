@@ -97,6 +97,12 @@
 ## 4. Стыковка с mihomo (после стабильного движка)
 
 - [ ] 4.1 Точка интеграции для `openspec/changes/mihomo-rust/`: маршрут
+
+## 5. WARP probe parity (Go → Rust)
+
+- [x] 5.1 UAPI listen_port removed: `uapi_message` no longer emits `listen_port` to match Go's `RenderUAPISetWithMark`. Test: `uapi_message_never_emits_listen_port_even_when_config_has_it`.
+- [x] 5.2 WARP endpoint candidates/ranking: `warp_endpoint_candidates` mirrors Go's `prioritizeWARPEndpoints` (non-2408 current, 11 bootstrap, ping-ranked generated, known endpoints, current default last; case-insensitive dedup, limit 16). ICMP ping scorer injectable; tests use stub. Test: `warp_endpoint_candidates_order_and_dedup`.
+- [x] 5.3 Endpoint /32 route pinning: `probe_warp_endpoint` pins `/32` (`/128` v6) via default gateway before UAPI using `ip route replace` (matching Go's `awgEndpointRouteCmd`). RAII guard cleans up on error/timeout; on success pin kept for tunnel lifetime. Default route selection mirrors Go's `selectDefaultRoute` (skips awg/wg/nwg, handles `default dev <iface>` without `via`).
       target mihomo и `nwg*`/`awg*`/Rust-движок не занимают один интерфейс
       и одну таблицу; конфликт — явная ошибка плана маршрутизации.
       Проверка: unit-тест плана маршрутизации (mihomo + AWG одновременно,

@@ -1683,48 +1683,120 @@ fn start_kernel(
     }
 }
 
-/// Add a /32 (v6 /128) route to endpoint IP via default gateway.
-/// Returns (gateway_ip, device) for cleanup.
-fn add_endpoint_route(ip: IpAddr) -> io::Result<Option<(IpAddr, String)>> {
-    let (route_cmd, gw_dev) = if ip.is_ipv4() {
-        ("ip route show default 0.0.0.0/0", "ip -4 route add")
+/// Select default route gateway and device, skipping awg/wg interfaces.
+/// Mirrors Go's selectDefaultRoute in util_linux.go.
+fn select_default_route(ip: IpAddr) -> io::Result<Option<(Option<IpAddr>, String)>> {
+    let route_cmd = if ip.is_ipv4() {
+        "ip route show default"
     } else {
-        ("ip -6 route show default ::/0", "ip -6 route add")
+        "ip -6 route show default"
     };
     let output = Command::new("sh").args(["-c", route_cmd]).output()?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut gw = None;
-    let mut dev = None;
+    let mut fallback_dev = None;
     for line in stdout.lines() {
         let parts: Vec<&str> = line.split_whitespace().collect();
-        for i in 0..parts.len() {
-            if parts[i] == "via" && i + 1 < parts.len() {
-                gw = parts[i + 1].parse::<IpAddr>().ok();
-            }
-            if parts[i] == "dev" && i + 1 < parts.len() {
-                dev = Some(parts[i + 1].to_owned());
+        if parts.is_empty() || parts[0] != "default" {
+            continue;
+        }
+        let mut gw = None;
+        let mut dev = None;
+        for i in 1..parts.len().saturating_sub(1) {
+            match parts[i] {
+                "via" if i + 1 < parts.len() => {
+                    gw = parts[i + 1].parse::<IpAddr>().ok();
+                }
+                "dev" if i + 1 < parts.len() => {
+                    dev = Some(parts[i + 1].to_owned());
+                }
+                _ => {}
             }
         }
+        let Some(dev) = dev else {
+            continue;
+        };
+        // Skip awg/wg interfaces (Go's validAWGClientIfaceName check)
+        if dev.starts_with("awg") || dev.starts_with("wg") || dev.starts_with("nwg") {
+            continue;
+        }
+        if gw.is_some() {
+            return Ok(Some((gw, dev)));
+        }
+        if fallback_dev.is_none() {
+            fallback_dev = Some(dev);
+        }
     }
-    let (Some(gw), Some(dev)) = (gw, dev) else {
+    Ok(fallback_dev.map(|dev| (None, dev)))
+}
+
+/// Add a /32 (v6 /128) route to endpoint IP via default gateway.
+/// Uses `ip route replace` to avoid EEXIST on concurrent calls.
+/// Returns (gateway_ip, device) for cleanup; gateway_ip is None if no via.
+fn add_endpoint_route(ip: IpAddr) -> io::Result<Option<(Option<IpAddr>, String)>> {
+    let Some((gw, dev)) = select_default_route(ip)? else {
         return Ok(None);
     };
-    let prefix = if ip.is_ipv4() { 32 } else { 128 };
-    let cmd = format!("{} {}/{} via {} dev {}", gw_dev, ip, prefix, gw, dev);
-    Command::new("sh").args(["-c", &cmd]).output()?;
+    let (prefix, command) = if ip.is_ipv4() {
+        (32, "ip -4 route replace")
+    } else {
+        (128, "ip -6 route replace")
+    };
+    let cmd = if let Some(gw) = gw {
+        format!("{} {}/{} via {} dev {}", command, ip, prefix, gw, dev)
+    } else {
+        format!("{} {}/{} dev {}", command, ip, prefix, dev)
+    };
+    let output = Command::new("sh").args(["-c", &cmd]).output()?;
+    if !output.status.success() {
+        return Ok(None);
+    }
     Ok(Some((gw, dev)))
 }
 
 /// Remove the /32 route added by add_endpoint_route.
-fn del_endpoint_route(ip: IpAddr, gw: IpAddr, dev: &str) -> io::Result<()> {
+fn del_endpoint_route(ip: IpAddr, gw: Option<IpAddr>, dev: &str) -> io::Result<()> {
     let prefix = if ip.is_ipv4() { 32 } else { 128 };
-    let cmd = if ip.is_ipv4() {
-        format!("ip -4 route del {}/{} via {} dev {}", ip, prefix, gw, dev)
+    let cmd = if let Some(gw) = gw {
+        if ip.is_ipv4() {
+            format!("ip -4 route del {}/{} via {} dev {}", ip, prefix, gw, dev)
+        } else {
+            format!("ip -6 route del {}/{} via {} dev {}", ip, prefix, gw, dev)
+        }
     } else {
-        format!("ip -6 route del {}/{} via {} dev {}", ip, prefix, gw, dev)
+        if ip.is_ipv4() {
+            format!("ip -4 route del {}/{} dev {}", ip, prefix, dev)
+        } else {
+            format!("ip -6 route del {}/{} dev {}", ip, prefix, dev)
+        }
     };
     let _ = Command::new("sh").args(["-c", &cmd]).output();
     Ok(())
+}
+
+/// RAII guard for endpoint route pin.
+struct EndpointRouteGuard {
+    ip: IpAddr,
+    gw: Option<IpAddr>,
+    dev: String,
+    active: bool,
+}
+
+impl Drop for EndpointRouteGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = del_endpoint_route(self.ip, self.gw, &self.dev);
+        }
+    }
+}
+
+impl EndpointRouteGuard {
+    fn new(ip: IpAddr, gw: Option<IpAddr>, dev: String) -> Self {
+        Self { ip, gw, dev, active: true }
+    }
+    /// Keep the route pinned (don't cleanup on drop).
+    fn keep_pinned(mut self) {
+        self.active = false;
+    }
 }
 
 pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32, doc: &serde_json::Value) -> io::Result<String> {
@@ -1739,7 +1811,14 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32, doc: &se
             }
         };
         // Pin /32 route to endpoint before UAPI
-        let route_guard = add_endpoint_route(addr.ip());
+        let route_guard = match add_endpoint_route(addr.ip()) {
+            Ok(Some((gw, dev))) => Some(EndpointRouteGuard::new(addr.ip(), gw, dev)),
+            Ok(None) => None,
+            Err(e) => {
+                failures.push(format!("{addr}: route pin: {e}"));
+                continue;
+            }
+        };
         attempts += 1;
         let message = uapi_message(&spec.conf, addr)?;
         let since = crate::now();
@@ -1752,10 +1831,7 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32, doc: &se
             Ok(response) => response,
             Err(e) => {
                 failures.push(format!("{addr}: uapi: {e}"));
-                if let Ok(Some((gw, dev))) = route_guard {
-                    let _ = del_endpoint_route(addr.ip(), gw, &dev);
-                }
-                continue;
+                continue; // RAII guard cleans up
             }
         };
         if response != b"errno=0\n\n" {
@@ -1763,10 +1839,7 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32, doc: &se
                 "{addr}: reject {}",
                 String::from_utf8_lossy(&response).trim()
             ));
-            if let Ok(Some((gw, dev))) = route_guard {
-                let _ = del_endpoint_route(addr.ip(), gw, &dev);
-            }
-            continue;
+            continue; // RAII guard cleans up
         }
         let deadline = Instant::now() + Duration::from_millis(1800);
         let mut observed = (None, 0u64);
@@ -1788,8 +1861,8 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32, doc: &se
                 observed = (endpoint, handshake);
                 if endpoint == Some(addr) && handshake >= since && handshake > 0 {
                     eprintln!("WARP endpoint selected: {addr}");
-                    if let Ok(Some((gw, dev))) = route_guard {
-                        let _ = del_endpoint_route(addr.ip(), gw, &dev);
+                    if let Some(guard) = route_guard {
+                        guard.keep_pinned(); // keep /32 route for tunnel lifetime
                     }
                     return Ok(addr.to_string());
                 }
@@ -1798,9 +1871,7 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32, doc: &se
                 break;
             }
         }
-        if let Ok(Some((gw, dev))) = route_guard {
-            let _ = del_endpoint_route(addr.ip(), gw, &dev);
-        }
+        // RAII guard cleans up on timeout
         failures.push(format!(
             "{addr}: no handshake endpoint={:?} hs={} since={since}",
             observed.0, observed.1

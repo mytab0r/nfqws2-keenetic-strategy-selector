@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### AWG/WARP
+
+- **UAPI listen_port removed**: `uapi_message` no longer emits `listen_port` to match Go's `RenderUAPISetWithMark` behaviour (Go never sends ListenPort to UAPI). Config export still keeps ListenPort. Test: `uapi_message_never_emits_listen_port_even_when_config_has_it`.
+
+- **WARP endpoint candidate parity with Go**: `warp_endpoint_candidates` now mirrors Go's `prioritizeWARPEndpoints` structure — non-2408 current endpoint first, then 11 bootstrap `:2408` seeds, then ping-ranked generated host×port combinations (all ports: 2408, 500, 1701, 4500, 8886 reachable within 16), then known WARP endpoints from other profiles, then current `:2408` last. Case-insensitive dedup, limit 16. ICMP ping scorer is injectable; tests use a stub. Test: `warp_endpoint_candidates_order_and_dedup`.
+
+- **WARP endpoint /32 route pinning**: `probe_warp_endpoint` adds a `/32` (IPv6 `/128`) route via default gateway before UAPI probe using `ip route replace` (matching Go's `awgEndpointRouteCmd`). RAII guard cleans up on error/timeout; on successful handshake the pin is kept for tunnel lifetime (matching Go's behaviour in `warp_endpoint_linux.go`). Default route selection mirrors Go's `selectDefaultRoute`: skips `awg`/`wg`/`nwg` interfaces, handles `default dev <iface>` without `via`.
+
 ## [2.0.0-ea-1+rust51]
 
 ### mihomo

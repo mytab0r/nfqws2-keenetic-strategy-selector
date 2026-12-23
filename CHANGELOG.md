@@ -7,6 +7,15 @@
 
 ### AWG и маршрутизация
 
+- Выбор движка AmneziaWG (`nfqws2-awg-profile::runtime::select_engine`):
+  приоритет — NativeFirmware (detected + xt_WGOBFS), затем RustUserspace
+  (n2s-awg-engine artifact), затем KernelModule (kmod-amneziawg);
+  `EngineChoice::None(reason)` с человекочитаемой причиной, если ничего
+  недоступно. Тесты: `native_path_blocks_rust_engine`,
+  `native_detected_without_obfs_does_not_pick_native`,
+  `openwrt_without_kernel_picks_rust_engine`,
+  `no_artifact_and_no_kernel_reports_none`.
+
 - Единый проход `wg show` для списка и detail: кэш `DumpCache` (TTL 30с, ключ по
   root) в `nfqws2-awg-profile`; `live_interfaces` заполняет, `firmware_detail` и
   `snapshot` читают из кэша. Это устраняет повторные вызовы `wg show` при

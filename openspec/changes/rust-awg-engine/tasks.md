@@ -7,7 +7,7 @@
 
 ## 1. Выбор движка и совместимость с нативным путём (первый приоритет)
 
-- [ ] 1.1 Чистая функция `select_engine(native: &NativeAwg, kernel: bool,
+- [x] 1.1 Чистая функция `select_engine(native: &NativeAwg, kernel: bool,
       artifact: Option<&Path>, occupied: &[String]) -> EngineChoice` в
       `rust/awg-profile/src/runtime/engine.rs` (или в `runtime.rs` рядом с
       `detect_native_awg`, `rust/awg-profile/src/runtime.rs:450`). Вход

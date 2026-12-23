@@ -7,6 +7,85 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+/// Выбор движка AmneziaWG.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(
+    dead_code,
+    reason = "public API for engine selection, used by launcher and tests"
+)]
+pub(crate) enum EngineChoice {
+    /// Нативный путь прошивки (Keenetic nwg* или kernel amneziawg).
+    NativeFirmware,
+    /// Userspace Rust-движок (n2s-awg-engine).
+    RustUserspace,
+    /// Kernel-модуль kmod-amneziawg (OpenWrt).
+    KernelModule,
+    /// Движок недоступен с причиной.
+    None(String),
+}
+
+/// Проверка, включён ли нативный путь в конфигурации.
+/// Пока нативный путь всегда включён; расширение — через настройку профиля.
+#[allow(
+    dead_code,
+    reason = "called by select_engine; placeholder for future config toggle"
+)]
+fn native_path_enabled(_native: &Value) -> bool {
+    true
+}
+
+/// Чистая функция выбора движка.
+/// - `native` — результат `detect_native_awg` / `native_awg`.
+/// - `kernel` — режим ядра (kmod-amneziawg загружен).
+/// - `artifact` — путь к userspace артефакту (n2s-awg-engine).
+/// - `occupied` — занятые имена интерфейсов (проверка конфликтов вынесена в launcher).
+#[allow(
+    dead_code,
+    reason = "public API for engine selection, used by launcher and tests"
+)]
+pub(crate) fn select_engine(
+    native: &Value,
+    kernel: bool,
+    artifact: Option<&Path>,
+    _occupied: &[String],
+) -> EngineChoice {
+    let detected = native
+        .get("detected")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let obfs_module = native
+        .get("obfs_module")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
+    // 1. Нативный путь прошивки пригоден: detected + obfs_module + включён
+    if detected && obfs_module && native_path_enabled(native) {
+        return EngineChoice::NativeFirmware;
+    }
+
+    // 2. Нативный userspace-артефакт (Rust-движок)
+    if artifact.is_some() {
+        return EngineChoice::RustUserspace;
+    }
+
+    // 3. Kernel-модуль
+    if kernel {
+        return EngineChoice::KernelModule;
+    }
+
+    // 4. Ничего не доступно — причина в порядке приоритета: нет нативного, нет обфс, нет артефакта
+    let reason = if !detected {
+        "нативный AmneziaWG не обнаружен"
+    } else if !obfs_module {
+        "xt_WGOBFS не загружен"
+    } else if artifact.is_none() {
+        "артефакт Rust-движка отсутствует"
+    } else {
+        "движок недоступен"
+    };
+    EngineChoice::None(reason.to_string())
+}
+
 #[cfg(any(test, target_os = "linux"))]
 mod ipv6;
 
@@ -1399,5 +1478,62 @@ mod tests {
         assert_eq!(native["detected"], false);
         assert_eq!(native["usable"], false);
         assert!(native["reason"].as_str().unwrap().contains("не обнаружен"));
+    }
+
+    /// ndm+xt_WGOBFS → NativeFirmware, движок не спавнится.
+    #[test]
+    fn native_path_blocks_rust_engine() {
+        let native = json!({
+            "detected": true,
+            "obfs_module": true,
+            "usable": true,
+            "reason": "нативный AmneziaWG доступен"
+        });
+        let artifact = Some(std::path::Path::new("/fake/engine"));
+        let choice = select_engine(&native, false, artifact, &[]);
+        assert_eq!(choice, EngineChoice::NativeFirmware);
+    }
+
+    /// detected=true, obfs_module=false → не выбирает NativeFirmware.
+    #[test]
+    fn native_detected_without_obfs_does_not_pick_native() {
+        let native = json!({
+            "detected": true,
+            "obfs_module": false,
+            "usable": false,
+            "reason": "xt_WGOBFS не загружен"
+        });
+        let artifact = Some(std::path::Path::new("/fake/engine"));
+        let choice = select_engine(&native, false, artifact, &[]);
+        assert_eq!(choice, EngineChoice::RustUserspace);
+    }
+
+    /// OpenWrt (detected=false), kernel=false, artifact=Some → RustUserspace.
+    #[test]
+    fn openwrt_without_kernel_picks_rust_engine() {
+        let native = json!({
+            "detected": false,
+            "obfs_module": false,
+            "usable": false,
+            "reason": "нативный AmneziaWG не обнаружен"
+        });
+        let artifact = Some(std::path::Path::new("/fake/engine"));
+        let choice = select_engine(&native, false, artifact, &[]);
+        assert_eq!(choice, EngineChoice::RustUserspace);
+    }
+
+    /// Нет артефакта, нет kernel → None с причиной.
+    #[test]
+    fn no_artifact_and_no_kernel_reports_none() {
+        // detected=false → None с причиной "нативный AmneziaWG не обнаружен" (приоритет 1)
+        let native = json!({
+            "detected": false,
+            "obfs_module": false,
+            "usable": false,
+            "reason": "нативный AmneziaWG не обнаружен"
+        });
+        let choice = select_engine(&native, false, None, &[]);
+        eprintln!("choice: {:?}", choice);
+        assert!(matches!(choice, EngineChoice::None(reason) if reason.contains("не обнаружен")));
     }
 }

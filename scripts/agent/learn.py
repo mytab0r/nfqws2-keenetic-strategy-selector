@@ -43,6 +43,34 @@ PATTERNS: dict[str, dict[str, str]] = {
         "check": "`jq -r 'select(.reason==\"no_test_cmd\")' agents/…/outcomes.jsonl | wc -l` "
                  "и `grep -c TEST_CMD agents/evidence/*.agent-log.json`.",
     },
+    "fast_gate_red": {
+        "area": "agents,implementer",
+        "observation": "Быстрый гейт `check.sh --fast` был красным {n} раз: агент сдал правку, "
+                       "не прогнав гигиену/синтаксис/контракты — ветка ушла в эскалацию.",
+        "rule": "Перед сдачей задачи гонять `scripts/agent/check.sh --fast` и не отдавать "
+                "результат, пока он красный: правка без зелёного гейта не считается сделанной.",
+        "check": "`scripts/agent/check.sh --fast` возвращает 0 на HEAD задачи.",
+    },
+    "no_changes": {
+        "area": "agents,implementer,planner",
+        "observation": "Агент {n} раз закончил задачу без единой изменённой строки: либо "
+                       "требование уже выполнено, либо пакет задачи не говорит, что менять.",
+        "rule": "Если изменение не требуется — писать это в ответе и закрывать задачу без PR; "
+                "если пакет непонятен — эскалация `E-<slug>.md` с вопросом, а не пустой прогон "
+                "за полный бюджет.",
+        "check": "`git diff --stat` не пуст ЛИБО в `agents/escalations/E-<slug>.md` есть "
+                 "`STATUS: OPEN` с конкретным вопросом.",
+    },
+    "timeout": {
+        "area": "agents,pipeline,capacity",
+        "observation": "Агент {n} раз превысил таймаут: полный прогон claude не уложился "
+                       "в лимит, стоимость списана, результат потерян.",
+        "rule": "Тяжёлую сборку и длинные прогоны (cargo test/clippy, полный гейт) не тащить "
+                "в один заход с реализацией: сначала узкий тест, потом полный гейт — и проверять "
+                "`scripts/agent/capacity.py` перед тяжёлой работой (L-028).",
+        "check": "`agents/evidence/<slug>.agent-log.json` есть и `agents/evidence/<slug>.json` "
+                 "с `red_failed=true, green_passed=true`; срок выполнения < таймаута слота.",
+    },
     "red_green_failed": {
         "area": "agents,verifier",
         "observation": "`red_green.sh` {n} раз не подтвердил red→green: тест либо проходит без "

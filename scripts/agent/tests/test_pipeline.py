@@ -453,6 +453,14 @@ class WorkflowHardeningTest(unittest.TestCase):
         self.assertIn(f"version=$({cmd})", wf)
         self.assertIn(f"## [{version}]", (ROOT / "CHANGELOG.md").read_text())
 
+    def test_red_green_rejects_weak_evidence(self):
+        script = (AGENT / "red_green.sh").read_text()
+        self.assertIn("running 0 tests", script)
+        self.assertIn('cmp -s "$LOGS/red.log" "$LOGS/green.log"', script)
+        self.assertIn("WEAK_JSON", script)
+        review = (AGENT / "review.py").read_text()
+        self.assertIn('data.get("weak")', review)
+
     def test_red_green_writes_valid_json_with_multiline_logs(self):
         script = (AGENT / "red_green.sh").read_text()
         self.assertIn("json_str()", script)

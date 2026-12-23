@@ -47,12 +47,24 @@ echo "   rc=$GREEN_RC (ожидается 0)"
 RED_FAILED=false; [ "$RED_RC" -ne 0 ] && RED_FAILED=true
 GREEN_PASSED=false; [ "$GREEN_RC" -eq 0 ] && GREEN_PASSED=true
 
+# Слабое доказательство: rc формально сходится, а тест ничего не проверял.
+#  - зелёный прогон без единого теста (cargo: "running 0 tests" / "0 passed");
+#  - красный и зелёный логи совпадают → rc красного дала обвязка команды, не тест.
+WEAK=""
+if grep -qE "running 0 tests|test result: ok\. 0 passed" "$LOGS/green.log" 2>/dev/null; then
+  WEAK="зелёный прогон без тестов (0 passed)"
+fi
+if [ -z "$WEAK" ] && cmp -s "$LOGS/red.log" "$LOGS/green.log"; then
+  WEAK="логи красного и зелёного совпадают — тест не зависит от фикса"
+fi
+
 mkdir -p agents/evidence
 JSON="agents/evidence/${TASK}.json"
 json_str() { python3 -c 'import json,sys;print(json.dumps(sys.stdin.buffer.read().decode("utf-8","replace")))'; }
 CMD_JSON=$(printf '%s' "$CMD" | json_str)
 RED_TAIL=$(tail -5 "$LOGS/red.log" 2>/dev/null | head -c 400 | json_str)
 GREEN_TAIL=$(tail -5 "$LOGS/green.log" 2>/dev/null | head -c 400 | json_str)
+WEAK_JSON=$([ -n "$WEAK" ] && printf '%s' "$WEAK" | json_str || echo null)
 cat > "$JSON" <<JSON
 {
   "task": "${TASK}",
@@ -65,11 +77,16 @@ cat > "$JSON" <<JSON
   "green_passed": ${GREEN_PASSED},
   "red_log_tail": ${RED_TAIL},
   "green_log_tail": ${GREEN_TAIL},
+  "weak": ${WEAK_JSON:-null},
   "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 JSON
 echo "== evidence: $JSON"
 
+if [ -n "$WEAK" ]; then
+  echo "ПРОВАЛ: доказательство слабое — $WEAK" >&2
+  exit 1
+fi
 if [ "$RED_FAILED" = true ] && [ "$GREEN_PASSED" = true ]; then
   echo "RED→GREEN ПОДТВЕРЖДЁН"
   exit 0

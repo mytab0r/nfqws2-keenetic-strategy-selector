@@ -72,6 +72,8 @@ def validate_evidence(root: Path, slug: str) -> list[str]:
         return [f"нет/битый evidence `agents/evidence/{slug}.json`"]
     if not (data.get("red_failed") and data.get("green_passed")):
         return [f"evidence `{slug}`: нужны red_failed=true и green_passed=true"]
+    if data.get("weak"):
+        return [f"evidence `{slug}`: слабое доказательство — {data['weak']}"]
     return []
 
 def validate_self_review(raw: str) -> bool:

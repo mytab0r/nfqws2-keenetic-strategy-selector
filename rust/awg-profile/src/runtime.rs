@@ -530,15 +530,14 @@ impl Runtime {
     }
 
     /// Fill the dashboard counters of a firmware-owned device from `wg show`.
+    /// Reuses cached dump from `live_interfaces` if available (single pass).
     #[cfg(target_os = "linux")]
     fn firmware_detail(&self, iface: &str, public_key: &str, v: Value, budget: Duration) -> Value {
         let kernel_mode = crate::kernel::mode(&self.root) == crate::kernel::Mode::Kernel;
-        firmware_detail_from(
-            super::firmware::show_dump_mode(&*self.runner, iface, budget, kernel_mode),
-            public_key,
-            v,
-            super::now(),
-        )
+        let dump = super::firmware::get_dump_from_cache(&self.root, iface)
+            .map(Ok)
+            .unwrap_or_else(|| super::firmware::show_dump_mode(&*self.runner, iface, budget, kernel_mode));
+        firmware_detail_from(dump, public_key, v, super::now())
     }
 }
 
@@ -601,9 +600,9 @@ pub(crate) fn firmware_detail_from(
 ) -> Value {
     let dump = match dump {
         Ok(dump) => dump,
-        Err(error) => {
+        Err(err) => {
             v["status_unavailable"] = json!(true);
-            v["error"] = json!(error.to_string());
+            v["error"] = json!(err.to_string());
             return v;
         }
     };
@@ -1062,9 +1061,9 @@ mod tests {
     #[test]
     fn firmware_detail_reports_dump_error_instead_of_a_silent_state() {
         let v = json!({"running":false,"connected":false});
-        let v = firmware_detail_from(Err(io::Error::other("wg не найден")), "", v, 10);
+        let v = firmware_detail_from(Err(io::Error::other("wg show не выполнен (нет кэша и инструмент недоступен)")), "", v, 10);
         assert_eq!(v["status_unavailable"], true);
-        assert_eq!(v["error"], "wg не найден");
+        assert_eq!(v["error"], "wg show не выполнен (нет кэша и инструмент недоступен)");
         assert_eq!(v["running"], false);
     }
     #[test]

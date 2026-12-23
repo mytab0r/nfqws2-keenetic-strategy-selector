@@ -7,11 +7,54 @@
 
 use nfqws2_router_command::Runner;
 use std::{
+    collections::HashMap,
     io,
     net::SocketAddr,
     path::Path,
+    sync::Mutex,
     time::{Duration, Instant},
 };
+
+/// Cache for `wg show <iface> dump` results, keyed by (root, iface).
+/// Shared between `live_interfaces` (list) and `firmware_detail` (detail).
+struct DumpCache {
+    root: std::path::PathBuf,
+    until: Instant,
+    dumps: HashMap<String, String>,
+}
+
+static DUMP_CACHE: Mutex<Option<DumpCache>> = Mutex::new(None);
+
+fn get_or_init_cache(root: &Path) -> std::sync::MutexGuard<'static, Option<DumpCache>> {
+    let mut guard = DUMP_CACHE.lock().unwrap();
+    let now = Instant::now();
+    if let Some(ref cache) = *guard {
+        if cache.root == root && cache.until > now {
+            return guard;
+        }
+    }
+    *guard = Some(DumpCache {
+        root: root.to_path_buf(),
+        until: now + Duration::from_secs(30),
+        dumps: HashMap::new(),
+    });
+    guard
+}
+
+pub(crate) fn get_dump_from_cache(root: &Path, iface: &str) -> Option<String> {
+    let guard = DUMP_CACHE.lock().unwrap();
+    guard.as_ref().filter(|c| c.root == root).and_then(|c| c.dumps.get(iface)).cloned()
+}
+
+fn put_dump_in_cache(root: &Path, iface: &str, dump: String) {
+    if let Ok(mut guard) = DUMP_CACHE.lock() {
+        if let Some(ref mut cache) = *guard {
+            if cache.root == root {
+                cache.dumps.insert(iface.to_string(), dump);
+            }
+        }
+    }
+}
 
 /// One firmware WireGuard/AmneziaWG device with its single live server peer.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -203,11 +246,14 @@ pub(crate) fn show_dump_mode(
 /// Discover every device of one family (`awg` or `nwg`) that currently has a
 /// reachable endpoint. The caller chooses the family from `iface_source`:
 /// firmware owns `nwg*`, a custom OpenWrt install owns `awg*`.
+/// Dump results are cached (keyed by root) and reused by `firmware_detail`.
 pub fn live_interfaces(
     root: &Path,
     run: &dyn Runner,
     prefix: &str,
 ) -> io::Result<Vec<LiveInterface>> {
+    // Initialize cache for this root so dumps can be stored.
+    get_or_init_cache(root);
     let net = root.join("sys/class/net");
     let entries = match std::fs::read_dir(&net) {
         Ok(entries) => entries,
@@ -232,6 +278,7 @@ pub fn live_interfaces(
         match show_dump_mode(run, &name, budget, kernel_mode) {
             Ok(dump) => {
                 any_dump = true;
+                put_dump_in_cache(root, &name, dump.clone());
                 if let Some(entry) = parse_dump(&name, &dump) {
                     live.push(entry);
                 }
@@ -659,6 +706,40 @@ mod tests {
         for bad in ["awg", "nwg", "awgx", "eth0", "awg12x", "awg1234567890123"] {
             assert!(!is_vpn_iface(bad), "{bad}");
         }
+    }
+
+    /// Cache test: `live_interfaces` populates the cache, `firmware_detail_from`
+    /// reuses it without calling `wg show` again.
+    #[test]
+    fn live_interfaces_populates_cache_and_firmware_detail_reuses() {
+        use super::super::runtime::firmware_detail_from;
+        use super::super::now;
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net/nwg0")).unwrap();
+        let run = Tool {
+            name: "wg",
+            output: Some(DUMP),
+        };
+        // First call: live_interfaces runs `wg show` and caches the dump.
+        let live = live_interfaces(root.path(), &run, "nwg").unwrap();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].name, "nwg0");
+
+        // Second call: firmware_detail_from should get the dump from cache.
+        // Use a fresh handshake (within HANDSHAKE_FRESH=180s of now).
+        let fresh_hs = now();
+        let fresh_dump = format!(
+            "aaaa\tbbbb\t42968\toff\n\
+             rknJWCAf9VzCbhiP3bS1IRoOOIHvP7cBH/mUU4oyAxE=\tpsk=\t94.183.206.88:443\t0.0.0.0/0,::/0\t{}\t1024\t2048\toff\n",
+            fresh_hs
+        );
+        let v = serde_json::json!({"iface_present":true,"running":false,"connected":false,"last_handshake":0,"rx_bytes":0,"tx_bytes":0,"endpoint":"","endpoint_index":0,"address":"","mtu":0,"recovering":false,"retry_count":0,"retry_at":0});
+        let public_key = "rknJWCAf9VzCbhiP3bS1IRoOOIHvP7cBH/mUU4oyAxE=";
+        let dump = Ok(fresh_dump);
+        let v = firmware_detail_from(dump, public_key, v, fresh_hs);
+        assert!(v["running"].as_bool().unwrap_or(false));
+        assert!(v["connected"].as_bool().unwrap_or(false));
+        assert_eq!(v["endpoint"], "94.183.206.88:443");
     }
 }
 

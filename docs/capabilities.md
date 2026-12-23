@@ -18,6 +18,16 @@
 | **Роутер Keenetic KN-1010** | живой стенд (KeeneticOS + Entware, `mipsel`) | AGENTS.md §7: `192.168.1.1`, доступ разрешён владельцем; диагностика read-only по умолчанию | Память/флеш/CPU малы; правка `ndmc`/`WireguardN` — только по отдельной команде; рабочие туннели и данные пользователя не трогать | Тестовые профили создавать/удалять под бэкап; второй стенд — по решению владельца |
 | **OpenWrt (стенд/chroot)** | проверка OpenWrt-пути, `openwrt-dns`, пакеты | `scripts/test-openwrt-rootfs.sh`, `packaging/openwrt/`, `openspec/changes/rust-awg-openwrt/`; CI `openwrt` — только тег/ручной запуск | Ресурсы хоста/chroot; доступ к живому OpenWrt-роутеру — уточнить у владельца | Локальный chroot/QEMU, отдельный роутер/VM |
 | **Локальный хост разработки** | запуск гейта, тесты, сборка | `scripts/agent/check.sh`, `cargo`, `npm`, `python3`; кэш cargo по умолчанию `/mnt/data/caches/n2s-target`; скипы `SKIP_RUST`/`SKIP_FRONTEND` только для быстрых локальных прогонов (PR-гейт — без скипов) | Диск/CPU/RAM — проверять `df -h`, `free -m`, `nproc`; браузеры пользователя не использовать для веб-проверок | Кэши на `/mnt/data`, чистка временных артефактов |
+| **G1zm0 (linked-окружение, Windows PC `192.168.1.144`)** | удалённое выполнение Windows-задач и тяжёлых/читающих прогонов | `environmentId = db0a9629-239f-444c-bec0-9622f954eb33`, `access = full-access`, `url = https://t3-pc.pxbt.app`, LAN-фолбэк `http://192.168.1.144:3773` (HTTP 200 проверен 23.12); вызов — `delegate_task` с `target.environmentId` | Ресурсы Windows-хоста — **уточнить на месте**; делегирование не для правок `/mnt/data/n2s-lab/src`, секретов и денежных/доступных решений | `scripts/agent/capacity.py` (выбор URL и решение local/g1zm0/defer), очередь `<N2S_STATE>/g1zm0-queue.jsonl` |
+
+**Перед запуском тяжёлой работы проверить, можно ли делегировать на G1zm0.**
+Полный список «делегируется / не делегируется» — `agents/roles/orchestrator.md`
+и `docs/research-policy.md`. Детерминированный триггер: `load1 > 8`
+(`/proc/loadavg`), `ALERT` в `/var/log/orphan-reaper.log` или заняты все слоты
+(`N2S_SLOTS=2`) для нелокальной задачи; локальные правки репозитория остаются
+local/defer (кроме read-only сборки с меткой `delegate:g1zm0`/`heavy-build` при
+перегрузке); секреты/деньги/доступы — только `escalate`. LAN-фолбэк: `choose_url` сначала пробует https, при
+исключении/таймауте/non-2xx переходит на LAN-URL с тем же `environmentId`.
 
 ## 2. Бесплатные/локальные варианты и их цена
 

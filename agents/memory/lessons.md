@@ -330,3 +330,19 @@
   Шаги интеграции в workflow ограничены `timeout`.
 - **Проверка:** `python3 -m py_compile scripts/test-rust-panel.py`;
   `scripts/agent/check.sh --fast`; прогон `test-host` в CI.
+
+## L-028 Тяжёлую/Windows-работу не тащить на proxmox — проверять G1zm0
+- **Область:** agents,autonomy,capacity,docs
+- **Наблюдение:** агенты на proxmox забирали все слоты и локальные сборки,
+  хотя рядом есть linked-окружение G1zm0 (Windows PC) для Windows-задач,
+  тяжёлых сборок и читающих прогонов; при перегрузке задачи стояли в очереди
+  или конкурировали за CPU вместо делегирования.
+- **Правило:** перед тяжёлой работой проверять `scripts/agent/capacity.py`
+  (`decide`): при `load1 > 8`, `ALERT` в `/var/log/orphan-reaper.log` или
+  занятых `N2S_SLOTS` нелокальная задача идёт в очередь G1zm0
+  (`<N2S_STATE>/g1zm0-queue.jsonl`), а не в локальный слот; Windows-задачи —
+  всегда G1zm0. Правки `/mnt/data/n2s-lab/src`, секреты и денежные/доступные
+  решения не делегируются. URL: `https://t3-pc.pxbt.app`, при сбое LAN-фолбэк
+  `http://192.168.1.144:3773` с тем же `environmentId`.
+- **Проверка:** `python3 -m unittest scripts.agent.tests.test_capacity_g1zm0`;
+  `scripts/agent/check.sh --fast`.

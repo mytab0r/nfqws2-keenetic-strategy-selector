@@ -39,7 +39,7 @@ flowchart TD
 | sessions | ищет живые сессии: процессы `claude`/`t3` с cwd в репозитории и транскрипты `~/.claude/projects/-mnt-data-n2s-lab-src/*.jsonl`, изменённые < 15 мин назад | `autonomy.py:live_sessions` |
 | leftovers | если дерево грязное и сессии нет, а файлы старше 3 ч — сохраняет их в ветку `salvage/<ts>`, чистит дерево, заводит issue; если сессия жива — не трогает | `autonomy.py:handle_leftovers` |
 | reclaim-wip | задача с `agent:wip` без живого слота (процесс/раннер умер) старше `N2S_WIP_STALE_MIN` возвращается в `agent:queue` с attempts++/backoff; на cap — `escalation`; конвейер не ждёт её вечно | `autonomy.py:reclaim_stale_wip` |
-| slots | свободные слоты (flock `agent-state/locks/slot-N.lock`) берут до N задач `agent:queue` по приоритету severity + возраст (starvation-protection: старые задачи обгоняют свежий blocker), с exponential backoff по attempts; задачи с пересекающейся областью одновременно не берутся | `autonomy.py:fill_slots` |
+| slots | свободные слоты (flock `agent-state/locks/slot-N.lock`) берут до N задач `agent:queue` по приоритету severity + возраст (starvation-protection: старые задачи обгоняют свежий blocker), с exponential backoff по attempts; задачи с пересекающейся областью одновременно не берутся. Ёмкость (`scripts/agent/capacity.py`): при `load1 > 8`, `ALERT` в `/var/log/orphan-reaper.log` или занятых слотах нелокальная задача уходит в очередь G1zm0 (`agent-state/g1zm0-queue.jsonl`), локальные правки `/mnt/data/n2s-lab/src` — defer/local | `autonomy.py:fill_slots`, `capacity.py` |
 | close-merged | закрывает issue, чьи PR уже смержены в `n2s` (GitHub сам этого не делает: `Closes #N` работает только для PR в default-ветку `main`) | `autonomy.py close-merged` |
 | slot-run.sh | держит flock слота, запускает раннер в worktree, переводит FSM: `rc=0/2` → `agent:waiting-review` (attempts сброшен); `rc=1/3/*` → attempts++ + backoff; `rc=4` (бюджет) → без попытки; `attempts >= N2S_ATTEMPTS_CAP` → снять `agent:queue`, метка `escalation` | `scripts/agent/slot-run.sh` |
 | review | автоматический детерминированный гейт `scripts/agent/review.py` (self-review `SELF_REVIEW:`, diff/allowed_paths, evidence red→green, `check.sh --fast`) в раннере перед PR и в `agent-guard.yml` для `task/*`; scope в CI действует при наличии `agents/tasks/<slug>.md`; LLM/человек не нужны | `scripts/agent/review.py` |
@@ -68,6 +68,8 @@ flowchart TD
 - `agents/evidence/<slug>.json` — red→green, `<slug>.agent-log.json` — ответ агента;
 - `agent-state/costs.jsonl` — стоимость каждого запуска, `agent-state/outcomes.jsonl` — исходы;
 - `agent-state/salvage.jsonl` — что и когда спасено из висяков;
+- `agent-state/g1zm0-queue.jsonl` — задачи, отложенные на делегирование G1zm0
+  (`environmentId`, выбранный `url` с LAN-фолбэком);
 - `agents/escalations/E-*.md` и issue с меткой `escalation` — что ждёт решения владельца/planner; конвейер и аудит это не блокирует, остальные задачи едут дальше.
 
 ## Настройки (окружение cron-скрипта)

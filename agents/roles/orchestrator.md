@@ -36,3 +36,46 @@
 в голове — брать из `scripts/agent/orchestrator.py` и `docs/agent-orchestrator.md`;
 не повторять уже сделанный вывод без нового факта; `agents/roles/` — источник
 правды для поведения ролей.
+
+## Делегирование на G1zm0 (linked-окружение, решение владельца 23.12)
+
+**Перед запуском тяжёлой работы проверить, можно ли делегировать её на G1zm0**,
+а не тащить всё локально на proxmox.
+
+- Окружение: `environmentId = db0a9629-239f-444c-bec0-9622f954eb33`,
+  `access = full-access`, URL `https://t3-pc.pxbt.app`, LAN-фолбэк
+  `http://192.168.1.144:3773` (тот же `environmentId`).
+- Вызов: в toolkit оркестратора `delegate_task` с
+  `target.environmentId = db0a9629-239f-444c-bec0-9622f954eb33`; URL выбирает
+  `scripts/agent/capacity.py::choose_url` (сначала https, при
+  исключении/таймауте/non-2xx — LAN-фолбэк; от делегирования не отказываемся,
+  даже если недоступны оба URL).
+- Детерминированная проверка ёмкости: `scripts/agent/capacity.py` +
+  `scripts/agent/autonomy.py::fill_slots`. На proxmox `load1 > 8` (из
+  `/proc/loadavg`), `ALERT` в последних строках `/var/log/orphan-reaper.log`
+  или заняты все слоты (`N2S_SLOTS`, по умолчанию 2) — нелокальная задача не
+  занимает локальный слот, а пишется в очередь G1zm0
+  (`<N2S_STATE>/g1zm0-queue.jsonl`) и попадает в stdout/`status.py`. Запись со
+  статусом `queued` терминальна для локального запуска (повторный тик её не
+  берёт); `--dry-run` в очередь не пишет и сеть не трогает.
+- Явная метка `delegate:g1zm0` или `heavy-build` разрешает read-only
+  сборку/длинный CI с путями репо уйти на G1zm0 при перегрузке proxmox
+  (`load1 > 8` или `ALERT`).
+
+**Делегируется на G1zm0:**
+- всё, что относится к Windows-хосту: сборка/проверка WinPE, win-recovery,
+  PowerShell, firewall/UAC-задачи, тесты на реальном ПК;
+- тяжёлые сборки rustc/cargo и длинные CI-прогоны, когда load на proxmox > 8
+  или в `/var/log/orphan-reaper.log` есть ALERT (с меткой `delegate:g1zm0` /
+  `heavy-build` допустимо даже при путях репо — только сборка/read-only, не
+  правки);
+- «читающие» ревью/аудит-прогоны по репо, если на proxmox заняты слоты
+  (`N2S_SLOTS=2`).
+
+**НЕ делегируется (явно):**
+- правки в `/mnt/data/n2s-lab/src` — репозиторий живёт на proxmox: такая
+  задача всегда local или defer, никогда не G1zm0 (даже если в заголовке есть
+  слово Windows); метка `heavy-build`/`delegate:g1zm0` снимает это лишь для
+  сборки/read-only прогона при перегрузке;
+- секреты, токены, деньги и доступы — только `escalate` владельцу, не G1zm0
+  и не локальный запуск.

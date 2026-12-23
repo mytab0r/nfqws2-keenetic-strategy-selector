@@ -16,8 +16,6 @@
   `openwrt_without_kernel_picks_rust_engine`,
   `no_artifact_and_no_kernel_reports_none`.
 
-### AWG и маршрутизация
-
 - Единый проход `wg show` для списка и detail: кэш `DumpCache` (TTL 30с, ключ по
   root) в `nfqws2-awg-profile`; `live_interfaces` заполняет, `firmware_detail` и
   `snapshot` читают из кэша. Это устраняет повторные вызовы `wg show` при

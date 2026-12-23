@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-rust-awg-engine-1-1",
+  "cmd": "cargo test -p nfqws2-awg-profile -- runtime::tests::native_path_blocks runtime::tests::native_detected_without runtime::tests::openwrt_without_kernel runtime::tests::no_artifact_and_no_kernel 2>&1 | grep -q \"4 passed\"",
+  "base_rev": "9b4bf6b7cf08eb0f195c4084e5c0cf9d3110487f",
+  "head_rev": "98a35a44300850752cf0d2a0cfecf2ca486a428f",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "",
+  "generated_at": "2026-12-23T03:06:49Z",
+  "self_review": "All four select_engine tests pass: native_path_blocks_rust_engine (ndm+xt_WGOBFS → NativeFirmware), native_detected_without_obfs_does_not_pick_native (detected without obfs_module → RustUserspace), openwrt_without_kernel_picks_rust_engine (OpenWrt detected=false → RustUserspace), no_artifact_and_no_kernel_reports_none (no artifact, no kernel → None with reason). Function implemented in runtime.rs using native Value from detect_native_awg, correctly prioritizes NativeFirmware > RustUserspace > KernelModule > None. Tests use mock Runner via Dump/WgDump/NoRun patterns consistent with existing native_awg_* tests."
+}

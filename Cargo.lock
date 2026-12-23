@@ -939,6 +939,15 @@ name = "nfqws2-geo"
 version = "0.1.0"
 
 [[package]]
+name = "nfqws2-mihomo"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "nfqws2-monitor"
 version = "0.1.0"
 dependencies = [

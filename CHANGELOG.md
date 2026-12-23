@@ -47,6 +47,12 @@
 
 ### Исправлено
 
+- Doctor: `detect` покрывает все строки матрицы §1.1 (`awg.address.*`,
+  `awg.engine.foreign_go`, `awg.rules.orphan_route`, `rules.helper.stale`,
+  `accel.landmark.foreign_boot`, `nfqws.go_hooks`, `fs.temp_residue`,
+  `panel.duplicate`, `awg.active_id.dangling`, `data.json.valid`); лечения
+  новых проверок — `Outcome::Manual`, детект только читает.
+
 - Обновление compact больше не оставляет сервис остановленным: ошибка после
   `stop_service` перезапускает сервис и пишет `stage=error` в маркер; маркер
   `stopping` на старте панели трактуется как прерванное обновление, старый

@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### mihomo
+
+- **API `/api/mihomo/status`** (пункт 1.2 change `mihomo-rust`): статус mihomo в API панели
+  — `running` (по receipt PID), `version` (бинарник или control API `/version`),
+  `controller` (адрес control API из receipt), `error` (ошибки control API или отсутствие бинарника).
+  Секреты не возвращаются.
+
 ### AWG/WARP
 
 - **UAPI listen_port removed**: `uapi_message` no longer emits `listen_port` to match Go's `RenderUAPISetWithMark` behaviour (Go never sends ListenPort to UAPI). Config export still keeps ListenPort. Test: `uapi_message_never_emits_listen_port_even_when_config_has_it`.

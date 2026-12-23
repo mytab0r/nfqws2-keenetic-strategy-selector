@@ -205,6 +205,7 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::geo::routes())
         .merge(crate::settings::routes())
         .merge(crate::doctor::routes())
+        .merge(crate::mihomo::routes())
         .merge(crate::monitor::routes())
         .merge(crate::packages::routes())
         .merge(crate::update::routes())

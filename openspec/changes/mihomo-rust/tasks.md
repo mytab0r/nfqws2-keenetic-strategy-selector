@@ -6,7 +6,7 @@
       версия, проверка запущенного процесса и control API. Явная ошибка
       «mihomo не найден», без тихого пропуска.
       Проверка: unit-тесты парсинга `mihomo -v` и ответа `/version`.
-- [ ] 1.2 Статус mihomo в API панели (running/version/controller/ошибка),
+- [x] 1.2 Статус mihomo в API панели (running/version/controller/ошибка),
       без секретов.
 
 ## 2. Конфиг и управление процессом

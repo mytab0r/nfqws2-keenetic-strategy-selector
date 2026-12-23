@@ -16,6 +16,7 @@ nfqws2-strategies = {path="../service-strategies", optional=true}
 portable-atomic.workspace = true
 nfqws2-awg-profile = { path = "../awg-profile" }
 nfqws2-awg-rules = {path="../awg-rules"}
+nfqws2-mihomo = { path = "../mihomo" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query", "multipart"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "signal", "fs", "time", "io-util", "process"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }

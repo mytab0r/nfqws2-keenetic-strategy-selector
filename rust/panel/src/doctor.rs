@@ -303,7 +303,6 @@ mod tests {
                 "config": {
                     "endpoint": "162.159.195.5:2408",
                     "peers": [{"address": "10.13.13.1/24"}],
-                    "password": "PASSWORD-SECRET",
                     "enabled": true,
                     "client": {"enabled": true, "rust_managed": true, "standby": false},
                     "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
@@ -408,7 +407,6 @@ mod tests {
                 "config": {
                     "endpoint": "162.159.195.5:2408",
                     "peers": [{"address": "10.13.13.1/24"}],
-                    "password": "PASSWORD-SECRET",
                     "enabled": true,
                     "client": {"enabled": true, "rust_managed": true, "standby": false},
                     "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
@@ -482,7 +480,6 @@ mod tests {
                 "config": {
                     "endpoint": "162.159.195.5:2408",
                     "peers": [{"address": "10.13.13.1/24"}],
-                    "password": "PASSWORD-SECRET",
                     "enabled": true,
                     "client": {"enabled": true, "rust_managed": true, "standby": false},
                     "routing": {"mode": "zones", "domain_source": "resolve", "active": true,

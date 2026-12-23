@@ -16,6 +16,7 @@ mod editor;
 mod engine;
 mod geo;
 mod http;
+mod mihomo;
 mod monitor;
 mod packages;
 mod portforward;

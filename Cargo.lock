@@ -1046,6 +1046,7 @@ dependencies = [
  "nfqws2-config",
  "nfqws2-dns",
  "nfqws2-geo",
+ "nfqws2-mihomo",
  "nfqws2-monitor",
  "nfqws2-openwrt-dns",
  "nfqws2-router-command",

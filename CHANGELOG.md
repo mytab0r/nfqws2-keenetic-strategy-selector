@@ -21,6 +21,10 @@
   изменены. Тесты: `engine_status_reports_native_firmware_without_own_engine`,
   `engine_status_reports_none_with_reason_when_nothing_available`,
   `awg2_status_exposes_engine_choice_and_reason`.
+- Старт панели: перед подъёмом туннелей выполняется `doctor::detect` (находки пишутся в журнал
+  `doctor`) и `doctor::heal_auto_blocking` — применяются только `auto`-проверки уровня
+  `Blocking` (сейчас `awg.receipt.stray_active`). Ручные и `Warn`-проверки не трогаются.
+  Тесты: `startup_logs_detect_and_heals_dirty_document`, `heal_auto_blocking` в `doctor`.
 - Единый предикат пригодности нативного прошивки (`nfqws2-awg-profile::kernel::native_firmware_eligible`):
   `detected && obfs_module` — то же правило, что и в `select_engine` для `NativeFirmware`.
   `native_awg.usable` и `native_usable` теперь вычисляются через этот предикат (ранее требовали

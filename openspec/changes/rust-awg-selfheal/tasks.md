@@ -57,7 +57,7 @@ Keenetic — только по отдельной команде владель�
       `panel.duplicate`, `awg.receipt.dangling_target`, `awg.active_id.dangling`.
       Тест на каждый: `detect` находит, `heal` без `confirm` — `Manual`.
       - [x] `awg.receipt.dangling_target` (detect + heal с бэкапом/журналом)
-- [ ] 1.6 Вызов на старте панели: `detect(all)` в журнал, затем
+- [x] 1.6 Вызов на старте панели: `detect(all)` в журнал, затем
       `heal(auto && Blocking)` до
       `restore_clients_with_routing_endpoint_launch`
       (`panel/src/awg_profiles.rs:738`). Тест: панель стартует на «грязном»

@@ -395,9 +395,26 @@ pub fn detect(root: &Path, store: &Store, run: &dyn Runner) -> io::Result<Detect
 }
 
 pub fn heal(root: &Path, store: &Store, run: &dyn Runner, apply: bool) -> io::Result<HealReport> {
+    heal_where(root, store, run, apply, |_| true)
+}
+
+/// Apply only `auto` checks of `Blocking` severity — the startup subset.
+pub fn heal_auto_blocking(root: &Path, store: &Store, run: &dyn Runner) -> io::Result<HealReport> {
+    heal_where(root, store, run, true, |c| {
+        c.auto && matches!(c.severity, Severity::Blocking)
+    })
+}
+
+fn heal_where(
+    root: &Path,
+    store: &Store,
+    run: &dyn Runner,
+    apply: bool,
+    keep: impl Fn(&Check) -> bool,
+) -> io::Result<HealReport> {
     let host = Host::new(root, store, run);
     let mut entries = Vec::with_capacity(CHECKS.len());
-    for check in CHECKS {
+    for check in CHECKS.iter().filter(|c| keep(c)) {
         // Catch errors from individual heals so one failing heal doesn't break the whole process
         let outcome = match (check.heal)(&host, apply) {
             Ok(o) => o,

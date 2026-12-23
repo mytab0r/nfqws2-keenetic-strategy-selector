@@ -734,6 +734,7 @@ pub async fn restore(state: &Shared) {
         if let Err(error) = reconcile_bindings(&s) {
             s.logs.append("awg2", "warn", &format!("bindings: {error}"));
         }
+        crate::doctor::startup(&s);
         routes_kernel::change_profile(&s, || {
             s.awg_runtime.restore_clients_with_routing_endpoint_launch(
                 &s.store,

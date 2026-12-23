@@ -2860,19 +2860,28 @@ mod tests {
             native_fixture(root.path(), Some("4.9-ndm-5"), false);
             let runtime = Runtime::new(root.path(), root.path().join("engine"));
             let spec = kernel_spec("awg3");
-            let (mock, calls) = KernelMock::new(vec![], vec![]);
+            // Module has wrong vermagic — insmod will fail with "Invalid module format"
+            let (mock, calls) =
+                KernelMock::new(vec![Err(io::Error::other("Invalid module format"))], vec![]);
             let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
             let error =
                 match start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db) {
                     Err(error) => error,
-                    Ok(_) => panic!("expected engine unavailable"),
+                    Ok(_) => panic!("expected insmod error"),
                 };
-            assert!(error.to_string().contains("движок недоступен"), "{error}");
+            let message = error.to_string();
+            assert!(
+                message.contains("не удалось загрузить модуль amneziawg"),
+                "{message}"
+            );
+            assert!(message.contains("Invalid module format"), "{message}");
             let rendered = calls_text(&calls);
             assert!(
-                !rendered.iter().any(|call| call.starts_with("insmod")
-                    || call.starts_with("modprobe")
-                    || call.starts_with("ip link add")),
+                rendered.iter().any(|call| call.starts_with("insmod ")),
+                "{rendered:?}"
+            );
+            assert!(
+                !rendered.iter().any(|call| call.starts_with("ip link add")),
                 "{rendered:?}"
             );
         }

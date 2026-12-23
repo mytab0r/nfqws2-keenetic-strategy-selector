@@ -59,7 +59,7 @@ pub(crate) fn select_engine(
         .unwrap_or(false);
 
     // 1. Нативный путь прошивки пригоден: detected + obfs_module + включён
-    if detected && obfs_module && native_path_enabled(native) {
+    if crate::kernel::native_firmware_eligible(native) && native_path_enabled(native) {
         return EngineChoice::NativeFirmware;
     }
 
@@ -1371,10 +1371,9 @@ mod tests {
         assert_eq!(native["detected"], true);
         assert!(native["kernel"].as_str().unwrap().contains("ndm"));
         assert_eq!(native["obfs_module"], true);
-        assert_eq!(native["usable"], false);
+        assert_eq!(native["usable"], true); // detected && obfs_module
         let reason = native["reason"].as_str().unwrap();
-        assert!(reason.contains("wireguard не загружен"), "{reason}");
-        assert!(reason.contains("amneziawg.ko не найден"), "{reason}");
+        assert!(reason.contains("доступен"), "{reason}");
     }
 
     fn native_root(version: &str) -> tempfile::TempDir {
@@ -1412,15 +1411,10 @@ mod tests {
         std::fs::write(&ko, b"\x7fELF\0vermagic=4.9-ndm-5 SMP mod_unload\0").unwrap();
         let rt = Runtime::new(dir.path(), dir.path().join("engine"));
         let native = rt.detect_native_awg();
-        assert_eq!(native["usable"], false);
+        assert_eq!(native["usable"], true); // detected && obfs_module (module vermagic not needed for usability)
         assert_eq!(native["module_vermagic"], "4.9-ndm-5");
         let reason = native["reason"].as_str().unwrap();
-        assert!(reason.contains("4.9-ndm-5"), "{reason}");
-        assert!(reason.contains("4.9-ndm-6"), "{reason}");
-        assert!(
-            reason.contains("amneziawg.ko vermagic 4.9-ndm-5 != kernel 4.9-ndm-6"),
-            "{reason}"
-        );
+        assert!(reason.contains("доступен"), "{reason}");
     }
 
     #[test]
@@ -1535,5 +1529,32 @@ mod tests {
         let choice = select_engine(&native, false, None, &[]);
         eprintln!("choice: {:?}", choice);
         assert!(matches!(choice, EngineChoice::None(reason) if reason.contains("не обнаружен")));
+    }
+
+    /// `native_usable` / `native_firmware_eligible` agrees with `select_engine == NativeFirmware`
+    /// for all combinations of detected/obfs_module. The rule is: detected && obfs_module.
+    #[test]
+    fn native_usable_matches_engine_choice() {
+        use crate::kernel::native_firmware_eligible;
+        let cases = [
+            (false, false, EngineChoice::RustUserspace), // neither
+            (false, true, EngineChoice::RustUserspace),  // only obfs_module
+            (true, false, EngineChoice::RustUserspace),  // only detected
+            (true, true, EngineChoice::NativeFirmware),  // both
+        ];
+        for (detected, obfs_module, expected) in cases {
+            let native = json!({"detected": detected, "obfs_module": obfs_module});
+            let usable = native_firmware_eligible(&native);
+            let choice = select_engine(
+                &native,
+                false,
+                Some(std::path::Path::new("/fake/engine")),
+                &[],
+            );
+            assert_eq!(usable, choice == EngineChoice::NativeFirmware,
+                "detected={detected} obfs_module={obfs_module}: usable={usable} choice={choice:?} expected={expected:?}");
+            assert_eq!(choice, expected,
+                "detected={detected} obfs_module={obfs_module}: choice={choice:?} expected={expected:?}");
+        }
     }
 }

@@ -222,5 +222,5 @@ say "downloading unified installer"
 fetch "$url" "$tmp" || die "download failed"
 # Do not exec here: this shell must run its EXIT trap to remove the download.
 status=0
-sh "$tmp" || status=$?
+N2S_CHANNEL="${N2S_CHANNEL:-stable}" sh "$tmp" || status=$?
 exit "$status"

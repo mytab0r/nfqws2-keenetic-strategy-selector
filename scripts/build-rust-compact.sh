@@ -18,10 +18,18 @@ case "$3" in ''|.*|*[!A-Za-z0-9.+~-]*) echo "invalid package version" >&2; exit 
 version=$3
 # The panel shows CHANGELOG.md in the "Что нового" window; a release without its
 # own section would silently ship without a description of the changes.
-grep -Fq "## [$version]" CHANGELOG.md || {
-    echo "CHANGELOG.md: нет раздела «## [$version]» — запишите изменения перед сборкой" >&2
-    exit 2
-}
+# Channel determines which CHANGELOG sections are acceptable.
+channel=${N2S_CHANNEL:-stable}
+case "$channel" in
+    dev|stable) ;;
+    *) echo "invalid N2S_CHANNEL: $channel (expected dev or stable)" >&2; exit 2 ;;
+esac
+if ! grep -Fq "## [$version]" CHANGELOG.md; then
+    if [ "$channel" != dev ] || ! grep -Fq "## [Unreleased]" CHANGELOG.md; then
+        echo "CHANGELOG.md: нет раздела «## [$version]» — запишите изменения перед сборкой" >&2
+        exit 2
+    fi
+fi
 layout=${N2S_COMPACT_TOOLS:-separate}
 case "$layout" in
     separate) ;;

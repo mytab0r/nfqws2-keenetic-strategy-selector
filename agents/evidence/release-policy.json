@@ -1,0 +1,14 @@
+{
+  "task": "release-policy",
+  "cmd": "python3 -m unittest scripts/agent/tests/test_release.py",
+  "base_rev": "21a62dfa5e11acf827eac6c6d702af9b5d2fe867",
+  "head_rev": "e8bd369686bd5ed3f84d3e923f697efba7e71f11",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_log_tail": "/agent/tests/test_release\nTraceback (most recent call last):\n  File \"/usr/lib/python3.11/unittest/loader.py\", line 154, in loadTestsFromName\n    module = __import__(module_name)\n             ^^^^^^^^^^^^^^^^^^^^^^^\nModuleNotFoundError: No module named 'scripts/agent/tests/test_release'\n\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": "....+ git fetch -q origin\n+ git checkout -q -B release/sync-v2.1.0 origin/n2s\n+ git add VERSION\n+ git -c user.name=mytab0r -c user.email=mytab0r@users.noreply.github.com commit -q -m sync: main -> n2s (release 2.1.1)\n....\n----------------------------------------------------------------------\nRan 8 tests in 0.070s\n\nOK\n",
+  "generated_at": "2026-12-23T20:21:07Z",
+  "self_review": "SELF_REVIEW: release.py покрыт 8 тестами (версии, CHANGELOG, git sync); shell-скрипты проверены sh -n; гейт --fast зелёный. Не проверено на живом CI (workflow запустится после merge), bootstrap main — ручной шаг владельца.",
+  "red_failed": true,
+  "green_passed": true
+}

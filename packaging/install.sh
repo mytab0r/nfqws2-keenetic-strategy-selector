@@ -450,14 +450,30 @@ restore_compact() {
 ensure_compact_feed() {
   [ "$PLATFORM" = entware ] && [ "$PM" = opkg ] || return 0
   feed_dir=${1:-/opt/etc/opkg}
-  if grep -Eq '^[[:space:]]*src/gz[[:space:]]+n2s-panel([[:space:]]|$)'       "$feed_dir/../opkg.conf" "$feed_dir"/*.conf 2>/dev/null; then
-    return 0
+  channel=${N2S_CHANNEL:-stable}
+  case "$channel" in dev|stable) ;; *) echo "invalid N2S_CHANNEL: $channel (expected dev or stable)" >&2; return 1 ;; esac
+  feed_url="https://raw.githubusercontent.com/$REPO/gh-pages/$channel/mipsel-3.4_kn"
+  changed=0
+  for conf in "$feed_dir/../opkg.conf" "$feed_dir"/*.conf; do
+    [ -f "$conf" ] || continue
+    grep -Eq '^[[:space:]]*src/gz[[:space:]]+n2s-panel([[:space:]]|$)' "$conf" || continue
+    if grep -Eq "^[[:space:]]*src/gz[[:space:]]+n2s-panel[[:space:]]+https://raw\.githubusercontent\.com/$REPO/gh-pages/(stable|dev)?/?" "$conf"; then
+      if ! grep -Fq "src/gz n2s-panel $feed_url mipsel-3.4_kn" "$conf"; then
+        awk -v url="$feed_url" '/^[[:space:]]*src\/gz[[:space:]]+n2s-panel([[:space:]]|$)/ { print "src/gz n2s-panel " url " mipsel-3.4_kn"; next } { print }' "$conf" > "$conf.tmp" &&
+          mv -f "$conf.tmp" "$conf" || { rm -f "$conf.tmp"; return 1; }
+        changed=1
+      fi
+    fi
+  done
+  if [ "$changed" = 0 ] && ! grep -Eq '^[[:space:]]*src/gz[[:space:]]+n2s-panel([[:space:]]|$)' "$feed_dir/../opkg.conf" "$feed_dir"/*.conf 2>/dev/null; then
+    mkdir -p "$feed_dir" || return 1
+    feed_tmp="$feed_dir/.n2s-panel.conf.tmp"
+    printf '%s\n' "src/gz n2s-panel $feed_url mipsel-3.4_kn" > "$feed_tmp" &&
+      mv -f "$feed_tmp" "$feed_dir/n2s-panel.conf" || { rm -f "$feed_tmp"; return 1; }
+    changed=1
   fi
-  mkdir -p "$feed_dir" || return 1
-  feed_tmp="$feed_dir/.n2s-panel.conf.tmp"
-  printf '%s\n' "src/gz n2s-panel https://raw.githubusercontent.com/$REPO/gh-pages/stable/mipsel-3.4_kn mipsel-3.4_kn" > "$feed_tmp" &&
-    mv -f "$feed_tmp" "$feed_dir/n2s-panel.conf" || { rm -f "$feed_tmp"; return 1; }
-  opkg update || return 1
+  [ "$changed" = 1 ] && { opkg update || return 1; }
+  return 0
 }
 
 cleanup_go_hooks() {

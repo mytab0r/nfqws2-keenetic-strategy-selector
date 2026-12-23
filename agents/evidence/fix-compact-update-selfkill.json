@@ -1,0 +1,14 @@
+{
+  "task": "fix-compact-update-selfkill",
+  "cmd": "cargo test -p nfqws2-strategy --features compact update::compact",
+  "base_rev": "9b4bf6b",
+  "head_rev": "7073d3e",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "на базе нет spawn_update: UI-путь выполнял orchestrate в процессе панели и слал SIGTERM сам себе; тест helper-спавна не компилируется/отсутствует",
+  "green_log_tail": "test result: ok. 8 passed; 0 failed; 0 ignored",
+  "generated_at": "2026-12-23T05:46:22Z",
+  "self_review": "перепроверено: удалён self-kill orchestrate, helper запускается через setsid с env N2S_DATA/N2S_INIT, статус читается из receipt compact-update.json, clippy -D warnings чисто, fast-гейт зелёный; на роутере подтверждён маркер stopping от rust50 и такой же от rust33"
+}

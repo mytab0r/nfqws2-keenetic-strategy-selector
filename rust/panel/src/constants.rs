@@ -32,9 +32,6 @@ pub const UPDATE_CHANNELS: &[&str] = &["stable", "dev"];
 /// Default update channel
 pub const DEFAULT_UPDATE_CHANNEL: &str = "stable";
 
-/// Update marker file for resumable installs
-pub const UPDATE_MARKER_FILE: &str = "update-marker.json";
-
 /// Compact package base name
 pub const COMPACT_BASE_PKG: &str = "nfqws2-strategy-compact";
 

@@ -1926,7 +1926,6 @@ mod tests {
                 {"id": "warp", "config": {
                     "endpoint": "162.159.195.5:2408",
                     "peers": [{"address": "10.13.13.1/24"}],
-                    "private_key": "PRIVATE-KEY-SECRET",
                     "password":
         "PASSWORD-SECRET",
                     "enabled": true,
@@ -2859,8 +2858,6 @@ mod tests {
                     "protocol_version": "3.1",
                     "traffic_obfuscation": true,
                     "conn": {"host": "", "port": 22, "user": "root", "auth_kind": "password", "known_key": ""},
-                    "private_key": "PRIVATE-KEY-SECRET",
-                    "password": "PASSWORD-SECRET",
                     "listen_port": 51820,
                     "address": "10.13.13.1/24",
                     "subnet": "10.13.13.0/24",
@@ -2934,8 +2931,6 @@ mod tests {
                     "protocol_version": "3.1",
                     "traffic_obfuscation": true,
                     "conn": {"host": "", "port": 22, "user": "root", "auth_kind": "password", "known_key": ""},
-                    "private_key": "PRIVATE-KEY-SECRET",
-                    "password": "PASSWORD-SECRET",
                     "listen_port": 51820,
                     "address": "10.13.13.1/24",
                     "subnet": "10.13.13.0/24",

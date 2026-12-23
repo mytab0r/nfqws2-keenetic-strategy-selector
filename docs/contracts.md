@@ -29,6 +29,7 @@
 | C19 | Ревью автоматическое (`scripts/agent/review.py`): self-review `SELF_REVIEW:`, scope/allowed_paths (раннер всегда; CI — если есть `agents/tasks/<slug>.md`), evidence red→green, `check.sh --fast` | `review.py` + `test_review_gate_*` ✔ | нет |
 | C19 | Пул агентов работает только в отдельных worktree `worktrees/slot-N`; главное дерево — территория сессий, задачи в пересекающихся областях одновременно не берутся | `autonomy.py` (flock слотов + `conflicting()`) ✔ | нет |
 | C20 | Изменённый change-план (`openspec/changes/<slug>/{proposal,design}.md` из diff) содержит раздел «Рассмотренные варианты» (или аналог: «Альтернативы», «Варианты и выбор», «Alternatives»); старые планы без раздела — warn в `audit.py` (`openspec.no_research.<slug>`) | `hygiene.py` (diff) ✔ + `audit.py` (warn) | нет |
+| C21 | Машинозависимые значения (локальные IP, uuid окружения, личный домен, путь хоста) не хардкодятся в добавленном коде `.py/.sh/.yml` — читаются из окружения (`/opt/hermes-ops/agent.env`); осознанное исключение — комментарий `machine-scan: allow` | `hygiene.py` ✔ + `test_hygiene_machine` | нет |
 
 ## Инварианты данных панели (проверяются на устройстве, не в CI)
 

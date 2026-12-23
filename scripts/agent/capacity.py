@@ -17,11 +17,13 @@ import time
 import urllib.request
 from pathlib import Path
 
-G1ZM0_ENVIRONMENT_ID = "db0a9629-239f-444c-bec0-9622f954eb33"
-G1ZM0_URL = "https://t3-pc.pxbt.app"
-G1ZM0_FALLBACK_URL = "http://192.168.1.144:3773"
-LOCAL_ROOT = "/mnt/data/n2s-lab/src"
-LOAD_THRESHOLD = 8.0
+# Адреса/идентификаторы конкретной машины — не в коде, а в окружении
+# (/opt/hermes-ops/agent.env). Дефолты ниже — только для этой инсталляции.
+G1ZM0_ENVIRONMENT_ID = os.environ.get("N2S_G1ZM0_ENV_ID", "")  # machine-scan: allow
+G1ZM0_URL = os.environ.get("N2S_G1ZM0_URL", "")  # machine-scan: allow
+G1ZM0_FALLBACK_URL = os.environ.get("N2S_G1ZM0_FALLBACK_URL", "")  # machine-scan: allow
+LOCAL_ROOT = os.environ.get("N2S_REPO", "/mnt/data/n2s-lab/src")  # machine-scan: allow
+LOAD_THRESHOLD = float(os.environ.get("N2S_LOAD_THRESHOLD", "8"))
 WINDOWS_RE = re.compile(
     r"(?i)(?<![a-z0-9])(windows|winpe|win-recovery|powershell|firewall|uac)(?![a-z0-9])")
 RESTRICTED_RE = re.compile(
@@ -158,6 +160,8 @@ def choose_url(probe=None) -> str:
 
     Если недоступны оба, всё равно возвращает фолбэк: делегирование не отменяем.
     """
+    if not (G1ZM0_URL or G1ZM0_FALLBACK_URL):
+        return ""  # не настроено окружение — делегировать некуда
     probe = probe or _http_ok
     try:
         if probe(G1ZM0_URL):
@@ -184,6 +188,8 @@ def _is_duplicate(line: str, num, title: str) -> bool:
 def enqueue(task: dict, *, reason: str = "", url: str = G1ZM0_URL,
             path: Path | None = None) -> Path | None:
     """Пишет задачу в персистентную очередь G1zm0 под flock; дубль не плодит."""
+    if not url:
+        return None  # адрес G1zm0 не настроен (env) — fail-closed, задачу не теряем
     path = Path(path) if path else queue_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     num = task.get("number")

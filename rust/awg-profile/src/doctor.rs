@@ -1044,7 +1044,11 @@ fn detect_foreign_owner(host: &Host<'_>) -> io::Result<Finding> {
     let mut iface_routed: HashSet<String> = HashSet::new();
     let route6_out = host
         .run
-        .run("ip", &["-6", "route", "show"], Instant::now() + Duration::from_secs(4))
+        .run(
+            "ip",
+            &["-6", "route", "show"],
+            Instant::now() + Duration::from_secs(4),
+        )
         .unwrap_or_default();
     for line in route_out.lines().chain(route6_out.lines()) {
         let tokens: Vec<&str> = line.split_ascii_whitespace().collect();
@@ -1119,9 +1123,22 @@ fn detect_foreign_owner(host: &Host<'_>) -> io::Result<Finding> {
     if conflicts.is_empty() {
         return Ok(Finding::clean());
     }
+    // Deduplicate conflicts by (id, conflict_ip, conflict_iface) - prefer applied_config
+    // when both config and applied_config produce the same conflict
+    let mut seen = HashSet::new();
+    let deduped: Vec<Value> = conflicts
+        .into_iter()
+        .filter(|c| {
+            let id = c["id"].as_str().unwrap_or("").to_owned();
+            let ip = c["conflict_ip"].as_str().unwrap_or("").to_owned();
+            let iface = c["conflict_iface"].as_str().unwrap_or("").to_owned();
+            let key = (id, ip, iface);
+            seen.insert(key)
+        })
+        .collect();
     Ok(Finding::new(
-        format!("адрес конфликтует с чужим интерфейсом: {}", conflicts.len()),
-        json!({ "conflicts": conflicts }),
+        format!("адрес конфликтует с чужим интерфейсом: {}", deduped.len()),
+        json!({ "conflicts": deduped }),
     ))
 }
 
@@ -1807,10 +1824,12 @@ fn detect_data_json_valid(host: &Host<'_>) -> io::Result<Finding> {
     let content = match fs::read_to_string(&awg_path) {
         Ok(c) => c,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Finding::clean()),
-        Err(e) => return Ok(Finding::new(
-            format!("awg.json read error: {}", e),
-            json!({ "error": e.to_string() }),
-        )),
+        Err(e) => {
+            return Ok(Finding::new(
+                format!("awg.json read error: {}", e),
+                json!({ "error": e.to_string() }),
+            ))
+        }
     };
     match serde_json::from_str::<Value>(&content) {
         Ok(_) => Ok(Finding::clean()),
@@ -2496,7 +2515,11 @@ mod tests {
             "1: lo: <LOOPBACK,UP> mtu 65536\n2: nwg1: <POINTOPOINT> mtu 1420\n",
         );
         // nwg1 has a route (via) even though down
-        run.with_response("ip", &["-4", "route", "show"], "10.0.0.1 dev nwg1 proto kernel scope link src 10.0.0.1");
+        run.with_response(
+            "ip",
+            &["-4", "route", "show"],
+            "10.0.0.1 dev nwg1 proto kernel scope link src 10.0.0.1",
+        );
         run.with_response("ip", &["-6", "route", "show"], "");
         let mut doc = stray_doc();
         if let Some(servers) = doc["servers"].as_array_mut() {
@@ -2523,8 +2546,16 @@ mod tests {
         let store = Store::open(root.join("data")).unwrap();
         let run = MockRunner::new();
         // Loopback address conflict
-        run.with_response("ip", &["-o", "addr", "show"], "1: lo    inet 127.0.0.1/8 scope host lo\n");
-        run.with_response("ip", &["-o", "link", "show"], "1: lo: <LOOPBACK,UP> mtu 65536\n");
+        run.with_response(
+            "ip",
+            &["-o", "addr", "show"],
+            "1: lo    inet 127.0.0.1/8 scope host lo\n",
+        );
+        run.with_response(
+            "ip",
+            &["-o", "link", "show"],
+            "1: lo: <LOOPBACK,UP> mtu 65536\n",
+        );
         run.with_response("ip", &["-4", "route", "show"], "");
         run.with_response("ip", &["-6", "route", "show"], "");
         let mut doc = stray_doc();
@@ -2956,14 +2987,29 @@ mod tests {
         let root = tmp.path();
         let store = Store::open(root.join("data")).unwrap();
         let run = MockRunner::new();
-        // Orphan rule in legacy table 4096
+        // Owned nested rule (pref 60, fwmark 0xa0000000 lookup 828) - but profile has rust_managed=false
         run.with_response(
             "ip",
             &["-4", "rule", "show"],
-            "0:	fwmark 0x1000/0x1000 lookup 4096\n",
+            "60:	fwmark 0xa0000000/0xa0000000 lookup 828\n",
         );
-        run.with_response("ip", &["-4", "route", "show", "table", "4096"], "default via 1.2.3.4");
-        // Profile with rust_managed=false should not own the rule
+        run.with_response(
+            "ip",
+            &["-6", "rule", "show"],
+            "60:	fwmark 0xa0000000/0xa0000000 lookup 828\n",
+        );
+        run.with_response("ip", &["-4", "route", "show", "table", "828"], "");
+        run.with_response("ip", &["-6", "route", "show", "table", "828"], "");
+        // Also mock legacy tables to be empty
+        run.with_response("ip", &["-4", "route", "show", "table", "700"], "");
+        run.with_response("ip", &["-6", "route", "show", "table", "700"], "");
+        run.with_response("ip", &["-4", "route", "show", "table", "4070"], "");
+        run.with_response("ip", &["-6", "route", "show", "table", "4070"], "");
+        for t in 4096..=4108 {
+            run.with_response("ip", &["-4", "route", "show", "table", &t.to_string()], "");
+            run.with_response("ip", &["-6", "route", "show", "table", &t.to_string()], "");
+        }
+        // Profile with rust_managed=false should not own the rule even though rule matches
         let mut doc = minimal_doc();
         if let Some(servers) = doc["servers"].as_array_mut() {
             if let Some(server) = servers.first_mut() {
@@ -2986,13 +3032,28 @@ mod tests {
         let root = tmp.path();
         let store = Store::open(root.join("data")).unwrap();
         let run = MockRunner::new();
-        // Orphan rule in legacy table 4096
+        // Owned nested rule (pref 60, fwmark 0xa0000000 lookup 828) - but double_tunnel_id points to non-existent outer
         run.with_response(
             "ip",
             &["-4", "rule", "show"],
-            "0:	fwmark 0x1000/0x1000 lookup 4096\n",
+            "60:	fwmark 0xa0000000/0xa0000000 lookup 828\n",
         );
-        run.with_response("ip", &["-4", "route", "show", "table", "4096"], "default via 1.2.3.4");
+        run.with_response(
+            "ip",
+            &["-6", "rule", "show"],
+            "60:	fwmark 0xa0000000/0xa0000000 lookup 828\n",
+        );
+        run.with_response("ip", &["-4", "route", "show", "table", "828"], "");
+        run.with_response("ip", &["-6", "route", "show", "table", "828"], "");
+        // Also mock legacy tables to be empty
+        run.with_response("ip", &["-4", "route", "show", "table", "700"], "");
+        run.with_response("ip", &["-6", "route", "show", "table", "700"], "");
+        run.with_response("ip", &["-4", "route", "show", "table", "4070"], "");
+        run.with_response("ip", &["-6", "route", "show", "table", "4070"], "");
+        for t in 4096..=4108 {
+            run.with_response("ip", &["-4", "route", "show", "table", &t.to_string()], "");
+            run.with_response("ip", &["-6", "route", "show", "table", &t.to_string()], "");
+        }
         // Profile with dangling double_tunnel_id (outer profile doesn't exist)
         let mut doc = minimal_doc();
         if let Some(servers) = doc["servers"].as_array_mut() {
@@ -3041,6 +3102,47 @@ mod tests {
         let conflicts = details["conflicts"].as_array().unwrap();
         assert!(conflicts.iter().any(|c| c["reserved"] == true));
         assert_eq!(conflicts.len(), 1); // Exactly one conflict, not duplicated
+    }
+
+    #[test]
+    fn foreign_owner_dedup_applied_config_duplicate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        // Foreign interface nwg1 has 10.0.0.1/24
+        run.with_response("ip", &["-o", "addr", "show"], "1: lo    inet 127.0.0.1/8 scope host lo\n2: nwg1    inet 10.0.0.1/24 scope global nwg1\n");
+        run.with_response(
+            "ip",
+            &["-o", "link", "show"],
+            "1: lo: <LOOPBACK,UP> mtu 65536\n2: nwg1: <POINTOPOINT,UP> mtu 1420\n",
+        );
+        run.with_response(
+            "ip",
+            &["-4", "route", "show"],
+            "10.0.0.1 dev nwg1 proto kernel scope link src 10.0.0.1",
+        );
+        run.with_response("ip", &["-6", "route", "show"], "");
+        // Both config and applied_config have the same conflicting address
+        let mut doc = stray_doc();
+        if let Some(servers) = doc["servers"].as_array_mut() {
+            if let Some(server) = servers.first_mut() {
+                server["id"] = json!("a");
+                server["name"] = json!("test");
+                server["config"]["endpoint"] = json!("1.2.3.4:51820");
+                server["config"]["client_iface"] = json!("awg1");
+                server["config"]["peers"] = json!([{"address": "10.0.0.1/24"}]);
+                server["config"]["install"] = json!("apt");
+                server["applied_config"] = server["config"].clone(); // Duplicate
+            }
+        }
+        fs::write(store.root().join("awg.json"), doc.to_string()).unwrap();
+        let report = detect(root, &store, &run).unwrap();
+        let found = entry(&report, "awg.address.foreign_owner");
+        assert!(found.finding.found);
+        let details = found.finding.details.as_ref().unwrap();
+        let conflicts = details["conflicts"].as_array().unwrap();
+        assert_eq!(conflicts.len(), 1); // Should be deduplicated to 1
     }
 
     #[test]

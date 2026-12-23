@@ -84,27 +84,30 @@ def scan_lines(where: str, lines: list[tuple[int, str]], errors_on_hit: bool = T
     return hits
 
 
-def check_secrets_diff(base: str) -> None:
+def added_lines(base: str) -> dict[str, list[tuple[int, str]]]:
+    """Добавленные строки diff: файл -> [(номер в новом файле, текст)]."""
     diff = git("diff", "--unified=0", f"{base}...HEAD", "--", ".")
     cur = None
-    buf: list[tuple[int, str]] = []
+    pending = 1
     files: dict[str, list[tuple[int, str]]] = {}
     for line in diff.splitlines():
         if line.startswith("+++ b/"):
             cur = line[6:]
-            buf = []
-            files.setdefault(cur, buf)
+            files.setdefault(cur, [])
         elif line.startswith("@@") and cur:
             m = re.search(r"\+(\d+)", line)
-            start = int(m.group(1)) if m else 1
-            pending = start
+            pending = int(m.group(1)) if m else 1
         elif line.startswith("+") and not line.startswith("+++") and cur:
-            buf.append((pending, line[1:]))
+            files[cur].append((pending, line[1:]))
             pending += 1
+    return files
+
+
+def check_secrets_diff(base: str) -> None:
+    files = added_lines(base)
     total = sum(scan_lines(f, ls) for f, ls in files.items())
     if total == 0:
         ok("C1", f"секретов в добавленных строках нет ({len(files)} файлов)")
-
 
 def check_secrets_files(paths: list[str]) -> None:
     hits = 0
@@ -345,6 +348,45 @@ def check_commit_messages(base: str) -> None:
         warn("C15", "автор не mytab0r: " + "; ".join(foreign_author[:3]))
 
 
+# ------------------------------------------- машинозависимые данные (C21)
+
+MACHINE_PATTERNS = [
+    (re.compile(r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b"), "локальный IP"),
+    (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"), "uuid окружения"),
+    (re.compile(r"\b[A-Za-z0-9-]+\.pxbt\.app\b"), "личный домен"),
+    (re.compile(r"/mnt/data/"), "путь хоста"),  # machine-scan: allow
+]
+MACHINE_ALLOW = "machine-scan: allow"
+MACHINE_CODE = (".py", ".sh", ".yml", ".yaml")
+
+
+def machine_hits(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """[(номер, причина)] для строк с машинозависимыми значениями (без allow-метки)."""
+    out: list[tuple[int, str]] = []
+    for no, line in lines:
+        if MACHINE_ALLOW in line:
+            continue
+        for rx, why in MACHINE_PATTERNS:
+            if rx.search(line):
+                out.append((no, why))
+                break
+    return out
+
+
+def check_machine_diff(base: str) -> None:
+    """C21: машинозависимые значения (IP/домен/uuid/путь хоста) не хардкодим в код."""
+    hits = 0
+    for f, ls in added_lines(base).items():
+        if not f.endswith(MACHINE_CODE):
+            continue
+        for no, why in machine_hits(ls):
+            hits += 1
+            err("C21", f"{f}:{no}: машинозависимое значение в коде ({why}) — "
+                f"читай из окружения (env/agent.env), см. docs/contracts.md C21")
+    if not hits:
+        ok("C21", "машинозависимых значений в добавленном коде нет")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="origin/n2s", help="референс для сравнения (по умолчанию origin/n2s)")
@@ -361,6 +403,7 @@ def main() -> int:
         check_secrets_files(files)
     else:
         check_secrets_diff(base)
+        check_machine_diff(base)
     check_forbidden(files)
     check_router_data_tracked()
     check_shell(files)

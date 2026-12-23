@@ -21,6 +21,10 @@ def load(name: str):
     spec.loader.exec_module(mod)
     return mod
 
+# Адреса G1zm0 — машинозависимые (C21), в коде их нет: тест подставляет env.
+os.environ.setdefault("N2S_G1ZM0_ENV_ID", "env-id-for-test")  # machine-scan: allow
+os.environ.setdefault("N2S_G1ZM0_URL", "https://primary.example.test")  # machine-scan: allow
+os.environ.setdefault("N2S_G1ZM0_FALLBACK_URL", "http://fallback.example.test:3773")  # machine-scan: allow
 cap = load("capacity")
 
 LOCAL_TASK = {"number": 1, "title": "fix rust", "where": "rust/panel/src/lib.rs",

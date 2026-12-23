@@ -44,6 +44,41 @@ async fn one(State(s): State<Shared>, Path(id): Path<String>) -> Result<Json<Val
     .await
 }
 
+/// Startup pass: log all findings, then apply `auto && Blocking` heals.
+/// Called from `awg_profiles::restore` before tunnels are raised.
+pub(crate) fn startup(s: &Shared) {
+    use nfqws2_awg_profile::doctor::{detect, heal_auto_blocking, Severity};
+    match detect(&s.router_root, &s.store, &System) {
+        Ok(report) => {
+            for check in report.checks.iter().filter(|c| c.finding.found) {
+                let level = match check.severity {
+                    Severity::Blocking => "warn",
+                    Severity::Warn => "warn",
+                    Severity::Info => "info",
+                };
+                s.logs.append(
+                    "doctor",
+                    level,
+                    &format!("{}: {}", check.id, check.finding.summary),
+                );
+            }
+        }
+        Err(e) => s.logs.append("doctor", "warn", &format!("detect: {e}")),
+    }
+    match heal_auto_blocking(&s.router_root, &s.store, &System) {
+        Ok(report) => {
+            for check in report.checks.iter().filter(|c| c.changed) {
+                s.logs.append(
+                    "doctor",
+                    "info",
+                    &format!("{}: {}", check.id, check.summary),
+                );
+            }
+        }
+        Err(e) => s.logs.append("doctor", "warn", &format!("heal: {e}")),
+    }
+}
+
 /// Allowlisted view of doctor checks for `/api/diagnostics/report`.
 pub(crate) fn diagnostics_entries(s: &Shared) -> io::Result<Vec<Value>> {
     let report = nfqws2_awg_profile::doctor::detect(&s.router_root, &s.store, &System)?;
@@ -119,5 +154,46 @@ mod tests {
 
         let (code, _) = get(&app, "/api/system/doctor/no.such.check").await;
         assert_eq!(code, 404);
+    }
+
+    #[tokio::test]
+    async fn startup_logs_detect_and_heals_dirty_document() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = crate::http::AppState::open(
+            nfqws2_config::Config {
+                data_dir: tmp.path().join("db").display().to_string(),
+                ..Default::default()
+            },
+            tmp.path(),
+            true,
+        )
+        .unwrap();
+        let doc = json!({
+            "active_id": "warp",
+            "routing": {"mode": "off"},
+            "rust_static_routing": {"targets": [], "committed_targets": []},
+            "servers": [{
+                "id": "warp",
+                "config": {
+                    "endpoint": "192.0.2.99:51820",
+                    "peers": [{"public_key": "PUBLIC"}],
+                    "enabled": true,
+                    "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
+                        "zones": [{"enabled": true, "domains": ["example.test"]}]}
+                }
+            }]
+        });
+        std::fs::write(
+            state.store.root().join("awg.json"),
+            serde_json::to_vec(&doc).unwrap(),
+        )
+        .unwrap();
+        startup(&state);
+        let doc = nfqws2_awg_profile::read(&state.store).unwrap();
+        assert_eq!(doc["servers"][0]["config"]["routing"]["active"], false);
+        let text = serde_json::to_value(state.logs.snapshot("doctor", 200))
+            .unwrap()
+            .to_string();
+        assert!(text.contains("awg.receipt.stray_active"), "{text}");
     }
 }

@@ -1,0 +1,14 @@
+{
+  "task": "selfheal-1.6-startup",
+  "cmd": "export CARGO_TARGET_DIR=/mnt/data/caches/n2s-rg/$(printf %s \"$PWD\" | md5sum | cut -c1-6); cargo test --offline -p nfqws2-strategy startup_logs_detect_and_heals_dirty_document 2>&1 | grep -q \"1 passed\"",
+  "base_rev": "54f53eeee62959eddf00f0c65ebc48c7bb57b257",
+  "head_rev": "56df2cf1f7e1bfab0b21f11e6b2c6b0ac56d6c2b",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "",
+  "generated_at": "2026-12-23T13:40:45Z",
+  "self_review": "Проверил: heal_auto_blocking применяет только auto && Blocking (сейчас awg.receipt.stray_active), ручные и Warn не трогает; detect логирует все находки в журнал doctor до подъёма туннелей; вызов стоит в awg_profiles::restore перед restore_clients_with_routing_endpoint_launch; тест на грязном awg.json нормализует routing.active и пишет в лог; doctor-тесты 43 passed; red→green подтверждён; fmt и check.sh --fast зелёные."
+}

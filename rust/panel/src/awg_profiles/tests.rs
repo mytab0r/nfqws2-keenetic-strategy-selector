@@ -646,3 +646,37 @@ async fn delete_transfers_dormant_awg_dependencies_via_the_normal_panel_route() 
     );
     assert_eq!(nfqws2_awg_profile::read(&state.store).unwrap(), stored);
 }
+
+#[tokio::test]
+async fn awg2_status_exposes_engine_choice_and_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = http::AppState::open(
+        nfqws2_config::Config {
+            data_dir: dir.path().display().to_string(),
+            ..Default::default()
+        },
+        dir.path(),
+        true,
+    )
+    .unwrap();
+    let app = http::router(state);
+    let res = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/awg2")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(res.into_body(), 1 << 20).await.unwrap()).unwrap();
+    let engine = &body["engine"];
+    assert!(engine["native"].is_object());
+    assert!(matches!(
+        engine["engine"].as_str(),
+        Some("native-firmware" | "rust-userspace" | "kernel" | "none")
+    ));
+    assert!(!engine["reason"].as_str().unwrap().is_empty());
+}

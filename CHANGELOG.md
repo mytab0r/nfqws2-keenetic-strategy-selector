@@ -15,6 +15,12 @@
 
 ### AWG-профиль
 
+- Статус `engine` (`GET /api/awg2`, диагностика) отдаёт рядом с `native` выбранный движок
+  (`engine`: `native-firmware` / `rust-userspace` / `kernel` / `none`) и `reason`; при
+  `native-firmware` явно указано, что собственный движок не запущен. Существующие поля не
+  изменены. Тесты: `engine_status_reports_native_firmware_without_own_engine`,
+  `engine_status_reports_none_with_reason_when_nothing_available`,
+  `awg2_status_exposes_engine_choice_and_reason`.
 - Единый предикат пригодности нативного прошивки (`nfqws2-awg-profile::kernel::native_firmware_eligible`):
   `detected && obfs_module` — то же правило, что и в `select_engine` для `NativeFirmware`.
   `native_awg.usable` и `native_usable` теперь вычисляются через этот предикат (ранее требовали

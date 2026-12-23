@@ -180,6 +180,7 @@ impl Runtime {
                 wan,
                 false,
                 Some(&prepare as &RefreshTransport<'_>).zip(inherited.as_ref()),
+                db,
             )?;
             let measured = measure(temp.as_mut(), &dev, &mut out, None, false, data);
             let cleanup = temp.stop();

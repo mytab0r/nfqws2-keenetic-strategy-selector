@@ -287,7 +287,7 @@ impl Runtime {
                     |endpoint| inherited.prepare(refresh, endpoint),
                     |spec| {
                         self.record_nested(&spec.iface, false);
-                        self.start_local(spec, wan)
+                        self.start_local(spec, wan, db)
                     },
                 ) {
                     managed.recovery.error = error.to_string();

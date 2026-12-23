@@ -1498,7 +1498,7 @@ impl Runtime {
                 supervisor::check_recovery_row(db, row)?;
                 spec.endpoint = endpoint.to_string();
                 let fingerprint: [u8; 32] = Sha256::digest(spec.conf.as_bytes()).into();
-                let mut tunnel = self.start_local_prepared(spec, wan, None)?;
+                let mut tunnel = self.start_local_prepared(spec, wan, None, db)?;
                 if let Err(error) = supervisor::check_recovery_row(db, row) {
                     tunnel.stop()?;
                     return Err(error);
@@ -2448,6 +2448,7 @@ impl Runtime {
                     wan,
                     pin.is_some_and(|pin| pin.warm_ipv6),
                     Some((&refresh, &inherited)),
+                    db,
                 )?;
                 let mut provisional = Managed {
                     tunnel,

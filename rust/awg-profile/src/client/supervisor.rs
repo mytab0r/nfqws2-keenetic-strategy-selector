@@ -1070,7 +1070,7 @@ impl Runtime {
                 &doc,
                 false,
                 |spec| self.legacy_presence(spec),
-                |spec| self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref())),
+                |spec| self.start_local_prepared(spec, wan, refresh.zip(inherited.as_ref()), db),
                 &mut events,
             )?;
         }
@@ -1152,7 +1152,7 @@ impl Runtime {
                 if m.recovery.retry_at(&settings) <= now {
                     if let Err(error) =
                         self.apply_saved_endpoint(db, &doc, row, m, transport, |spec| {
-                            self.start_local(spec, wan)
+                            self.start_local(spec, wan, db)
                         })
                     {
                         m.recovery.note_edit_failure(now, &error);
@@ -1370,7 +1370,7 @@ impl Runtime {
                         r.nested.launched(now, wanted_outer.is_some());
                         spec.outer = wanted_outer;
                         m.tunnel = Box::new(Stopped);
-                        m.tunnel = self.start_local(spec, wan)?;
+                        m.tunnel = self.start_local(spec, wan, db)?;
                         Ok(())
                     })();
                     if deferred {
@@ -1400,7 +1400,7 @@ impl Runtime {
             &settings,
             &mut events,
             held_standby,
-            |spec| self.start_local_prepared(spec, wan, transport),
+            |spec| self.start_local_prepared(spec, wan, transport, db),
         )?;
         Ok(events)
     }
@@ -1544,7 +1544,7 @@ impl Runtime {
             if pending.is_some() {
                 if let Err(error) =
                     self.apply_saved_endpoint(db, &doc, &committed, m, transport, |spec| {
-                        self.start_local(spec, wan)
+                        self.start_local(spec, wan, db)
                     })
                 {
                     m.recovery.note_edit_failure(crate::now(), &error);

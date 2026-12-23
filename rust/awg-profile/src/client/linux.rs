@@ -4,6 +4,7 @@ use super::{
 };
 use crate::runtime::request;
 use nfqws2_router_command::{Runner, System};
+use nfqws2_store::Store;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
@@ -12,7 +13,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    process::Child,
+    process::{Child, Command},
     thread,
     time::{Duration, Instant},
 };
@@ -1682,10 +1683,54 @@ fn start_kernel(
     }
 }
 
-pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::Result<String> {
+/// Add a /32 (v6 /128) route to endpoint IP via default gateway.
+/// Returns (gateway_ip, device) for cleanup.
+fn add_endpoint_route(ip: IpAddr) -> io::Result<Option<(IpAddr, String)>> {
+    let (route_cmd, gw_dev) = if ip.is_ipv4() {
+        ("ip route show default 0.0.0.0/0", "ip -4 route add")
+    } else {
+        ("ip -6 route show default ::/0", "ip -6 route add")
+    };
+    let output = Command::new("sh").args(["-c", route_cmd]).output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut gw = None;
+    let mut dev = None;
+    for line in stdout.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        for i in 0..parts.len() {
+            if parts[i] == "via" && i + 1 < parts.len() {
+                gw = parts[i + 1].parse::<IpAddr>().ok();
+            }
+            if parts[i] == "dev" && i + 1 < parts.len() {
+                dev = Some(parts[i + 1].to_owned());
+            }
+        }
+    }
+    let (Some(gw), Some(dev)) = (gw, dev) else {
+        return Ok(None);
+    };
+    let prefix = if ip.is_ipv4() { 32 } else { 128 };
+    let cmd = format!("{} {}/{} via {} dev {}", gw_dev, ip, prefix, gw, dev);
+    Command::new("sh").args(["-c", &cmd]).output()?;
+    Ok(Some((gw, dev)))
+}
+
+/// Remove the /32 route added by add_endpoint_route.
+fn del_endpoint_route(ip: IpAddr, gw: IpAddr, dev: &str) -> io::Result<()> {
+    let prefix = if ip.is_ipv4() { 32 } else { 128 };
+    let cmd = if ip.is_ipv4() {
+        format!("ip -4 route del {}/{} via {} dev {}", ip, prefix, gw, dev)
+    } else {
+        format!("ip -6 route del {}/{} via {} dev {}", ip, prefix, gw, dev)
+    };
+    let _ = Command::new("sh").args(["-c", &cmd]).output();
+    Ok(())
+}
+
+pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32, doc: &serde_json::Value) -> io::Result<String> {
     let mut attempts = 0usize;
     let mut failures: Vec<String> = Vec::new();
-    for candidate in super::warp_endpoint_candidates(&spec.endpoint) {
+    for candidate in super::warp_endpoint_candidates(&spec.endpoint, doc) {
         let addr = match resolve_endpoint(&candidate) {
             Ok(addr) => addr,
             Err(e) => {
@@ -1693,6 +1738,8 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::R
                 continue;
             }
         };
+        // Pin /32 route to endpoint before UAPI
+        let route_guard = add_endpoint_route(addr.ip());
         attempts += 1;
         let message = uapi_message(&spec.conf, addr)?;
         let since = crate::now();
@@ -1705,6 +1752,9 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::R
             Ok(response) => response,
             Err(e) => {
                 failures.push(format!("{addr}: uapi: {e}"));
+                if let Ok(Some((gw, dev))) = route_guard {
+                    let _ = del_endpoint_route(addr.ip(), gw, &dev);
+                }
                 continue;
             }
         };
@@ -1713,6 +1763,9 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::R
                 "{addr}: reject {}",
                 String::from_utf8_lossy(&response).trim()
             ));
+            if let Ok(Some((gw, dev))) = route_guard {
+                let _ = del_endpoint_route(addr.ip(), gw, &dev);
+            }
             continue;
         }
         let deadline = Instant::now() + Duration::from_millis(1800);
@@ -1735,12 +1788,18 @@ pub(super) fn probe_warp_endpoint(spec: &Spec, socket: &Path, pid: u32) -> io::R
                 observed = (endpoint, handshake);
                 if endpoint == Some(addr) && handshake >= since && handshake > 0 {
                     eprintln!("WARP endpoint selected: {addr}");
+                    if let Ok(Some((gw, dev))) = route_guard {
+                        let _ = del_endpoint_route(addr.ip(), gw, &dev);
+                    }
                     return Ok(addr.to_string());
                 }
             }
             if Instant::now() >= deadline {
                 break;
             }
+        }
+        if let Ok(Some((gw, dev))) = route_guard {
+            let _ = del_endpoint_route(addr.ip(), gw, &dev);
         }
         failures.push(format!(
             "{addr}: no handshake endpoint={:?} hs={} since={since}",
@@ -1759,6 +1818,7 @@ pub(super) fn start(
     temporary: bool,
     require_direct_mark: bool,
     transport: Option<supervisor::TransportPreparation<'_>>,
+    db: &Store,
 ) -> io::Result<Box<dyn Tunnel>> {
     if runtime.root != Path::new("/") {
         return Err(invalid(
@@ -1773,6 +1833,7 @@ pub(super) fn start(
         require_direct_mark,
         transport,
         Box::new(System),
+        db,
     )
 }
 
@@ -1785,6 +1846,7 @@ fn start_router(
     require_direct_mark: bool,
     transport: Option<supervisor::TransportPreparation<'_>>,
     kernel_run: Box<dyn Runner>,
+    db: &Store,
 ) -> io::Result<Box<dyn Tunnel>> {
     let cfg = conf::parse(&spec.conf, 0)?;
     let engine = runtime.engine();
@@ -1884,7 +1946,8 @@ fn start_router(
             &mut marker,
         )?;
         if spec.warp_probe && spec.outer.is_none() {
-            let selected = probe_warp_endpoint(&spec, &socket, launch.pid())?;
+            let doc = crate::read(db)?;
+            let selected = probe_warp_endpoint(&spec, &socket, launch.pid(), &doc)?;
             if selected != spec.endpoint.trim() {
                 spec.conf = super::set_conf_endpoint(&spec.conf, &selected)?;
                 spec.endpoint = selected.clone();
@@ -2630,7 +2693,8 @@ mod tests {
                 ],
                 vec![ok_input()],
             );
-            let mut tunnel = start_router(&runtime, spec, &[], false, false, None, Box::new(mock))
+            let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
+            let mut tunnel = start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db)
                 .expect("native tunnel");
             let rendered = calls_text(&calls);
             assert!(
@@ -2660,7 +2724,8 @@ mod tests {
             let runtime = Runtime::new(root.path(), root.path().join("engine"));
             let spec = kernel_spec("awg3");
             let (mock, calls) = KernelMock::new(vec![], vec![]);
-            let error = match start_router(&runtime, spec, &[], false, false, None, Box::new(mock))
+            let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
+            let error = match start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db)
             {
                 Err(error) => error,
                 Ok(_) => panic!("expected engine unavailable"),
@@ -2683,7 +2748,8 @@ mod tests {
             let spec = kernel_spec("awg3");
             let (mock, calls) =
                 KernelMock::new(vec![Err(io::Error::other("Invalid module format"))], vec![]);
-            let error = match start_router(&runtime, spec, &[], false, false, None, Box::new(mock))
+            let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
+            let error = match start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db)
             {
                 Err(error) => error,
                 Ok(_) => panic!("expected insmod error"),

@@ -358,3 +358,10 @@
   Осознанное исключение помечать комментарием `machine-scan: allow`.
 - **Проверка:** `python3 -m unittest scripts.agent.tests.test_hygiene_machine`;
   `BASE=origin/n2s python3 scripts/agent/hygiene.py --base origin/n2s` (C21).
+
+## L-030 Последний блок ответа обязан содержать `TEST_CMD: <одна команда, котор
+- **Область:** agents,implementer
+- **Наблюдение:** Агент 3 раз закончил задачу без строки `TEST_CMD:` — доказательство red→green собрать нельзя, PR не открывается, задача уходит в эскалацию. (по `agents/../outcomes.jsonl`, класс `no_test_cmd`)
+- **Правило:** Последний блок ответа обязан содержать `TEST_CMD: <одна команда, которая падает до фикса и проходит после>`. Без неё задача считается недоказанной.
+- **Проверка:** `jq -r 'select(.reason=="no_test_cmd")' agents/…/outcomes.jsonl | wc -l` и `grep -c TEST_CMD agents/evidence/*.agent-log.json`.
+- **Источник:** авто-урок `scripts/agent/learn.py`, порог 3 повторов.

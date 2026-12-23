@@ -117,6 +117,13 @@ def installed_skills(finding: dict, limit: int = 8) -> list[str]:
             out.append(n)
     return out[:limit]
 
+def allowed_paths(finding: dict) -> str:
+    """Задача из openspec — это код по плану, а не правка плана."""
+    w = finding.get("where", "").split(":")[0]
+    if finding["id"].startswith("openspec.next."):
+        return "rust/, frontend/src/, openspec/changes/" + Path(w).parent.name + "/, CHANGELOG.md"
+    return w
+
 def slug_of(fid: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", fid.lower()).strip("-")[:48]
 
@@ -154,9 +161,11 @@ def build(finding: dict) -> str:
             f"- [ ] `scripts/agent/red_green.sh --task {slug} --cmd '<тест>'` → `red_failed=true, green_passed=true`",
             "- [ ] Полный гейт перед PR: `" + full + "`",
             "- [ ] `CHANGELOG.md`, если поведение видно пользователю",
+            *([f"- [ ] Отметить `[x]` в `{finding['where'].split(':')[0]}` (иначе та же задача вернётся в очередь)"]
+              if fid.startswith("openspec.next.") else []),
             "- [ ] Урок в `agents/memory/lessons.md`, если выяснилось что-то новое", ""]
     out += ["## Границы", "",
-            f"- **allowed_paths:** `{finding.get('where','').split(':')[0]}`",
+            f"- **allowed_paths:** `{allowed_paths(finding)}`",
             "- **запрещено:** `cmd/`, `internal/`, `*.go`, `dist/`, `target/`, `*.ipk`, данные роутера",
             "- **контракты:** `docs/contracts.md` C1, C2, C3, C8, C9, C12, C14", ""]
     out += ["## Эскалация (не блокирует конвейер)", "",

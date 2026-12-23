@@ -162,6 +162,28 @@ def audit_openspec() -> None:
         if open_n and not (d / "design.md").is_file():
             add(f"openspec.nodesign.{d.name}", "contract", "warn", f"openspec/changes/{d.name}",
                 "Есть tasks.md без design.md — контекст не зафиксирован, агент начнёт ресёрчить.", "planner")
+        # Планировщика-LLM в коде нет: единственный источник движения вперёд —
+        # следующая невыполненная задача openspec. Берём ровно одну на change,
+        # иначе очередь забивается планом целиком (issue заводится на каждую).
+        lines = text.splitlines()
+        for idx, line in enumerate(lines, 1):
+            if not line.startswith("- [ ]"):
+                continue
+            body = " ".join([line[5:].strip()] + [l.strip() for l in lines[idx:idx + 6]
+                                                 if l.startswith("      ")])
+            # Задачи «только по команде владельца» (живой роутер) в автономную
+            # очередь не идут: агент не имеет права их выполнять.
+            if re.search(r"владельц|owner|вручную", body, re.I):
+                continue
+            # id включает номер задачи: иначе следующая задача change дедуплицируется
+            # в тот же issue (queue_issue.py дедуп по finding) и не берётся в работу.
+            num = re.match(r"- \[ \]\s*([\w.]+)", line)
+            tail = (num.group(1).replace(".", "-") if num else str(idx))
+            add(f"openspec.next.{d.name}.{tail}", "plan", "warn",
+                f"openspec/changes/{d.name}/tasks.md:{idx}",
+                "Следующая задача change «" + d.name + "»: " + re.sub(r"\s+", " ", body)[:600],
+                "implementer")
+            break
 
 
 def audit_lessons() -> None:

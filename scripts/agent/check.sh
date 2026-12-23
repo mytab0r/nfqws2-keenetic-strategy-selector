@@ -39,6 +39,11 @@ else
 fi
 
 echo
+echo "== Тесты скриптов агентов"
+selftests() { for f in scripts/agent/test_*.py; do [ -e "$f" ] || continue; echo "-- $f"; "$PY" "$f" || return 1; done; }
+run "agent-selftests" selftests
+
+echo
 echo "== Аудит репозитория (agents/audit.py)"
 if "$PY" scripts/agent/audit.py > /tmp/agent-audit.txt 2>&1; then
   echo "OK: аудит (блокеров нет)"; tail -6 /tmp/agent-audit.txt | sed 's/^/   /'

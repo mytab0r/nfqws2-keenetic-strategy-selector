@@ -1,17 +1,32 @@
-use crate::http::{blocking, ApiError, Shared};
+use crate::http::{blocking, ApiError, ApiJson, Shared};
 use axum::{
     extract::{Path, State},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use nfqws2_router_command::System;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io;
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ChecksInput {
+    Name(String),
+    List(Vec<String>),
+}
+
+#[derive(Deserialize)]
+struct ApplyRequest {
+    checks: ChecksInput,
+    confirm: bool,
+}
 
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/system/doctor", get(report))
         .route("/api/system/doctor/{id}", get(one))
+        .route("/api/system/doctor/apply", post(apply))
 }
 
 async fn report(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
@@ -42,6 +57,57 @@ async fn one(State(s): State<Shared>, Path(id): Path<String>) -> Result<Json<Val
             .map_err(io::Error::other)
     })
     .await
+}
+
+async fn apply(
+    State(s): State<Shared>,
+    ApiJson(req): ApiJson<ApplyRequest>,
+) -> Result<Json<nfqws2_awg_profile::doctor::HealReport>, ApiError> {
+    if !req.confirm {
+        return Err(ApiError(
+            axum::http::StatusCode::BAD_REQUEST,
+            "требуется подтверждение: confirm=true".into(),
+        ));
+    }
+    let ids: Vec<String> = match req.checks {
+        ChecksInput::Name(v) if v == "all" => nfqws2_awg_profile::doctor::checks()
+            .iter()
+            .map(|c| c.id.to_string())
+            .collect(),
+        ChecksInput::Name(_) => {
+            return Err(ApiError(
+                axum::http::StatusCode::BAD_REQUEST,
+                "checks: ожидается \"all\" или список id".into(),
+            ))
+        }
+        ChecksInput::List(list) => list,
+    };
+    blocking(move || {
+        // `.store/lock` is taken by the store's own writes inside heal; probe it first
+        // so a second panel instance holding it gets an explicit 409 instead of waiting.
+        let busy = s
+            .store
+            .try_transaction(|_| Ok(()))
+            .err()
+            .is_some_and(|e| e.kind() == io::ErrorKind::WouldBlock);
+        if busy {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "каталог данных занят другой панелью",
+            ));
+        }
+        let report =
+            nfqws2_awg_profile::doctor::heal_checks(&s.router_root, &s.store, &System, true, &ids)?;
+        Ok(Json(report))
+    })
+    .await
+    .map_err(|e| {
+        if e.1.contains("занят другой панелью") {
+            ApiError(axum::http::StatusCode::CONFLICT, e.1)
+        } else {
+            e
+        }
+    })
 }
 
 /// Startup pass: log all findings, then apply `auto && Blocking` heals.
@@ -110,6 +176,19 @@ mod tests {
 
     async fn get(app: &Router, path: &str) -> (u16, Value) {
         let req = Request::builder().uri(path).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(req).await.unwrap();
+        let code = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (code, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn post_apply(app: &Router, body: &str) -> (u16, Value) {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/system/doctor/apply")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
         let response = app.clone().oneshot(req).await.unwrap();
         let code = response.status().as_u16();
         let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
@@ -195,5 +274,235 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(text.contains("awg.receipt.stray_active"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn doctor_apply_200_with_confirm_and_valid_check() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = crate::http::AppState::open(
+            nfqws2_config::Config {
+                data_dir: tmp.path().join("db").display().to_string(),
+                ..Default::default()
+            },
+            tmp.path(),
+            true,
+        )
+        .unwrap();
+        let app = crate::http::router(state.clone());
+
+        // Write a dirty document with stray active flag
+        let doc = json!({
+            "active_id": "warp",
+            "routing": {"mode": "zones", "domain_source": "resolve"},
+            "rust_static_routing": {
+                "revision": 1, "committed_revision": 1, "pending_commit": false,
+                "targets": ["target"], "committed_targets": ["target"]
+            },
+            "servers": [{
+                "id": "warp",
+                "config": {
+                    "endpoint": "162.159.195.5:2408",
+                    "peers": [{"address": "10.13.13.1/24"}],
+                    "password": "PASSWORD-SECRET",
+                    "enabled": true,
+                    "client": {"enabled": true, "rust_managed": true, "standby": false},
+                    "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
+                        "zones": [{"enabled": true, "domains": ["example.test"]}]}
+                }
+            }]
+        });
+        std::fs::write(
+            state.store.root().join("awg.json"),
+            serde_json::to_vec(&doc).unwrap(),
+        )
+        .unwrap();
+
+        // Apply with confirm=true and specific check
+        let (code, resp) = post_apply(
+            &app,
+            r#"{"checks":["awg.receipt.stray_active"],"confirm":true}"#,
+        )
+        .await;
+        assert_eq!(code, 200);
+        assert_eq!(resp["apply"], true);
+        let checks = resp["checks"].as_array().unwrap();
+        assert_eq!(checks.len(), 1);
+        assert_eq!(checks[0]["id"], "awg.receipt.stray_active");
+        assert_eq!(checks[0]["action"], "healed");
+        assert!(checks[0]["changed"].as_bool().unwrap());
+
+        // Verify document was healed
+        let healed = nfqws2_awg_profile::read(&state.store).unwrap();
+        assert_eq!(healed["servers"][0]["config"]["routing"]["active"], false);
+    }
+
+    #[tokio::test]
+    async fn doctor_apply_400_without_confirm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = crate::http::AppState::open(
+            nfqws2_config::Config {
+                data_dir: tmp.path().join("db").display().to_string(),
+                ..Default::default()
+            },
+            tmp.path(),
+            true,
+        )
+        .unwrap();
+        let app = crate::http::router(state);
+
+        let (code, resp) = post_apply(
+            &app,
+            r#"{"checks":["awg.receipt.stray_active"],"confirm":false}"#,
+        )
+        .await;
+        assert_eq!(code, 400);
+        assert!(resp["error"].as_str().unwrap().contains("confirm"));
+    }
+
+    #[tokio::test]
+    async fn doctor_apply_400_unknown_check_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = crate::http::AppState::open(
+            nfqws2_config::Config {
+                data_dir: tmp.path().join("db").display().to_string(),
+                ..Default::default()
+            },
+            tmp.path(),
+            true,
+        )
+        .unwrap();
+        let app = crate::http::router(state);
+
+        let (code, resp) = post_apply(&app, r#"{"checks":["no.such.check"],"confirm":true}"#).await;
+        assert_eq!(code, 400);
+        assert!(resp["error"]
+            .as_str()
+            .unwrap()
+            .contains("неизвестная проверка"));
+    }
+
+    #[tokio::test]
+    async fn doctor_apply_409_on_held_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = crate::http::AppState::open(
+            nfqws2_config::Config {
+                data_dir: tmp.path().join("db").display().to_string(),
+                ..Default::default()
+            },
+            tmp.path(),
+            true,
+        )
+        .unwrap();
+        let app = crate::http::router(state.clone());
+
+        // Write a dirty document
+        let doc = json!({
+            "active_id": "warp",
+            "routing": {"mode": "zones", "domain_source": "resolve"},
+            "rust_static_routing": {
+                "revision": 1, "committed_revision": 1, "pending_commit": false,
+                "targets": ["target"], "committed_targets": ["target"]
+            },
+            "servers": [{
+                "id": "warp",
+                "config": {
+                    "endpoint": "162.159.195.5:2408",
+                    "peers": [{"address": "10.13.13.1/24"}],
+                    "password": "PASSWORD-SECRET",
+                    "enabled": true,
+                    "client": {"enabled": true, "rust_managed": true, "standby": false},
+                    "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
+                        "zones": [{"enabled": true, "domains": ["example.test"]}]}
+                }
+            }]
+        });
+        std::fs::write(
+            state.store.root().join("awg.json"),
+            serde_json::to_vec(&doc).unwrap(),
+        )
+        .unwrap();
+
+        // Hold the lock in a transaction (simulating another panel instance)
+        let lock_held = std::sync::Arc::new(tokio::sync::Notify::new());
+        let lock_held2 = lock_held.clone();
+        let store = state.store.clone();
+        let handle = tokio::task::spawn_blocking(move || {
+            store.try_transaction(|_| {
+                lock_held2.notify_one();
+                // Hold the lock for a bit
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                Ok(())
+            })
+        });
+
+        // Wait for lock to be acquired
+        lock_held.notified().await;
+
+        // Now try to apply - should get 409
+        let (code, resp) = post_apply(
+            &app,
+            r#"{"checks":["awg.receipt.stray_active"],"confirm":true}"#,
+        )
+        .await;
+        assert_eq!(code, 409, "expected 409, got {}: {:?}", code, resp);
+        assert!(
+            resp["error"].as_str().unwrap().contains("занят")
+                || resp["error"].as_str().unwrap().contains("lock")
+                || resp["error"].as_str().unwrap().contains("WouldBlock")
+        );
+
+        // Wait for the blocking task to finish
+        let _ = handle.await;
+    }
+
+    #[tokio::test]
+    async fn doctor_apply_all_checks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = crate::http::AppState::open(
+            nfqws2_config::Config {
+                data_dir: tmp.path().join("db").display().to_string(),
+                ..Default::default()
+            },
+            tmp.path(),
+            true,
+        )
+        .unwrap();
+        let app = crate::http::router(state.clone());
+
+        // Write a dirty document with stray active flag
+        let doc = json!({
+            "active_id": "warp",
+            "routing": {"mode": "zones", "domain_source": "resolve"},
+            "rust_static_routing": {
+                "revision": 1, "committed_revision": 1, "pending_commit": false,
+                "targets": ["target"], "committed_targets": ["target"]
+            },
+            "servers": [{
+                "id": "warp",
+                "config": {
+                    "endpoint": "162.159.195.5:2408",
+                    "peers": [{"address": "10.13.13.1/24"}],
+                    "password": "PASSWORD-SECRET",
+                    "enabled": true,
+                    "client": {"enabled": true, "rust_managed": true, "standby": false},
+                    "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
+                        "zones": [{"enabled": true, "domains": ["example.test"]}]}
+                }
+            }]
+        });
+        std::fs::write(
+            state.store.root().join("awg.json"),
+            serde_json::to_vec(&doc).unwrap(),
+        )
+        .unwrap();
+
+        // Apply with checks: "all"
+        let (code, resp) = post_apply(&app, r#"{"checks":"all","confirm":true}"#).await;
+        assert_eq!(code, 200);
+        assert_eq!(resp["apply"], true);
+        let checks = resp["checks"].as_array().unwrap();
+        // Should have multiple checks including the stray_active one
+        assert!(!checks.is_empty());
+        assert!(checks.iter().any(|c| c["id"] == "awg.receipt.stray_active"));
     }
 }

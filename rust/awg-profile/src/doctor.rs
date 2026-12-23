@@ -405,6 +405,26 @@ pub fn heal_auto_blocking(root: &Path, store: &Store, run: &dyn Runner) -> io::R
     })
 }
 
+/// Apply healing for specific check IDs. Unknown ID returns InvalidInput error.
+pub fn heal_checks(
+    root: &Path,
+    store: &Store,
+    run: &dyn Runner,
+    apply: bool,
+    ids: &[String],
+) -> io::Result<HealReport> {
+    // Validate all IDs exist first
+    for id in ids {
+        if !CHECKS.iter().any(|c| c.id == id) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("неизвестная проверка: {id}"),
+            ));
+        }
+    }
+    heal_where(root, store, run, apply, |c| ids.iter().any(|id| id == c.id))
+}
+
 fn heal_where(
     root: &Path,
     store: &Store,

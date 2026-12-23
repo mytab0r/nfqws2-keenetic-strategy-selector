@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Doctor
+
+- **`POST /api/system/doctor/apply`** (пункт 1.3 change `rust-awg-selfheal`): лечение
+  выбранных проверок или `"all"` по явному `confirm=true`. Без подтверждения или с
+  неизвестным id — 400; при занятом `.store/lock` (второй экземпляр панели) — 409.
+  Возвращает `HealReport`. Тесты: `doctor_apply_*`.
+
 ### mihomo
 
 - **Генератор `config.yaml`** (пункт 2.1 change `mihomo-rust`): `MihomoState` → детерминированный YAML

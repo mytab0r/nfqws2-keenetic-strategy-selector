@@ -42,8 +42,10 @@ Keenetic — только по отдельной команде владель�
       `<data>/var/doctor/<ts>/`, `journal.jsonl`, `heal(apply: bool)`,
       идемпотентность (второй прогон — `no-op`).
       Тест: повторный `heal` не меняет файлы; бэкап побайтно равен исходнику.
-- [ ] 1.3 `POST /api/system/doctor/apply` `{checks|all, confirm}`; отказ без
+- [x] 1.3 `POST /api/system/doctor/apply` `{checks|all, confirm}`; отказ без
       `confirm`; отказ при чужом локе (второй экземпляр панели).
+      Реализовано: 400 без `confirm`/на неизвестный id, 409 при занятом `.store/lock`
+      (`Store::try_transaction`), 200 возвращает `HealReport` (`heal_checks`).
 - [ ] 1.4 `auto`-лечения: `rules.helper.stale`, `accel.landmark.foreign_boot`,
       `awg.engine.orphan_socket`, `fs.temp_residue`.
       Тесты: чужой `boot_id` → карантин; helper не совпадает → перезапись;

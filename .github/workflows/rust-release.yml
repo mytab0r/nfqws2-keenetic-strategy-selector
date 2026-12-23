@@ -1,20 +1,18 @@
 name: Rust release
 
+# Ветка = канал: n2s -> dev-сборка в gh-pages/dev/ (без тега), main -> stable
+# сборка в gh-pages/stable/ (+ root/), тег vX.Y.Z и GitHub Release.
+# Версию задаёт файл VERSION; см. docs/release-policy.md.
 on:
   push:
-    tags: ['v*']
+    branches: [n2s, main]
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to release (e.g., 2.0.0-ea-1+rust48)'
-        required: true
-        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: rust-release-${{ github.ref }}
+  group: rust-feed
   cancel-in-progress: false
 
 env:
@@ -31,10 +29,12 @@ env:
 jobs:
   release:
     runs-on: [self-hosted, n2s-lab]
+    if: github.ref_name == 'n2s' || github.ref_name == 'main'
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          token: ${{ secrets.AUTOMERGE_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Prepare build directories
         run: |
@@ -50,25 +50,45 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install frontend dependencies
+        if: github.ref_name == 'n2s' && !contains(github.event.head_commit.message, '[skip-version]') || github.ref_name == 'main'
         run: npm --prefix frontend ci
         shell: bash
 
-      - name: Determine version
+      - name: Determine channel and version
         id: version
         run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            version="${{ github.event.inputs.version }}"
-            tag="v$version"
-          else
-            tag="${GITHUB_REF_NAME}"
-            version="${tag#v}"
-          fi
+          channel=$([ "$GITHUB_REF_NAME" = main ] && echo stable || echo dev)
+          version=$(python3 scripts/agent/release.py version)
+          tag="v$version"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
         shell: bash
 
+      - name: Check stable tag immutability
+        id: tagcheck
+        if: github.ref_name == 'main'
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          existing=$(git ls-remote --tags origin "refs/tags/$tag" | awk '{print $1}')
+          if [ -n "$existing" ]; then
+            if [ "$existing" = "$(git rev-parse HEAD)" ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "$tag уже опубликован на этом коммите — no-op"
+            else
+              echo "$tag уже существует на другом коммите ($existing) — версия неизменяема, поднимите VERSION" >&2
+              exit 1
+            fi
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+        shell: bash
+
       - name: Extract release notes
         id: notes
+        if: github.ref_name == 'main' && steps.tagcheck.outputs.skip != 'true'
+        env:
+          N2S_CHANNEL: stable
         run: |
           version="${{ steps.version.outputs.version }}"
           sh scripts/release-notes.sh "$version" CHANGELOG.md > release-notes.md
@@ -78,12 +98,15 @@ jobs:
         shell: bash
 
       - name: Build MIPS feed
+        if: github.ref_name == 'n2s' && !contains(github.event.head_commit.message, '[skip-version]') || github.ref_name == 'main' && steps.tagcheck.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          N2S_CHANNEL: ${{ steps.version.outputs.channel }}
         run: sh scripts/build-rust-compact.sh mipsel "$KEENETIC_ARCH" "$VERSION"
         shell: bash
 
       - name: Verify built artifacts
+        if: github.ref_name == 'n2s' && !contains(github.event.head_commit.message, '[skip-version]') || github.ref_name == 'main' && steps.tagcheck.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -97,11 +120,40 @@ jobs:
           done
         shell: bash
 
+      - name: Publish feed to gh-pages
+        if: github.ref_name == 'n2s' && !contains(github.event.head_commit.message, '[skip-version]') || github.ref_name == 'main' && steps.tagcheck.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CHANNEL: ${{ steps.version.outputs.channel }}
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          checkout=$(mktemp -d)
+          git clone -q --branch gh-pages --single-branch "https://github.com/$REPO.git" "$checkout"
+          git -C "$checkout" config user.name "mytab0r"
+          git -C "$checkout" config user.email "mytab0r@users.noreply.github.com"
+          git -C "$checkout" config credential.helper '!f() { printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f'
+          sh scripts/publish-rust-feed.sh "$VERSION" "$CHANNEL" "$checkout"
+          rm -rf "$checkout"
+        shell: bash
+
+      - name: Bump dev version
+        if: github.ref_name == 'n2s' && !contains(github.event.head_commit.message, '[skip-version]')
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "mytab0r"
+          git config user.email "mytab0r@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          python3 scripts/agent/release.py bump-push --branch n2s
+        shell: bash
+
       - name: Build AWG engine (mipsle)
+        if: github.ref_name == 'main' && steps.tagcheck.outputs.skip != 'true'
         run: ENGINE_ARCHS=mipsle sh scripts/build-engine.sh
         shell: bash
 
       - name: Generate release checksums
+        if: github.ref_name == 'main' && steps.tagcheck.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -113,21 +165,8 @@ jobs:
           } > SHA256SUMS
         shell: bash
 
-      - name: Publish feed to gh-pages
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          checkout=$(mktemp -d)
-          git clone -q --branch gh-pages --single-branch "https://github.com/$REPO.git" "$checkout"
-          git -C "$checkout" config user.name "mytab0r"
-          git -C "$checkout" config user.email "mytab0r@users.noreply.github.com"
-          git -C "$checkout" config credential.helper '!f() { printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f'
-          sh scripts/publish-rust-feed.sh "$VERSION" "$checkout"
-          rm -rf "$checkout"
-        shell: bash
-
       - name: Create GitHub Release
+        if: github.ref_name == 'main' && steps.tagcheck.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}

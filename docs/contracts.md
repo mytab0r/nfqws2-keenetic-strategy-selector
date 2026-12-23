@@ -30,6 +30,7 @@
 | C19 | Пул агентов работает только в отдельных worktree `worktrees/slot-N`; главное дерево — территория сессий, задачи в пересекающихся областях одновременно не берутся | `autonomy.py` (flock слотов + `conflicting()`) ✔ | нет |
 | C20 | Изменённый change-план (`openspec/changes/<slug>/{proposal,design}.md` из diff) содержит раздел «Рассмотренные варианты» (или аналог: «Альтернативы», «Варианты и выбор», «Alternatives»); старые планы без раздела — warn в `audit.py` (`openspec.no_research.<slug>`) | `hygiene.py` (diff) ✔ + `audit.py` (warn) | нет |
 | C21 | Машинозависимые значения (локальные IP, uuid окружения, личный домен, путь хоста) не хардкодятся в добавленном коде `.py/.sh/.yml` — читаются из окружения (`/opt/hermes-ops/agent.env`); осознанное исключение — комментарий `machine-scan: allow` | `hygiene.py` ✔ + `test_hygiene_machine` | нет |
+| C22 | Релиз только через каналы: ветка = канал (`n2s` → dev-сборка в `gh-pages/dev/` без тега, `main` → stable в `gh-pages/stable/` + `root/`, тег `vX.Y.Z`, GitHub Release); версии только `X.Y.Z` из `VERSION`, тег ставит только CI; ручные теги и публикация с локальной машины запрещены; стабильная версия попадает в `main` только через PR релиз-менеджера (`scripts/agent/release.py`) | `rust-release.yml` ✔ + `test_release.py` | нет |
 
 ## Инварианты данных панели (проверяются на устройстве, не в CI)
 

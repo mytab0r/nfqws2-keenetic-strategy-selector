@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Релизы
+
+- **Каналы dev/stable и короткие версии `X.Y.Z`**: ветка = канал (`n2s` — dev-сборки в
+  `gh-pages/dev/` без тегов, `main` — stable в `gh-pages/stable/` и алиас `root/`, тег
+  `vX.Y.Z` и GitHub Release). Версия хранится в `VERSION` и инкрементится после dev-сборки.
+  `scripts/agent/release.py` (роль `release-manager`) выпускает релиз, ведёт `CHANGELOG`
+  и синхронизирует `main → n2s`. `install.sh`/`update.sh` принимают `N2S_CHANNEL=dev|stable`
+  и мигрируют старый root-фид. Политика — `docs/release-policy.md`, контракт C22.
+
 ### mihomo
 
 - **Генератор `config.yaml`** (пункт 2.1 change `mihomo-rust`): `MihomoState` → детерминированный YAML

@@ -43,7 +43,11 @@ fn get_or_init_cache(root: &Path) -> std::sync::MutexGuard<'static, Option<DumpC
 
 pub(crate) fn get_dump_from_cache(root: &Path, iface: &str) -> Option<String> {
     let guard = DUMP_CACHE.lock().unwrap();
-    guard.as_ref().filter(|c| c.root == root).and_then(|c| c.dumps.get(iface)).cloned()
+    guard
+        .as_ref()
+        .filter(|c| c.root == root)
+        .and_then(|c| c.dumps.get(iface))
+        .cloned()
 }
 
 fn put_dump_in_cache(root: &Path, iface: &str, dump: String) {
@@ -712,8 +716,8 @@ mod tests {
     /// reuses it without calling `wg show` again.
     #[test]
     fn live_interfaces_populates_cache_and_firmware_detail_reuses() {
-        use super::super::runtime::firmware_detail_from;
         use super::super::now;
+        use super::super::runtime::firmware_detail_from;
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("sys/class/net/nwg0")).unwrap();
         let run = Tool {

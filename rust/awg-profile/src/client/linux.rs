@@ -1332,8 +1332,20 @@ impl Tunnel for Kernel {
             "last_handshake": 0, "rx_bytes": 0, "tx_bytes": 0, "endpoint": ""});
         let dump = crate::firmware::get_dump_from_cache(&self.root, &self.iface)
             .map(Ok)
-            .unwrap_or_else(|| crate::firmware::show_dump_mode(self.runner.as_ref(), &self.iface, Duration::from_secs(4), self.kernel_mode()));
-        Ok(crate::runtime::firmware_detail_from(dump, &self.public_key, v, crate::now()))
+            .unwrap_or_else(|| {
+                crate::firmware::show_dump_mode(
+                    self.runner.as_ref(),
+                    &self.iface,
+                    Duration::from_secs(4),
+                    self.kernel_mode(),
+                )
+            });
+        Ok(crate::runtime::firmware_detail_from(
+            dump,
+            &self.public_key,
+            v,
+            crate::now(),
+        ))
     }
 
     fn active_replacement_peer(

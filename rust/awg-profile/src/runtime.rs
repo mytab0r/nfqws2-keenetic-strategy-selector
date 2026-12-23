@@ -536,7 +536,9 @@ impl Runtime {
         let kernel_mode = crate::kernel::mode(&self.root) == crate::kernel::Mode::Kernel;
         let dump = super::firmware::get_dump_from_cache(&self.root, iface)
             .map(Ok)
-            .unwrap_or_else(|| super::firmware::show_dump_mode(&*self.runner, iface, budget, kernel_mode));
+            .unwrap_or_else(|| {
+                super::firmware::show_dump_mode(&*self.runner, iface, budget, kernel_mode)
+            });
         firmware_detail_from(dump, public_key, v, super::now())
     }
 }
@@ -1061,9 +1063,19 @@ mod tests {
     #[test]
     fn firmware_detail_reports_dump_error_instead_of_a_silent_state() {
         let v = json!({"running":false,"connected":false});
-        let v = firmware_detail_from(Err(io::Error::other("wg show не выполнен (нет кэша и инструмент недоступен)")), "", v, 10);
+        let v = firmware_detail_from(
+            Err(io::Error::other(
+                "wg show не выполнен (нет кэша и инструмент недоступен)",
+            )),
+            "",
+            v,
+            10,
+        );
         assert_eq!(v["status_unavailable"], true);
-        assert_eq!(v["error"], "wg show не выполнен (нет кэша и инструмент недоступен)");
+        assert_eq!(
+            v["error"],
+            "wg show не выполнен (нет кэша и инструмент недоступен)"
+        );
         assert_eq!(v["running"], false);
     }
     #[test]

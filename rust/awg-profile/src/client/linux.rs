@@ -7,6 +7,7 @@ use nfqws2_router_command::{Runner, System};
 use nfqws2_store::Store;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use std::sync::{Arc, Mutex};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
@@ -17,7 +18,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use std::sync::{Arc, Mutex};
+
+/// Type alias for the complex pinned route type to reduce clippy::type_complexity
+type PinnedRoute = Arc<Mutex<Option<(IpAddr, Option<IpAddr>, String)>>>;
 
 fn call(program: &str, args: &[&str]) -> io::Result<String> {
     System.run(program, args, Instant::now() + Duration::from_secs(4))
@@ -210,7 +213,7 @@ struct Owner {
     marker: Option<fs::File>,
     nested: Option<NestedTransport>,
     /// Currently pinned endpoint route (gw, dev) for cleanup on stop/endpoint change.
-    pinned_route: Arc<Mutex<Option<(IpAddr, Option<IpAddr>, String)>>>,
+    pinned_route: PinnedRoute,
 }
 fn read_hex_flags(path: &Path) -> io::Result<u32> {
     fs::read_to_string(path)?
@@ -1694,7 +1697,10 @@ fn start_kernel(
 /// Select default route gateway and device.
 /// Mirrors Go's selectDefaultRoute in util_linux.go: skips only the awgIface
 /// and valid AWG client interface names (awg*), not wg* or nwg*.
-fn select_default_route(ip: IpAddr, awg_iface: &str) -> io::Result<Option<(Option<IpAddr>, String)>> {
+fn select_default_route(
+    ip: IpAddr,
+    awg_iface: &str,
+) -> io::Result<Option<(Option<IpAddr>, String)>> {
     let route_cmd = if ip.is_ipv4() {
         "ip route show default"
     } else {
@@ -1742,7 +1748,10 @@ fn select_default_route(ip: IpAddr, awg_iface: &str) -> io::Result<Option<(Optio
 /// Uses `ip route add` (not replace) to avoid overwriting pre-existing foreign routes.
 /// Returns (gateway_ip, device, added_by_us) for cleanup; gateway_ip is None if no via.
 /// If route already exists (foreign), returns added_by_us=false so we don't delete it.
-fn add_endpoint_route(ip: IpAddr, awg_iface: &str) -> io::Result<Option<(Option<IpAddr>, String, bool)>> {
+fn add_endpoint_route(
+    ip: IpAddr,
+    awg_iface: &str,
+) -> io::Result<Option<(Option<IpAddr>, String, bool)>> {
     let Some((gw, dev)) = select_default_route(ip, awg_iface)? else {
         return Ok(None);
     };
@@ -1762,7 +1771,11 @@ fn add_endpoint_route(ip: IpAddr, awg_iface: &str) -> io::Result<Option<(Option<
     } else {
         format!("ip -6 route show {}/{} dev {}", ip, prefix, dev)
     };
-    let exists = Command::new("sh").args(["-c", &check_cmd]).output().map(|o| o.status.success()).unwrap_or(false);
+    let exists = Command::new("sh")
+        .args(["-c", &check_cmd])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
     if exists {
         // Route already exists (possibly foreign), don't add and don't delete on cleanup
         return Ok(Some((gw, dev, false)));
@@ -1832,7 +1845,7 @@ pub(super) fn probe_warp_endpoint(
     socket: &Path,
     pid: u32,
     doc: &serde_json::Value,
-    pinned_route: Arc<Mutex<Option<(IpAddr, Option<IpAddr>, String)>>>,
+    pinned_route: PinnedRoute,
     awg_iface: &str,
 ) -> io::Result<String> {
     let mut attempts = 0usize;
@@ -1847,7 +1860,9 @@ pub(super) fn probe_warp_endpoint(
         };
         // Pin /32 route to endpoint before UAPI
         let route_guard = match add_endpoint_route(addr.ip(), awg_iface) {
-            Ok(Some((gw, dev, added_by_us))) => Some(EndpointRouteGuard::new(addr.ip(), gw, dev, added_by_us)),
+            Ok(Some((gw, dev, added_by_us))) => {
+                Some(EndpointRouteGuard::new(addr.ip(), gw, dev, added_by_us))
+            }
             Ok(None) => None,
             Err(e) => {
                 failures.push(format!("{addr}: route pin: {e}"));
@@ -1947,6 +1962,7 @@ pub(super) fn start(
 }
 
 /// Testable variant of [`start`] accepting the runner used for the native path.
+#[allow(clippy::too_many_arguments)]
 fn start_router(
     runtime: &Runtime,
     mut spec: Spec,
@@ -2040,7 +2056,6 @@ fn start_router(
         message.insert_str("set=1\n".len(), &format!("fwmark={mark}\n"));
     }
     let mut marker = marker;
-    let mut warp_endpoint = None;
     // The launcher terminates an unclaimed engine on panel death. Publish the
     // boot-scoped proof before allowing the engine to outlive its launcher.
     let started = (|| {
@@ -2087,7 +2102,7 @@ fn start_router(
     let socket_for_probe = socket.clone();
     let mut owner = Owner {
         root: runtime.root.clone(),
-        warp_endpoint,
+        warp_endpoint: None,
         pid: proof.pid,
         socket,
         tx_packets,
@@ -2108,7 +2123,14 @@ fn start_router(
     }
     if spec.warp_probe && spec.outer.is_none() {
         let doc = crate::read(db)?;
-        let selected = probe_warp_endpoint(&spec, &socket_for_probe, launch_pid, &doc, owner.pinned_route.clone(), &spec.iface)?;
+        let selected = probe_warp_endpoint(
+            &spec,
+            &socket_for_probe,
+            launch_pid,
+            &doc,
+            owner.pinned_route.clone(),
+            &spec.iface,
+        )?;
         if selected != spec.endpoint.trim() {
             spec.conf = super::set_conf_endpoint(&spec.conf, &selected)?;
             spec.endpoint = selected.clone();

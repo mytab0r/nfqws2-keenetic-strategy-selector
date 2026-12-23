@@ -351,7 +351,7 @@ fn warp_score_hosts(
     let (tx, rx) = mpsc::channel();
     let mut handles = Vec::new();
     let workers = 16.min(hosts.len().max(1));
-    let hosts: Vec<String> = hosts.iter().cloned().collect();
+    let hosts: Vec<String> = hosts.to_vec();
     for i in 0..workers {
         let tx = tx.clone();
         let hosts = hosts.clone();
@@ -379,6 +379,7 @@ fn warp_score_hosts(
 }
 
 /// Test stub: always returns ok=false.
+#[allow(dead_code)]
 fn warp_ping_stub(_host: &str) -> io::Result<(u64, bool)> {
     Ok((0, false))
 }
@@ -429,9 +430,8 @@ fn prioritize_warp_endpoints(
 }
 
 fn warp_endpoint_candidates(current: &str, doc: &Value) -> Vec<String> {
-    let (current_host, current_port) = normalize_warp_endpoint(current)
-        .map(|(h, p)| (h, p))
-        .unwrap_or(("".to_owned(), 2408));
+    let (current_host, current_port) =
+        normalize_warp_endpoint(current).unwrap_or(("".to_owned(), 2408));
     let hosts = warp_candidate_hosts(&current_host);
     let ports = warp_candidate_ports(current_port);
     // Generate all host×port combinations
@@ -475,13 +475,13 @@ fn warp_endpoint_candidates(current: &str, doc: &Value) -> Vec<String> {
     prioritize_warp_endpoints(current, known, ranked)
 }
 
+#[allow(dead_code)]
 fn warp_endpoint_candidates_for_test(current: &str) -> Vec<String> {
     // Test variant with stub ping (no real network)
     let scores = warp_score_hosts(&warp_candidate_hosts(""), Box::new(warp_ping_stub));
     let doc = json!({"servers": []});
-    let (current_host, current_port) = normalize_warp_endpoint(current)
-        .map(|(h, p)| (h, p))
-        .unwrap_or(("".to_owned(), 2408));
+    let (current_host, current_port) =
+        normalize_warp_endpoint(current).unwrap_or(("".to_owned(), 2408));
     let hosts = warp_candidate_hosts(&current_host);
     let ports = warp_candidate_ports(current_port);
     let mut generated: Vec<String> = Vec::new();

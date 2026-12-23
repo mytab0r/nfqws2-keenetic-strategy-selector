@@ -10,5 +10,6 @@
   "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s\n\n",
   "green_log_tail": "test config::tests::deterministic_and_fixed_top_level_order ... ok\ntest config::tests::write_config_mode_0600 ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s\n\n",
   "weak": null,
-  "generated_at": "2026-12-23T15:52:12Z"
+  "generated_at": "2026-12-23T15:52:12Z",
+  "self_review": "2.1: генератор config.yaml (порядок ключей proxies/proxy-groups/rules/dns/tun, списки в порядке вставки, JSON-экранирование строк), запись <data>/mihomo/config.yaml 0600 (каталог 0700); 5 тестов, красный прогон без фикса, fmt/clippy/check.sh --fast зелёные, секретов нет."
 }

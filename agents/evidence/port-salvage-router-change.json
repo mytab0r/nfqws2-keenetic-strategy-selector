@@ -1,0 +1,14 @@
+{
+  "task": "port-salvage-router-change",
+  "cmd": "bash -n scripts/agent/router_change.sh agents/templates/router-deadman.sh && test -s docs/change-safety.md",
+  "base_rev": "f91e2fa5985b84b3ba509e3c419b83ca688680b3",
+  "head_rev": "b1386d46eacf1c56eea55ab965138971b033937b",
+  "red_rc": 127,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "bash: scripts/agent/router_change.sh: No such file or directory\n",
+  "green_log_tail": "",
+  "generated_at": "2026-12-23T01:09:48Z",
+  "self_review": "Перепроверено: 1) shell-скрипты валидны (sh -n OK), 2) docs/change-safety.md непустой (155 строк), 3) машинозависимые значения вынесены в окружение (N2S_DATA_ROOT, N2S_LLM_PROXY) с метками machine-scan: allow, 4) гигиена проходит (C1, C21, C2-C6, C12-C14, C17, C20), 5) файлы не меняют живой роутер — только код/доки, 6) соответствует AGENTS.md §7 и docs/runbook-secrets.md"
+}

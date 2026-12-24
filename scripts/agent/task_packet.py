@@ -117,11 +117,25 @@ def installed_skills(finding: dict, limit: int = 8) -> list[str]:
             out.append(n)
     return out[:limit]
 
+CHANGE_ALLOWED_PATHS = {
+    "bug-reporting": ".github/workflows/, scripts/agent/, openspec/changes/bug-reporting/, CHANGELOG.md",
+    "process-entities": "scripts/agent/, .github/workflows/, openspec/changes/process-entities/, CHANGELOG.md",
+}
+
 def allowed_paths(finding: dict) -> str:
-    """Задача из openspec — это код по плану, а не правка плана."""
+    """Задача из openspec — это код по плану, а не правка плана.
+
+    Изменения, чьи задачи живут в CI/агентских скриптах, а не в rust/frontend,
+    получают собственные границы; иначе агент не может ничего изменить
+    (issue #98, #99: no_changes/timeout при пустом allowed_paths).
+    """
     w = finding.get("where", "").split(":")[0]
     if finding["id"].startswith("openspec.next."):
-        return "rust/, frontend/src/, openspec/changes/" + Path(w).parent.name + "/, CHANGELOG.md"
+        change = Path(w).parent.name
+        return CHANGE_ALLOWED_PATHS.get(
+            change,
+            "rust/, frontend/src/, openspec/changes/" + change + "/, CHANGELOG.md",
+        )
     return w
 
 def slug_of(fid: str) -> str:

@@ -1117,7 +1117,12 @@ fn select_zone(
     // whether it came from z.ips, an IP domain, a learned member or a DNS answer.
     // A zone left with no destination at all is reported instead of silently dropped.
     let before = dests.len();
-    exclude_transport(&mut dests, tunnel_endpoints, all_transport, transport_subnets);
+    exclude_transport(
+        &mut dests,
+        tunnel_endpoints,
+        all_transport,
+        transport_subnets,
+    );
     if before > 0 && dests.is_empty() {
         return Err(err(format!(
             "зона {} маршрутизирует только транспортный адрес своего туннеля",
@@ -2316,14 +2321,9 @@ pub(super) fn endpoints_for(
 /// A catch-all is left untouched — splitting it would emit reserved ranges the
 /// plan rejects — and its endpoint is handled by the source check in `check_endpoints`.
 fn warp_transport_subnets(doc: &Value) -> BTreeSet<Prefix> {
-    let warp = doc["servers"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|row| {
-            row["config"]["enabled"] == true
-                && nfqws2_awg_profile::is_warp_profile(&row["config"])
-        });
+    let warp = doc["servers"].as_array().into_iter().flatten().any(|row| {
+        row["config"]["enabled"] == true && nfqws2_awg_profile::is_warp_profile(&row["config"])
+    });
     if !warp {
         return BTreeSet::new();
     }
@@ -3901,8 +3901,12 @@ mod exclude_transport_tests {
         );
         assert!(!dests.iter().any(|p| p.overlaps(subnet)));
         assert!(dests.contains(&Prefix::host("1.1.1.1".parse::<IpAddr>().unwrap())));
-        assert!(dests.iter().any(|p| p.contains("162.159.192.1".parse().unwrap())));
-        assert!(dests.iter().any(|p| p.contains("162.159.194.1".parse().unwrap())));
+        assert!(dests
+            .iter()
+            .any(|p| p.contains("162.159.192.1".parse().unwrap())));
+        assert!(dests
+            .iter()
+            .any(|p| p.contains("162.159.194.1".parse().unwrap())));
     }
 
     #[test]

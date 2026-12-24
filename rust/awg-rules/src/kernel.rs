@@ -2021,7 +2021,14 @@ fn operate_with_inputs(
                             mtu_verified = v.mtu_verified;
                             if let Some(proof) = mtu_proof.filter(|_| mtu_verified) {
                                 let iface = &proof.change.iface;
-                                new.committed.targets.get_mut(iface).unwrap().mtu = v.plan.targets[iface].mtu;
+                                if let Some(target) = new
+                                    .committed
+                                    .targets
+                                    .get_mut(iface)
+                                    .and_then(plan::Target::awg_mut)
+                                {
+                                    target.mtu = v.plan.targets[iface].mtu;
+                                }
                                 new.committed.learned.clone_from(&v.plan.learned);
                                 new.committed.dns.clone_from(&v.plan.dns);
                                 new.committed.local_sources.clone_from(&v.plan.local_sources);

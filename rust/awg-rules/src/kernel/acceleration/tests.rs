@@ -1,5 +1,5 @@
 use super::*;
-use crate::kernel::plan::Target;
+use crate::kernel::plan::{AwgTarget, Target};
 use std::fmt::Write;
 
 const BOOT: &str = "01010101-0101-0101-0101-010101010101";
@@ -216,11 +216,11 @@ fn active() -> Plan {
         .insert("198.51.100.0/24".parse().unwrap(), "awg2".into());
     p.targets.insert(
         "awg2".into(),
-        Target {
+        Target::Awg(AwgTarget {
             id: "one".into(),
             public_key: String::new(),
             mtu: 1320,
-        },
+        }),
     );
     p
 }

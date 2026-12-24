@@ -12,8 +12,10 @@ use std::{
 
 pub mod config;
 pub mod deploy;
+pub mod supervisor;
 pub use config::{generate_yaml, write_config, MihomoState};
 pub use deploy::{apply_config, ApplyError, ApplyOutcome};
+pub use supervisor::{run as run_supervisor, Receipt, SupervisorConfig};
 
 use serde::{Deserialize, Serialize};
 

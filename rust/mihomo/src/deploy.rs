@@ -107,7 +107,7 @@ pub fn apply_config(
 }
 
 /// Mask values of secret-ish keys line by line (mihomo may echo config in stderr).
-fn redact_secrets(text: &str) -> String {
+pub(crate) fn redact_secrets(text: &str) -> String {
     const KEYS: [&str; 6] = [
         "password",
         "secret",

@@ -36,6 +36,14 @@
 
 ### mihomo
 
+- **Супервизор процесса mihomo** (пункт 2.3 change `mihomo-rust`): foreground-бинарь
+  `mihomo-supervisor --data-dir <dir>` запускает `mihomo -f <data>/mihomo/config.yaml`,
+  перезапускает с экспоненциальным backoff (1s → 2s → … ≤ 60s, сброс после 60s
+  стабильной работы), пишет вывод в `<data>/mihomo/mihomo.log` с ротацией по размеру и
+  маскированием URL подписок и секретных ключей, хранит состояние в
+  `<data>/mihomo/receipt.json` (`pid`, `started_at`, `config_mtime`, `backoff_ms`,
+  `restarts`, атомарная запись 0600) и восстанавливает его после перезагрузки.
+  Тесты: `supervisor::tests::*`.
 - **Генератор `config.yaml`** (пункт 2.1 change `mihomo-rust`): `MihomoState` → детерминированный YAML
   (`generate_yaml`: фиксированный порядок ключей `proxies`, `proxy-groups`, `rules`, `dns`, `tun`,
   списки в порядке вставки, экранирование строк) и запись `<data>/mihomo/config.yaml` с режимом 0600

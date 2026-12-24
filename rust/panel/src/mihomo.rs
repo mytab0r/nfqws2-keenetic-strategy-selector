@@ -1,12 +1,21 @@
-use crate::http::{blocking, ApiError, Shared};
-use axum::{extract::State, routing::get, Json, Router};
-use nfqws2_mihomo::{is_process_running, Binary, ControlClient};
+use crate::http::{blocking, ApiError, ApiJson, Shared};
+use axum::{
+    extract::State,
+    routing::{get, post},
+    Json, Router,
+};
+use nfqws2_mihomo::{is_process_running, Binary, ControlClient, MihomoState};
 use serde::Serialize;
-use serde_json::Value;
-use std::{io, path::Path};
+use serde_json::{json, Value};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 pub fn routes() -> Router<Shared> {
-    Router::new().route("/api/mihomo/status", get(status))
+    Router::new()
+        .route("/api/mihomo/status", get(status))
+        .route("/api/mihomo/apply", post(apply))
 }
 
 #[derive(Serialize)]
@@ -25,10 +34,51 @@ async fn status(State(s): State<Shared>) -> Result<Json<MihomoStatus>, ApiError>
     blocking(move || mihomo_status(&store_clone, &router_root, &data_dir).map(Json)).await
 }
 
+async fn apply(
+    State(s): State<Shared>,
+    ApiJson(state): ApiJson<MihomoState>,
+) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let binary = Binary::discover()
+            .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e.to_string()))?;
+        let data_dir = PathBuf::from(&s.config.data_dir);
+        let receipt: Option<Value> = std::fs::read(data_dir.join("mihomo/receipt.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        let controller = receipt
+            .as_ref()
+            .and_then(|r| r.get("controller"))
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "mihomo: control API не настроен (нет controller в mihomo/receipt.json)",
+                )
+            })?;
+        let outcome = nfqws2_mihomo::apply_config(&binary.path, &data_dir, controller, &state)
+            .map_err(|e| {
+                let msg = e.to_string();
+                match e {
+                    nfqws2_mihomo::ApplyError::Validation(_) => {
+                        io::Error::new(io::ErrorKind::InvalidInput, msg)
+                    }
+                    _ => io::Error::other(msg),
+                }
+            })?;
+        Ok(json!({
+            "ok": true,
+            "path": outcome.path.display().to_string(),
+            "prev": outcome.prev.map(|p| p.display().to_string()),
+        }))
+    })
+    .await
+    .map(Json)
+}
+
 fn mihomo_status(
-    store: &nfqws2_store::Store,
+    _store: &nfqws2_store::Store,
     _router_root: &Path,
-    _data_dir: &str,
+    data_dir: &str,
 ) -> io::Result<MihomoStatus> {
     // Try to discover mihomo binary
     let binary = match Binary::discover() {
@@ -48,7 +98,10 @@ fn mihomo_status(
     let mut controller = None;
     let mut error = None;
 
-    if let Ok(receipt) = store.read_runtime::<Value>("mihomo/receipt.json", 4096) {
+    let receipt: Option<Value> = std::fs::read(Path::new(data_dir).join("mihomo/receipt.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    if let Some(receipt) = receipt {
         if let Some(pid) = receipt.get("pid").and_then(|v| v.as_u64()) {
             running = is_process_running(pid as u32);
         }
@@ -84,8 +137,157 @@ mod tests {
     use super::*;
     use axum::{body::to_bytes, http::Request, Router};
     use nfqws2_config::Config;
+    use std::{
+        fs,
+        io::{Read, Write},
+        net::TcpListener,
+        os::unix::fs::PermissionsExt,
+        path::PathBuf,
+        sync::Mutex,
+        thread,
+        time::Duration,
+    };
     use tempfile::tempdir;
     use tower::ServiceExt;
+
+    // PATH is process-global; serialize tests that change it.
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct PathGuard(Option<std::ffi::OsString>);
+
+    impl PathGuard {
+        fn with(dir: &Path) -> Self {
+            let old = std::env::var_os("PATH");
+            let mut path = std::ffi::OsString::from(dir);
+            if let Some(old) = &old {
+                path.push(":");
+                path.push(old);
+            }
+            std::env::set_var("PATH", path);
+            Self(old)
+        }
+    }
+
+    impl Drop for PathGuard {
+        fn drop(&mut self) {
+            match &self.0 {
+                Some(old) => std::env::set_var("PATH", old),
+                None => std::env::remove_var("PATH"),
+            }
+        }
+    }
+
+    fn fake_mihomo(dir: &Path) -> PathBuf {
+        let path = dir.join("mihomo");
+        fs::write(
+            &path,
+            "#!/bin/sh\n\
+             case \"$1\" in\n\
+             -v) echo 'Mihomo Meta v1.19.0'; exit 0;;\n\
+             -t)\n\
+               if grep -q VALIDATE_FAIL \"$3\"; then\n\
+                 cat \"$3\" >&2\n\
+                 echo 'parse error at line 1' >&2\n\
+                 exit 1\n\
+               fi\n\
+               exit 0;;\n\
+             esac\n\
+             exit 2\n",
+        )
+        .unwrap();
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&path, perms).unwrap();
+        path
+    }
+
+    fn mock_controller(
+        responses: Vec<(u16, &'static str)>,
+    ) -> (String, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (code, body) in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut data = Vec::new();
+                let mut buf = [0u8; 4096];
+                let mut content_len = 0usize;
+                loop {
+                    let n = stream.read(&mut buf).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    data.extend_from_slice(&buf[..n]);
+                    if content_len == 0 {
+                        if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let head = String::from_utf8_lossy(&data[..pos]).to_lowercase();
+                            content_len = head
+                                .lines()
+                                .find_map(|l| l.strip_prefix("content-length: "))
+                                .and_then(|v| v.trim().parse().ok())
+                                .unwrap_or(0);
+                            if data.len() >= pos + 4 + content_len {
+                                break;
+                            }
+                        }
+                    } else if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                        if data.len() >= pos + 4 + content_len {
+                            break;
+                        }
+                    }
+                }
+                requests.push(String::from_utf8_lossy(&data).to_string());
+                let resp = format!(
+                    "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+            }
+            requests
+        });
+        (format!("127.0.0.1:{}", addr.port()), handle)
+    }
+
+    fn state_json(name: &str, extra_rule: Option<&str>) -> Value {
+        let mut rules = vec![json!("MATCH,DIRECT")];
+        if let Some(r) = extra_rule {
+            rules.push(json!(r));
+        }
+        json!({
+            "proxies": [{"name": name, "type": "ss", "server": "1.2.3.4", "port": 443, "password": "supersecret-password"}],
+            "proxy-groups": [],
+            "rules": rules,
+            "dns": {},
+            "tun": {"enable": false}
+        })
+    }
+
+    fn setup(tmp: &std::path::Path, controller: Option<&str>) -> (Router, String) {
+        let data_dir = tmp.join("db");
+        if let Some(controller) = controller {
+            let dir = data_dir.join("mihomo");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("receipt.json"),
+                json!({"controller": controller}).to_string(),
+            )
+            .unwrap();
+        }
+        let state = crate::http::AppState::open(
+            Config {
+                data_dir: data_dir.display().to_string(),
+                ..Default::default()
+            },
+            tmp,
+            true,
+        )
+        .unwrap();
+        (crate::http::router(state), data_dir.display().to_string())
+    }
 
     async fn get(app: &Router, path: &str) -> (u16, Value) {
         let req = Request::builder()
@@ -98,9 +300,25 @@ mod tests {
         (code, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
+    async fn post_json(app: &Router, path: &str, body: Value) -> (u16, Value) {
+        let req = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let response = app.clone().oneshot(req).await.unwrap();
+        let code = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (code, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
     #[tokio::test]
     async fn mihomo_status_returns_not_found_when_binary_missing() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = tempdir().unwrap();
+        let empty = tempdir().unwrap();
+        let _guard = PathGuard::with(empty.path());
         let state = crate::http::AppState::open(
             Config {
                 data_dir: tmp.path().join("db").display().to_string(),
@@ -121,6 +339,7 @@ mod tests {
 
     #[tokio::test]
     async fn mihomo_status_returns_version_from_binary() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = tempdir().unwrap();
         let state = crate::http::AppState::open(
             Config {
@@ -138,5 +357,117 @@ mod tests {
         // If mihomo is not in PATH, error is returned but version is from binary discovery
         // This test just ensures the endpoint responds correctly
         assert!(body["version"].is_null() || body["version"].is_string());
+    }
+
+    #[tokio::test]
+    async fn mihomo_apply_writes_config_and_reloads() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, server) = mock_controller(vec![(204, "")]);
+        let (app, data_dir) = setup(tmp.path(), Some(&controller));
+        let data_dir = PathBuf::from(data_dir);
+
+        let (code, body) = post_json(&app, "/api/mihomo/apply", state_json("new-node", None)).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["ok"], true);
+        let config = data_dir.join("mihomo/config.yaml");
+        assert_eq!(body["path"], config.display().to_string());
+        assert!(fs::read_to_string(&config)
+            .unwrap()
+            .contains("\"new-node\""));
+        assert_eq!(
+            fs::metadata(&config).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(!data_dir.join("mihomo/config.yaml.tmp").exists());
+
+        let reqs = server.join().unwrap();
+        assert_eq!(reqs.len(), 1);
+        assert!(
+            reqs[0].starts_with("PUT /configs?force=true HTTP/1.1"),
+            "{}",
+            reqs[0]
+        );
+    }
+
+    #[tokio::test]
+    async fn mihomo_apply_reload_refusal_rolls_back_with_explicit_error() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, server) =
+            mock_controller(vec![(400, r#"{"message":"bad config"}"#), (204, "")]);
+        let (app, data_dir) = setup(tmp.path(), Some(&controller));
+        let data_dir = PathBuf::from(data_dir);
+        // initial valid config
+        let old = nfqws2_mihomo::MihomoState::default();
+        let config = nfqws2_mihomo::write_config(&data_dir, &old).unwrap();
+        let old_yaml = fs::read_to_string(&config).unwrap();
+
+        let (code, body) = post_json(&app, "/api/mihomo/apply", state_json("new-node", None)).await;
+        assert_ne!(code, 200, "{body}");
+        let err = body["error"].as_str().expect("error text");
+        assert!(err.contains("rolled back"), "{err}");
+        assert!(!err.contains("supersecret-password"), "{err}");
+        assert_eq!(fs::read_to_string(&config).unwrap(), old_yaml);
+        assert!(!data_dir.join("mihomo/config.yaml.prev").exists());
+        assert!(!data_dir.join("mihomo/config.yaml.tmp").exists());
+
+        let reqs = server.join().unwrap();
+        assert_eq!(reqs.len(), 2, "{reqs:?}");
+        assert!(reqs[1].contains(&config.display().to_string()));
+    }
+
+    #[tokio::test]
+    async fn mihomo_apply_validation_failure_keeps_old_config() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (app, data_dir) = setup(tmp.path(), Some("127.0.0.1:1"));
+        let data_dir = PathBuf::from(data_dir);
+        let old = nfqws2_mihomo::MihomoState::default();
+        let config = nfqws2_mihomo::write_config(&data_dir, &old).unwrap();
+        let old_yaml = fs::read_to_string(&config).unwrap();
+
+        let (code, body) = post_json(
+            &app,
+            "/api/mihomo/apply",
+            state_json("new-node", Some("VALIDATE_FAIL")),
+        )
+        .await;
+        assert_eq!(code, 400, "{body}");
+        let err = body["error"].as_str().expect("error text");
+        assert!(err.contains("parse error at line 1"), "{err}");
+        assert!(!err.contains("supersecret-password"), "{err}");
+        assert_eq!(fs::read_to_string(&config).unwrap(), old_yaml);
+        assert!(!data_dir.join("mihomo/config.yaml.tmp").exists());
+    }
+
+    #[tokio::test]
+    async fn mihomo_apply_without_controller_is_explicit_error() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (app, _) = setup(tmp.path(), None);
+
+        let (code, body) = post_json(&app, "/api/mihomo/apply", state_json("new-node", None)).await;
+        assert_eq!(code, 400, "{body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("controller"),
+            "{body}"
+        );
     }
 }

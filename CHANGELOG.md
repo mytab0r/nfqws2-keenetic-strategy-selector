@@ -27,6 +27,16 @@
   (`generate_yaml`: фиксированный порядок ключей `proxies`, `proxy-groups`, `rules`, `dns`, `tun`,
   списки в порядке вставки, экранирование строк) и запись `<data>/mihomo/config.yaml` с режимом 0600
   (`write_config`). Тесты: `deterministic_and_fixed_top_level_order`, `write_config_mode_0600` и др.
+- **Валидация, атомарная замена и reload mihomo** (пункт 2.2 change `mihomo-rust`):
+  `nfqws2_mihomo::apply_config` пишет `<data>/mihomo/config.yaml.tmp` (0600), проверяет
+  `mihomo -t -f`, подменяет `config.yaml` (старая версия — `config.yaml.prev`) и вызывает
+  `PUT /configs?force=true` через control API (`ControlClient::reload`). Отказ валидации
+  оставляет старый файл и tmp удаляется; отказ reload возвращает `.prev` на место, делает
+  best-effort reload старого конфига и возвращает ошибку. Текст ошибок фильтруется от
+  секретов (`password`, `secret`, `uuid`, `token`, `private-key`, `authorization`).
+  API панели — `POST /api/mihomo/apply` (тело `MihomoState`, controller из
+  `<data>/mihomo/receipt.json`): 200 `{ok,path,prev}` либо 400/500 с `error`.
+  Тесты: `deploy::tests::*`, `mihomo_apply_*`.
 - **API `/api/mihomo/status`** (пункт 1.2 change `mihomo-rust`): статус mihomo в API панели
   — `running` (по receipt PID), `version` (бинарник или control API `/version`),
   `controller` (адрес control API из receipt), `error` (ошибки control API или отсутствие бинарника).

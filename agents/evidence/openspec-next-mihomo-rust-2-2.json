@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-mihomo-rust-2-2",
+  "cmd": "cargo test -p nfqws2-mihomo deploy 2>&1 | tee /dev/stderr | grep -q \"4 passed\" && cargo test -p nfqws2-strategy --bin nfqws2-strategy mihomo 2>&1 | tee /dev/stderr | grep -q \"6 passed\"",
+  "base_rev": "c11c55795b89089ea885c36fd569aed85f795f82",
+  "head_rev": "19c35bfbb0354eeecfff26ccb5fda59b66fa0762",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "2026-12-24 05:09:03 [http] POST /api/mihomo/apply 3ms\ntest mihomo::tests::mihomo_apply_reload_refusal_rolls_back_with_explicit_error ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 453 filtered out; finished in 0.15s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-24T02:09:03Z",
+  "self_review": "2.2: apply_config (валидация mihomo -t -f tmp 0600, атомарная замена с .prev, reload PUT /configs?force=true через ControlClient, откат на .prev + best-effort reload старого при отказе, маскирование секретов в ошибках); POST /api/mihomo/apply (400 валидация/нет controller, 500 reload-откат, 200 ok); status читает receipt из <data>/mihomo/receipt.json; 4 deploy-теста + 4 panel-теста, red→green подтверждён red_green.sh, fmt/clippy/check --fast зелёные, секретов в diff нет."
+}

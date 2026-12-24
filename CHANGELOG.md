@@ -36,6 +36,10 @@
 
 ### mihomo
 
+- **Target-правила mihomo в плане маршрутизации** (пункт 3.1 change `mihomo-rust`):
+  `Target::Mihomo { mode: Tun | Tproxy | Fwmark(u32) }` в `kernel/plan.rs`;
+  зона с одновременным AWG и mihomo target — явная ошибка валидации плана.
+  Тесты: `mihomo_target_tests`.
 - **Супервизор процесса mihomo** (пункт 2.3 change `mihomo-rust`): foreground-бинарь
   `mihomo-supervisor --data-dir <dir>` запускает `mihomo -f <data>/mihomo/config.yaml`,
   перезапускает с экспоненциальным backoff (1s → 2s → … ≤ 60s, сброс после 60s

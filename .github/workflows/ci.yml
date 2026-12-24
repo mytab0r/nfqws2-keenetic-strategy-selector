@@ -33,8 +33,8 @@ jobs:
       run:
         working-directory: rust
     env:
-      # Общий target на /mnt/data: second run reuses artefacts (26m -> ~4m).
-      CARGO_TARGET_DIR: /mnt/data/ci/target
+      # Общий target на диске данных: второй прогон переиспользует сборку (26м -> ~4м).
+      CARGO_TARGET_DIR: /mnt/data/ci/target  # machine-scan: allow — общий target на self-hosted раннере n2s-lab
     steps:
       - uses: actions/checkout@v4
         with:

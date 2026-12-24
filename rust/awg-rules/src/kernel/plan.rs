@@ -1051,6 +1051,7 @@ struct Selection<'a> {
     ordered_default: bool,
     scope: Option<&'a BTreeSet<Prefix>>,
     all_transport: &'a BTreeSet<IpAddr>,
+    transport_subnets: &'a BTreeSet<Prefix>,
 }
 fn select_zone(
     z: &crate::Zone,
@@ -1066,6 +1067,7 @@ fn select_zone(
         ordered_default,
         scope,
         all_transport,
+        transport_subnets,
     } = selection;
     let max_nets = super::packed::ZONE_LIMIT;
     let mut sources = if let Some(reps) = scope {
@@ -1115,7 +1117,7 @@ fn select_zone(
     // whether it came from z.ips, an IP domain, a learned member or a DNS answer.
     // A zone left with no destination at all is reported instead of silently dropped.
     let before = dests.len();
-    exclude_transport(&mut dests, tunnel_endpoints, all_transport);
+    exclude_transport(&mut dests, tunnel_endpoints, all_transport, transport_subnets);
     if before > 0 && dests.is_empty() {
         return Err(err(format!(
             "зона {} маршрутизирует только транспортный адрес своего туннеля",
@@ -2043,6 +2045,7 @@ pub(super) fn compile_saved_policy(
             }
         }
     }
+    let transport_subnets = warp_transport_subnets(doc);
     for (index, z) in policy.zones.iter().enumerate().filter(|(_, z)| z.enabled) {
         let mut ipv4;
         let z = if go_ipv4 {
@@ -2116,6 +2119,7 @@ pub(super) fn compile_saved_policy(
                 ordered_default,
                 scope: classes.as_ref().and_then(|c| c.by_zone.get(&index)),
                 all_transport: &all_transport,
+                transport_subnets: &transport_subnets,
             },
             &tunnel_endpoints,
         ) {
@@ -2250,7 +2254,7 @@ pub(super) fn compile_saved_policy(
         // the zone destinations compiled above. An unresolvable endpoint keeps the
         // snapshot as is; check_endpoints then still refuses loudly.
         let transport = endpoints_for(doc, false, |_| true).unwrap_or_default();
-        strip_transport_answers(&mut snapshot.answers, &transport);
+        strip_transport_answers(&mut snapshot.answers, &transport, &transport_subnets);
         for ips in snapshot.answers.values_mut() {
             ips.sort_unstable();
             ips.dedup();
@@ -2311,14 +2315,39 @@ pub(super) fn endpoints_for(
 /// transport uses the socket mark); ranges are split around every endpoint.
 /// A catch-all is left untouched — splitting it would emit reserved ranges the
 /// plan rejects — and its endpoint is handled by the source check in `check_endpoints`.
-fn exclude_transport(dests: &mut BTreeSet<Prefix>, own: &BTreeSet<IpAddr>, all: &BTreeSet<IpAddr>) {
-    if own.is_empty() && all.is_empty() {
+fn warp_transport_subnets(doc: &Value) -> BTreeSet<Prefix> {
+    let warp = doc["servers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|row| {
+            row["config"]["enabled"] == true
+                && nfqws2_awg_profile::is_warp_profile(&row["config"])
+        });
+    if !warp {
+        return BTreeSet::new();
+    }
+    nfqws2_awg_profile::WARP_ENDPOINT_BLOCKS
+        .iter()
+        .filter_map(|block| format!("{block}.0/24").parse().ok())
+        .collect()
+}
+
+fn exclude_transport(
+    dests: &mut BTreeSet<Prefix>,
+    own: &BTreeSet<IpAddr>,
+    all: &BTreeSet<IpAddr>,
+    subnets: &BTreeSet<Prefix>,
+) {
+    if own.is_empty() && all.is_empty() && subnets.is_empty() {
         return;
     }
     let mut out = BTreeSet::new();
     for dest in std::mem::take(dests) {
         if dest.is_host() {
-            if !own.iter().any(|ip| Prefix::host(*ip) == dest) {
+            if !own.iter().any(|ip| Prefix::host(*ip) == dest)
+                && !subnets.iter().any(|subnet| subnet.covers(dest))
+            {
                 out.insert(dest);
             }
             continue;
@@ -2341,6 +2370,17 @@ fn exclude_transport(dests: &mut BTreeSet<Prefix>, own: &BTreeSet<IpAddr>, all: 
                 }
                 pieces = next;
             }
+            for subnet in subnets {
+                let mut next = Vec::new();
+                for piece in pieces {
+                    if !piece.overlaps(*subnet) {
+                        next.push(piece);
+                    } else if !subnet.covers(piece) {
+                        piece.outside(*subnet, |keep| next.push(keep));
+                    }
+                }
+                pieces = next;
+            }
         }
         out.extend(pieces);
     }
@@ -2352,12 +2392,13 @@ fn exclude_transport(dests: &mut BTreeSet<Prefix>, own: &BTreeSet<IpAddr>, all: 
 fn strip_transport_answers(
     answers: &mut BTreeMap<String, Vec<IpAddr>>,
     transport: &BTreeSet<IpAddr>,
+    subnets: &BTreeSet<Prefix>,
 ) {
-    if transport.is_empty() {
+    if transport.is_empty() && subnets.is_empty() {
         return;
     }
     for ips in answers.values_mut() {
-        ips.retain(|ip| !transport.contains(ip));
+        ips.retain(|ip| !transport.contains(ip) && !subnets.iter().any(|s| s.contains(*ip)));
     }
 }
 
@@ -3763,7 +3804,7 @@ mod strip_transport_tests {
             ("only-endpoint.test".to_string(), vec![endpoint]),
         ]);
         let transport = BTreeSet::from([endpoint]);
-        strip_transport_answers(&mut answers, &transport);
+        strip_transport_answers(&mut answers, &transport, &BTreeSet::new());
         assert_eq!(answers["cloudflare.test"], vec![other]);
         assert!(answers["only-endpoint.test"].is_empty());
         assert_eq!(answers.len(), 2, "domains stay keyed, only addresses go");
@@ -3773,7 +3814,7 @@ mod strip_transport_tests {
     fn empty_transport_keeps_every_answer() {
         let ip: IpAddr = Ipv4Addr::new(1, 1, 1, 1).into();
         let mut answers = BTreeMap::from([("a.test".to_string(), vec![ip])]);
-        strip_transport_answers(&mut answers, &BTreeSet::new());
+        strip_transport_answers(&mut answers, &BTreeSet::new(), &BTreeSet::new());
         assert_eq!(answers["a.test"], vec![ip]);
     }
 }
@@ -3792,6 +3833,7 @@ mod exclude_transport_tests {
             &mut dests,
             &BTreeSet::from([endpoint]),
             &BTreeSet::from([endpoint]),
+            &BTreeSet::new(),
         );
         assert_eq!(dests, BTreeSet::from([Prefix::host(other)]));
     }
@@ -3805,6 +3847,7 @@ mod exclude_transport_tests {
             &mut dests,
             &BTreeSet::from([endpoint]),
             &BTreeSet::from([endpoint]),
+            &BTreeSet::new(),
         );
         assert_eq!(
             dests.len(),
@@ -3834,12 +3877,49 @@ mod exclude_transport_tests {
         let all = BTreeSet::from([own, reserve]);
         let range: Prefix = "188.114.96.0/20".parse().unwrap();
         let mut dests = BTreeSet::from([range, Prefix::host(reserve)]);
-        exclude_transport(&mut dests, &BTreeSet::from([own]), &all);
+        exclude_transport(&mut dests, &BTreeSet::from([own]), &all, &BTreeSet::new());
         assert!(!dests.iter().any(|p| !p.is_host() && p.contains(reserve)));
         assert!(dests.contains(&Prefix::host(reserve)));
         assert!(dests
             .iter()
             .any(|p| !p.is_host() && p.contains("188.114.96.1".parse().unwrap())));
+    }
+
+    #[test]
+    fn subnet_carve_drops_inside_hosts_and_splits_ranges() {
+        let subnet: Prefix = "162.159.195.0/24".parse().unwrap();
+        let mut dests = BTreeSet::from([
+            "162.159.192.0/22".parse().unwrap(),
+            Prefix::host("162.159.195.50".parse::<IpAddr>().unwrap()),
+            Prefix::host("1.1.1.1".parse::<IpAddr>().unwrap()),
+        ]);
+        exclude_transport(
+            &mut dests,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &BTreeSet::from([subnet]),
+        );
+        assert!(!dests.iter().any(|p| p.overlaps(subnet)));
+        assert!(dests.contains(&Prefix::host("1.1.1.1".parse::<IpAddr>().unwrap())));
+        assert!(dests.iter().any(|p| p.contains("162.159.192.1".parse().unwrap())));
+        assert!(dests.iter().any(|p| p.contains("162.159.194.1".parse().unwrap())));
+    }
+
+    #[test]
+    fn answers_inside_transport_subnet_are_stripped() {
+        let subnet: Prefix = "162.159.195.0/24".parse().unwrap();
+        let mut answers = BTreeMap::from([(
+            "example.test".to_owned(),
+            vec![
+                "162.159.195.50".parse::<IpAddr>().unwrap(),
+                "1.1.1.1".parse::<IpAddr>().unwrap(),
+            ],
+        )]);
+        strip_transport_answers(&mut answers, &BTreeSet::new(), &BTreeSet::from([subnet]));
+        assert_eq!(
+            answers["example.test"],
+            vec!["1.1.1.1".parse::<IpAddr>().unwrap()]
+        );
     }
 
     #[test]
@@ -3850,6 +3930,7 @@ mod exclude_transport_tests {
             &mut dests,
             &BTreeSet::from([endpoint]),
             &BTreeSet::from([endpoint]),
+            &BTreeSet::new(),
         );
         assert_eq!(dests, BTreeSet::from([Family::V4.any()]));
     }

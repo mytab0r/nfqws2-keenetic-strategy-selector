@@ -69,6 +69,16 @@
 
 ### AWG/WARP
 
+- **Вырезание /24-блоков пула WARP из зон и DNS-ответов**: для включённого
+  WARP-профиля из CIDR-зон и DNS-ответов вырезаются целиком `/24`-блоки
+  (`162.159.192.0/24`, `162.159.193.0/24`, `162.159.195.0/24`,
+  `188.114.96.0/24`, `188.114.97.0/24`), а не только текущие адреса
+  endpoint'ов. Ротация endpoint'а WARP между `apply` и `commit` больше не
+  даёт «политика включает транспортный адрес VPN» и зависший `pending_commit`.
+  Тесты: `warp_endpoint_block_carve_survives_endpoint_rotation_on_commit`,
+  `subnet_carve_drops_inside_hosts_and_splits_ranges`,
+  `answers_inside_transport_subnet_are_stripped`.
+
 - **UAPI listen_port removed**: `uapi_message` no longer emits `listen_port` to match Go's `RenderUAPISetWithMark` behaviour (Go never sends ListenPort to UAPI). Config export still keeps ListenPort. Test: `uapi_message_never_emits_listen_port_even_when_config_has_it`.
 
 - **WARP endpoint candidate parity with Go**: `warp_endpoint_candidates` now mirrors Go's `prioritizeWARPEndpoints` structure — non-2408 current endpoint first, then 11 bootstrap `:2408` seeds, then ping-ranked generated host×port combinations (all ports: 2408, 500, 1701, 4500, 8886 reachable within 16), then known WARP endpoints from other profiles, then current `:2408` last. Case-insensitive dedup, limit 16. ICMP ping scorer is injectable; tests use a stub. Test: `warp_endpoint_candidates_order_and_dedup`.

@@ -66,6 +66,17 @@ pub use view::{
 };
 /// A direct AWG UDP socket may use this bit to bypass the packed AWG lookup.
 pub const DIRECT_SOCKET_MARK: u32 = 0x2000_0000;
+/// IPv4 /24 blocks from which an automatic WARP tunnel may pick its endpoint.
+pub const WARP_ENDPOINT_BLOCKS: [&str; 5] = [
+    "162.159.193",
+    "162.159.192",
+    "162.159.195",
+    "188.114.96",
+    "188.114.97",
+];
+pub fn is_warp_profile(cfg: &Value) -> bool {
+    view::warp(cfg)
+}
 pub use warp::WarpEnrollment;
 
 /// MTU used by Go's local tunnel, including profiles predating the per-server setting.

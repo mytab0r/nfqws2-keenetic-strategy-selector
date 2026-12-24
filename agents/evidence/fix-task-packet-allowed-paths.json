@@ -1,0 +1,15 @@
+{
+  "task": "fix-task-packet-allowed-paths",
+  "cmd": "python3 -m unittest scripts/agent/tests/test_task_packet.py",
+  "base_rev": "4e9257c88703dc004e953bfa0b9c964bcefe42ab",
+  "head_rev": "f8c8e169ebf9b3f60ee3d4a6d9811c139d03e0a4",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": "....\n----------------------------------------------------------------------\nRan 4 tests in 0.000s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-24T11:21:50Z",
+  "self_review": "перепроверены границы change: bug-reporting и process-entities получают нужные .github/workflows/ и scripts/agent/, дефолт для остальных не изменён; тест 4 OK, fast-гейт зелёный, секретов и AI-атрибуций нет"
+}

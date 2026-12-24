@@ -1,0 +1,14 @@
+{
+  "task": "storage-git-hygiene",
+  "cmd": "python3 -m unittest scripts/agent/tests/test_storage_hygiene.py",
+  "base_rev": "03fd9dff267c8235796648992caa5646b9a8a96c",
+  "head_rev": "d04127a3cdfc8c97b1c49f5ea02a0647e93cc8ff",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "FAIL: test_worktree_prune / test_branch_prune / test_cache_tmp_prune / test_unified_cargo_policy до фикса (assert на отсутствие prune_branches/prune_caches и старого target)",
+  "green_log_tail": "Ran 10 tests ... OK",
+  "generated_at": "2026-12-24T14:04:16Z",
+  "self_review": "Проверил: prune_worktrees обходит .claude/worktrees, /mnt/data/n2s-lab/worktrees и /mnt/data/t3/worktrees; живой слот по /proc cwd и dirty не удаляются; squash-merged ветки ловятся через gh pr list; удаление unmerged только после archive/<branch> тега на origin, fail-closed без gh; PROTECTED_BRANCHES и ветки открытых PR не трогаются; единый CARGO_TARGET_DIR /mnt/data/caches/n2s-target в check.sh/ci/rust-release/nightly, guard свободного места N2S_MIN_FREE_MB, TMPDIR сохранён, trap на mktemp в release; prune_caches чистит target >60GB и tmp/agent-accept по TTL; /mnt/data/tmp/flash_rec (образы владельца) исключён; C9 в чистом worktree собирает compactweb до cargo check; тесты 134 OK, hygiene чисто, разовая уборка: -83G."
+}

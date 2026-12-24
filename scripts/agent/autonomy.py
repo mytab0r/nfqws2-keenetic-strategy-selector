@@ -57,6 +57,18 @@ MIN_FREE_GB = float(os.environ.get("N2S_MIN_FREE_GB", "5"))
 MODEL = os.environ.get("N2S_AGENT_MODEL", "sonnet")
 SLOT_RUN = Path(os.environ.get("N2S_SLOT_RUN", str(REPO / "scripts" / "agent" / "slot-run.sh")))
 IDENTITY = ["-c", "user.name=mytab0r", "-c", "user.email=mytab0r@users.noreply.github.com"]
+# Гигиена диска и git: все корни worktree и пороги TTL (docs/storage-hygiene.md).
+T3_WORKTREES = Path(os.environ.get("N2S_T3_WORKTREES", "/mnt/data/t3/worktrees"))  # machine-scan: allow
+WORKTREE_TTL_DAYS = int(os.environ.get("N2S_WORKTREE_TTL_DAYS", "14"))
+BRANCH_TTL_DAYS = int(os.environ.get("N2S_BRANCH_TTL_DAYS", "14"))
+SALVAGE_TTL_DAYS = int(os.environ.get("N2S_SALVAGE_TTL_DAYS", "3"))
+CARGO_TARGET_DIRS = [Path(os.environ.get("N2S_CARGO_CACHE", "/mnt/data/caches/n2s-target"))]  # machine-scan: allow
+CARGO_TARGET_MAX_GB = float(os.environ.get("N2S_CARGO_TARGET_MAX_GB", "60"))
+TMP_TTL_DAYS = int(os.environ.get("N2S_TMP_TTL_DAYS", "3"))
+TMP_PURGE_DIRS = [Path(os.environ.get("N2S_TMP_CACHE", "/mnt/data/caches/tmp"))]  # machine-scan: allow
+TMP_PURGE_TREES = [Path(os.environ.get("N2S_ACCEPT_DIR", "/mnt/data/n2s-lab/agent-accept"))]  # machine-scan: allow
+# /mnt/data/tmp/flash_rec — ddrescue-образы владельца, не кэш панели: не трогаем.  # machine-scan: allow
+PROTECTED_BRANCHES = {"n2s", "main", "main-sync", "gh-pages", "HEAD"}
 BRAIN = "n2s-agent-autonomy"  # метка-подпись issue, которые заводит сам супервизор
 # Приоритет очереди: severity + возраст (FIFO), старые задачи получают
 # starvation-protection: age-бонус растёт до 96 ч и перекрывает свежий blocker.
@@ -579,30 +591,285 @@ def fill_slots(dry: bool) -> int:
     return started
 
 
-def prune_worktrees(dry: bool) -> None:
-    """Сносит worktree, в которых не осталось живых слотов."""
+def _worktree_entries() -> list[dict]:
+    """Разбор `git worktree list --porcelain` в словари path/branch/head/detached."""
     r = sh(["git", "worktree", "list", "--porcelain"])
-    cur, entries = None, []
+    entries, cur = [], {}
     for line in (r.stdout or "").splitlines():
+        if not line.strip():
+            if cur:
+                entries.append(cur)
+                cur = {}
+            continue
         if line.startswith("worktree "):
-            cur = line.split(" ", 1)[1]
-        elif line == "" and cur:
-            entries.append(cur)
-            cur = None
+            cur = {"path": line.split(" ", 1)[1], "branch": "", "head": "", "detached": False}
+        elif line.startswith("branch "):
+            cur["branch"] = line.split(" ", 1)[1].removeprefix("refs/heads/")
+        elif line.startswith("HEAD "):
+            cur["head"] = line.split(" ", 1)[1]
+        elif line.strip() == "detached":
+            cur["detached"] = True
     if cur:
         entries.append(cur)
-    for e in entries:
-        if not e.startswith(str(WORKTREES)):
+    return entries
+
+def live_process_cwds() -> set[str]:
+    """cwd всех живых процессов (включая T3/claude вне REPO) — worktree с ними не трогаем."""
+    out: set[str] = set()
+    for p in Path("/proc").iterdir():
+        if not p.name.isdigit():
+            continue
+        try:
+            out.add(os.readlink(p / "cwd"))
+        except OSError:
+            continue
+    return out
+
+def _wt_alive(path: str, cwds: set[str]) -> bool:
+    return any(c == path or c.startswith(path + os.sep) for c in cwds)
+
+def _wt_dirty(path: str) -> bool:
+    if not Path(path).is_dir():
+        return False
+    return bool((sh(["git", "-C", path, "status", "--porcelain"]).stdout or "").strip())
+
+def _commit_ts(sha: str) -> float:
+    r = sh(["git", "log", "-1", "--format=%ct", sha])
+    try:
+        return float((r.stdout or "").strip())
+    except ValueError:
+        return 0.0
+
+def _in_worktree_roots(path: Path) -> bool:
+    roots = [WORKTREES, REPO / ".claude" / "worktrees", T3_WORKTREES]
+    for root in roots:
+        try:
+            path.relative_to(root)
+            return True
+        except ValueError:
+            continue
+    return False
+
+def worktree_dead_reason(entry: dict, merged: set[str], cwds: set[str], now: float,
+                         merged_branches: set[str] | None = None) -> str:
+    """Пустая строка — worktree живой; иначе причина, по которой его можно снести.
+
+    merged — sha влитых коммитов; squash-мерж ловим по имени ветки через merged_branches.
+    """
+    path = Path(entry["path"])
+    if not path.is_dir():
+        return "каталога уже нет"
+    if _wt_alive(str(path), cwds):
+        return ""
+    if _wt_dirty(str(path)):
+        return ""
+    head = entry.get("head") or ""
+    branch = entry.get("branch") or ""
+    if head and (head in merged or sh(["git", "merge-base", "--is-ancestor", head, "origin/n2s"]).returncode == 0):
+        return "коммит влит в n2s"
+    if branch and merged_branches and branch in merged_branches:
+        return "ветка влита через PR"
+    ts = _commit_ts(head) if head else 0.0
+    if not ts:
+        return ""  # возраст неизвестен — не трогаем
+    age_days = (now - ts) / 86400
+    if age_days > WORKTREE_TTL_DAYS:
+        return f"старше {WORKTREE_TTL_DAYS} дн ({age_days:.0f})"
+    return ""
+
+def prune_worktrees(dry: bool) -> list[str]:
+    """Сносит мёртвые worktree во всех корнях (WORKTREES, .claude/worktrees, t3/worktrees).
+
+    Живые (процесс с cwd внутри), грязные и постоянные slot-N не трогаем.
+    """
+    cwds = live_process_cwds()
+    now = time.time()
+    merged: set[str] = set()
+    r = sh(["git", "branch", "--merged", "origin/n2s", "--format=%(objectname)"])
+    merged = set((r.stdout or "").split())
+    merged_branches = set((sh(["git", "branch", "--merged", "origin/n2s",
+                              "--format=%(refname:short)"]).stdout or "").splitlines())
+    pr_merged = _merged_pr_heads() or set()
+    removed: list[str] = []
+    for e in _worktree_entries():
+        p = Path(e["path"])
+        if p == REPO or not _in_worktree_roots(p):
             continue
         # каталоги слотов (slot-N) постоянные: в них живёт кэш сборки
-        if re.fullmatch(r"slot-\d+", Path(e).name):
+        if p.parent == WORKTREES and re.fullmatch(r"slot-\d+", p.name):
             continue
-        say(f"prune: удаляю worktree {e}")
+        reason = worktree_dead_reason(e, merged, cwds, now, merged_branches | pr_merged)
+        if not reason:
+            continue
+        say(f"prune: удаляю worktree {p} ({reason})")
         if not dry:
-            sh(["git", "worktree", "remove", "--force", e])
+            sh(["git", "worktree", "remove", "--force", str(p)], timeout=300)
+        removed.append(str(p))
     if not dry:
         sh(["git", "worktree", "prune"])
+    return removed
 
+def _open_pr_heads() -> set[str] | None:
+    """head-ветки открытых PR; None при сбое gh — устаревшие неархивные ветки не удаляем."""
+    r = sh(["gh", "pr", "list", "--state", "open", "--json", "headRefName", "--limit", "200"], timeout=60)
+    if r.returncode != 0:
+        return None
+    try:
+        return {x["headRefName"] for x in json.loads(r.stdout or "[]")}
+    except (ValueError, KeyError, TypeError):
+        return None
+
+def _merged_pr_heads() -> set[str] | None:
+    """head-ветки смерженных PR (squash-мерж не является предком n2s). None при сбое gh."""
+    r = sh(["gh", "pr", "list", "--state", "merged", "--limit", "200",
+            "--json", "headRefName"], timeout=60)
+    if r.returncode != 0:
+        return None
+    try:
+        return {x["headRefName"] for x in json.loads(r.stdout or "[]")}
+    except (ValueError, KeyError, TypeError):
+        return None
+
+def _archive_tag(branch: str, sha: str) -> bool:
+    tag = f"archive/{branch}"
+    if sh(["git", "rev-parse", "--verify", "-q", f"refs/tags/{tag}"]).returncode == 0:
+        return True
+    return sh(["git", "tag", tag, sha]).returncode == 0
+
+def prune_branches(dry: bool = False, now: float | None = None,
+                   open_heads: set[str] | None = None,
+                   merged_heads: set[str] | None = None) -> list[str]:
+    """Удаляет влитые в origin/n2s ветки и архивирует+удаляет устаревшие (> TTL).
+
+    Перед удалением неархивной ветки ставится тег archive/<branch>; защищённые
+    ветки (n2s/main/main-sync/gh-pages), текущая, занятые worktree и PR — не трогаем.
+    """
+    now = time.time() if now is None else now
+    if open_heads is None:
+        open_heads = _open_pr_heads()
+    if merged_heads is None:
+        merged_heads = _merged_pr_heads() or set()
+    current = (sh(["git", "branch", "--show-current"]).stdout or "").strip()
+    wt_branches = {e["branch"] for e in _worktree_entries() if e.get("branch")}
+    merged_local = set((sh(["git", "branch", "--merged", "origin/n2s",
+                           "--format=%(refname:short)"]).stdout or "").splitlines())
+    merged_remote = set((sh(["git", "branch", "-r", "--merged", "origin/n2s",
+                            "--format=%(refname:short)"]).stdout or "").splitlines())
+    removed: list[str] = []
+    local = sh(["git", "for-each-ref", "refs/heads",
+                "--format=%(refname:short) %(objectname)"]).stdout or ""
+    for line in local.splitlines():
+        parts = line.split()
+        if len(parts) != 2:
+            continue
+        br, sha = parts
+        if br in PROTECTED_BRANCHES or br == current or br in wt_branches:
+            continue
+        reason = ""
+        if br in merged_local or br in merged_heads:
+            reason = "влита в n2s"
+        elif open_heads is not None and br not in open_heads:
+            ts = _commit_ts(sha)
+            ttl = SALVAGE_TTL_DAYS if br.startswith("salvage/") else BRANCH_TTL_DAYS
+            if ts and (now - ts) / 86400 > ttl:
+                if not dry and not _archive_tag(br, sha):
+                    say(f"prune-branches: не удалось поставить тег archive/{br} — оставляю")
+                    continue
+                reason = f"старше {ttl} дн → archive/{br}"
+        if not reason:
+            continue
+        say(f"prune-branches: удаляю локальную {br} ({reason})")
+        if not dry:
+            sh(["git", "branch", "-D", br])
+        removed.append(br)
+    remote = sh(["git", "for-each-ref", "refs/remotes/origin",
+                 "--format=%(refname:short) %(objectname)"]).stdout or ""
+    for line in remote.splitlines():
+        parts = line.split()
+        if len(parts) != 2 or parts[0] in ("origin/HEAD",):
+            continue
+        ref, sha = parts
+        br = ref.removeprefix("origin/")
+        if br in PROTECTED_BRANCHES or br in wt_branches:
+            continue
+        reason = ""
+        if ref in merged_remote or br in merged_remote or br in merged_heads:
+            reason = "влита в n2s"
+        elif open_heads is not None and br not in open_heads:
+            ts = _commit_ts(sha)
+            ttl = SALVAGE_TTL_DAYS if br.startswith("salvage/") else BRANCH_TTL_DAYS
+            if ts and (now - ts) / 86400 > ttl:
+                reason = f"старше {ttl} дн → archive/{br}"
+                if not dry:
+                    if not _archive_tag(br, sha) or sh(["git", "push", "-q", "origin",
+                            f"refs/tags/archive/{br}"], timeout=120).returncode != 0:
+                        say(f"prune-branches: тег archive/{br} не запушен — {ref} оставляю")
+                        continue
+        if not reason:
+            continue
+        say(f"prune-branches: удаляю удалённую {ref} ({reason})")
+        if not dry:
+            sh(["git", "push", "-q", "origin", "--delete", br], timeout=120)
+        removed.append(ref)
+    return removed
+
+def _dir_size_gb(path: Path) -> float:
+    r = sh(["du", "-sk", str(path)], timeout=300)
+    try:
+        return int((r.stdout or "0").split()[0]) / 1024 ** 2
+    except (ValueError, IndexError):
+        return 0.0
+
+def prune_caches(dry: bool = False) -> list[str]:
+    """Ограничивает cargo target-каталоги лимитом (cargo clean) и чистит старый tmp."""
+    freed: list[str] = []
+    # общий target (check.sh/CI) + забытый локальный target/ в рабочей копии
+    for d in [*CARGO_TARGET_DIRS, REPO / "target"]:
+        if not d.is_dir():
+            continue
+        gb = _dir_size_gb(d)
+        if gb <= CARGO_TARGET_MAX_GB:
+            continue
+        say(f"prune-caches: {d} {gb:.1f} GB > {CARGO_TARGET_MAX_GB} GB → cargo clean")
+        if not dry:
+            manifest = REPO / "rust" / "Cargo.toml"
+            r = sh(["cargo", "clean", "--manifest-path", str(manifest), "--target-dir", str(d)], timeout=1800)
+            if r.returncode != 0:
+                shutil.rmtree(d, ignore_errors=True)
+                d.mkdir(parents=True, exist_ok=True)
+        freed.append(str(d))
+    now = time.time()
+    for d in TMP_PURGE_DIRS:
+        if not d.is_dir():
+            continue
+        for child in d.iterdir():
+            try:
+                age_d = (now - child.stat().st_mtime) / 86400
+            except OSError:
+                continue
+            if age_d <= TMP_TTL_DAYS:
+                continue
+            say(f"prune-caches: tmp {child} старше {TMP_TTL_DAYS} дн ({age_d:.0f}) → удаляю")
+            if not dry:
+                if child.is_dir() and not child.is_symlink():
+                    shutil.rmtree(child, ignore_errors=True)
+                else:
+                    child.unlink(missing_ok=True)
+            freed.append(str(child))
+    for d in TMP_PURGE_TREES:
+        if not d.is_dir():
+            continue
+        try:
+            age_d = (now - d.stat().st_mtime) / 86400
+        except OSError:
+            continue
+        if age_d <= TMP_TTL_DAYS:
+            continue
+        say(f"prune-caches: каталог {d} старше {TMP_TTL_DAYS} дн ({age_d:.0f}) → удаляю")
+        if not dry:
+            shutil.rmtree(d, ignore_errors=True)
+        freed.append(str(d))
+    return freed
 
 # --------------------------------------------------------------- tick
 
@@ -638,10 +905,12 @@ def close_merged(dry: bool = False) -> int:
                 f"Смержено: PR #{pr['number']} ({sha}) в ветку `n2s`."])
             _gh(["issue", "close", n])
             closed += 1
+    prune_branches(dry)
     return closed
 
 
 def tick(dry: bool) -> int:
+    prune_caches(dry)
     problems = doctor()
     if problems:
         report_problems(problems)
@@ -672,7 +941,8 @@ def tick(dry: bool) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["tick", "doctor", "sessions", "leftovers", "slots", "prune", "reclaim-wip", "close-merged"])
+    ap.add_argument("cmd", choices=["tick", "doctor", "sessions", "leftovers", "slots", "prune",
+                                    "prune-branches", "prune-caches", "reclaim-wip", "close-merged"])
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -699,6 +969,14 @@ def main() -> int:
         return 0
     if args.cmd == "prune":
         prune_worktrees(args.dry_run)
+        prune_branches(dry=args.dry_run)
+        prune_caches(args.dry_run)
+        return 0
+    if args.cmd == "prune-branches":
+        print(json.dumps(prune_branches(dry=args.dry_run), ensure_ascii=False))
+        return 0
+    if args.cmd == "prune-caches":
+        print(json.dumps(prune_caches(args.dry_run), ensure_ascii=False))
         return 0
     if args.cmd == "reclaim-wip":
         print(json.dumps(reclaim_stale_wip(dry=args.dry_run), ensure_ascii=False))

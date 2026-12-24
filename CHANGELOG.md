@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Инфраструктура
+
+- **Гигиена диска и git**: `autonomy.py prune` удаляет мёртвые worktree во всех корнях
+  (`.claude/worktrees`, `worktrees/slot-*`, T3 worktrees), автоматически удаляет
+  merged-ветки и устаревшие ветки после `archive/<branch>`-тега, крутит единый
+  `CARGO_TARGET_DIR` с лимитом и чистит `caches/tmp`/`agent-accept` по TTL.
+  `check.sh`/CI/release/nightly используют один target и guard свободного места;
+  release-джоб убирает временный клон gh-pages через trap. Документ:
+  `docs/storage-hygiene.md`, урок L-032, тесты `test_storage_hygiene.py`.
+
 ### Релизы
 
 - **Каналы dev/stable и короткие версии `X.Y.Z`**: ветка = канал (`n2s` — dev-сборки в

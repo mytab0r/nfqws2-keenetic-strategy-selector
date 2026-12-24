@@ -589,7 +589,7 @@ fn verify_same_policy(installed: &Plan, candidate: &Plan, reselection: bool) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::super::plan::{Selector, Target};
+    use super::super::plan::{AwgTarget, Selector, Target};
     use super::*;
 
     #[test]
@@ -610,11 +610,11 @@ mod tests {
             old.marks.insert(iface.to_owned(), slot as u8 + 1);
             old.targets.insert(
                 iface.to_owned(),
-                Target {
+                Target::Awg(AwgTarget {
                     id: iface.to_owned(),
                     public_key: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=".to_owned(),
                     mtu: 1420,
-                },
+                }),
             );
         }
         let mut candidate = old.clone();
@@ -635,11 +635,11 @@ mod tests {
             source: "0.0.0.0/0".parse().unwrap(),
             dest: "203.0.113.0/24".parse().unwrap(),
         };
-        let old_target = super::super::plan::Target {
+        let old_target = Target::Awg(AwgTarget {
             id: "primary".into(),
             public_key: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=".into(),
             mtu: 1420,
-        };
+        });
         let old = Plan {
             prefixes: [(scope.dest, "awg0".into())].into(),
             targets: [("awg0".into(), old_target.clone())].into(),
@@ -651,10 +651,13 @@ mod tests {
             ..Default::default()
         };
         let mut next = old.clone();
-        let new_target = super::super::plan::Target {
+        let new_target = Target::Awg(AwgTarget {
             id: "reserve".into(),
-            ..old_target
-        };
+            ..match old_target.clone() {
+                Target::Awg(target) => target,
+                Target::Mihomo { .. } => unreachable!(),
+            }
+        });
         next.targets.insert("awg1".into(), new_target);
         next.marks.insert("awg1".into(), 2);
         next.mss.insert("awg1".into(), 1380);

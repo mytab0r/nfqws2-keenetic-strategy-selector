@@ -356,7 +356,7 @@ fn labels(db: &Store, doc: &Value, plan: &Plan) -> io::Result<Vec<Label>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::plan::Target;
+    use crate::kernel::plan::{AwgTarget, Target};
     use serde_json::json;
 
     const BOOT: &str = "12121212-1212-1212-1212-121212121212";
@@ -367,11 +367,11 @@ mod tests {
     }
 
     fn target(id: &str) -> Target {
-        Target {
+        Target::Awg(AwgTarget {
             id: id.into(),
             public_key: "A".repeat(44),
             mtu: 1420,
-        }
+        })
     }
 
     fn fixture() -> (tempfile::TempDir, Store, Value) {

@@ -21,7 +21,7 @@
 
 ## 3. Маршрутизация
 
-- [ ] 3.1 Target правила для mihomo (fwmark/tun) в `kernel/plan.rs`;
+- [x] 3.1 Target правила для mihomo (fwmark/tun) в `kernel/plan.rs`;
       зона не может одновременно идти в AWG и mihomo — явная ошибка.
       Проверка: `cargo test -p nfqws2-awg-rules`.
 - [ ] 3.2 Hooks mihomo (ip rule/nft) рядом с панельными правилами;

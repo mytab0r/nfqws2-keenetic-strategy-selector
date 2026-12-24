@@ -810,7 +810,13 @@ fn inherited_edit(
                 assert_ne!(after.hash, before.hash);
                 assert_eq!(after.members, before.members);
             }
-            verified.targets.get_mut("awg0").unwrap().mtu = change.before;
+            verified
+                .targets
+                .get_mut("awg0")
+                .unwrap()
+                .awg_mut()
+                .unwrap()
+                .mtu = change.before;
             verified.mss.clone_from(&committed.mss);
             verified.learned.clone_from(&committed.learned);
         }

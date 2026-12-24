@@ -222,10 +222,50 @@ impl Selector {
 }
 #[derive(Clone, Serialize, Deserialize, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Target {
+pub(super) struct AwgTarget {
     pub id: String,
     pub public_key: String,
     pub mtu: u16,
+}
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum MihomoMode {
+    Tun,
+    Tproxy,
+    Fwmark(u32),
+}
+#[derive(Clone, Serialize, Deserialize, Debug, Eq, PartialEq)]
+#[serde(untagged)]
+pub(super) enum Target {
+    Awg(AwgTarget),
+    Mihomo { mode: MihomoMode },
+}
+impl std::ops::Deref for Target {
+    type Target = AwgTarget;
+    // AWG-only call sites keep reading `id`/`mtu`/`public_key`; a mihomo
+    // target never owns an AWG interface or peer.
+    fn deref(&self) -> &AwgTarget {
+        static EMPTY: std::sync::OnceLock<AwgTarget> = std::sync::OnceLock::new();
+        match self {
+            Self::Awg(target) => target,
+            Self::Mihomo { .. } => EMPTY.get_or_init(|| AwgTarget {
+                id: String::new(),
+                public_key: String::new(),
+                mtu: 0,
+            }),
+        }
+    }
+}
+impl Target {
+    pub(super) fn is_mihomo(&self) -> bool {
+        matches!(self, Self::Mihomo { .. })
+    }
+    pub(super) fn awg_mut(&mut self) -> Option<&mut AwgTarget> {
+        match self {
+            Self::Awg(target) => Some(target),
+            Self::Mihomo { .. } => None,
+        }
+    }
 }
 pub(super) fn iface_ok(s: &str) -> bool {
     nfqws2_awg_profile::is_vpn_iface(s)
@@ -658,6 +698,7 @@ impl Plan {
             }
         }
         let known: BTreeMap<_, _> = self.flows().collect();
+        self.check_target_conflict()?;
         let full = self.full_endpoints.is_some();
         if let Some(first) = self.temporary_stops.first() {
             if self.killswitch
@@ -903,17 +944,29 @@ impl Plan {
             }
         }
         for (iface, t) in &self.targets {
-            if !iface_ok(iface) {
-                return Err(err(format!("недопустимое имя интерфейса {iface}")));
-            }
-            if t.public_key.len() != 44 {
-                return Err(err(format!("туннель {iface}: некорректный публичный ключ")));
-            }
-            if !(576..=9000).contains(&t.mtu) {
-                return Err(err(format!("туннель {iface}: MTU {} вне диапазона", t.mtu)));
-            }
-            if !crate::model::reference(&t.id) {
-                return Err(err(format!("туннель {iface}: некорректный идентификатор")));
+            match t {
+                Target::Awg(awg) => {
+                    if !iface_ok(iface) {
+                        return Err(err(format!("недопустимое имя интерфейса {iface}")));
+                    }
+                    if awg.public_key.len() != 44 {
+                        return Err(err(format!("туннель {iface}: некорректный публичный ключ")));
+                    }
+                    if !(576..=9000).contains(&awg.mtu) {
+                        return Err(err(format!(
+                            "туннель {iface}: MTU {} вне диапазона",
+                            awg.mtu
+                        )));
+                    }
+                    if !crate::model::reference(&awg.id) {
+                        return Err(err(format!("туннель {iface}: некорректный идентификатор")));
+                    }
+                }
+                Target::Mihomo { .. } => {
+                    if !LegacyFull::valid_wan(iface) {
+                        return Err(err(format!("недопустимое имя интерфейса mihomo {iface}")));
+                    }
+                }
             }
             let known_iface = known.values().any(|v| *v == iface)
                 || self.reserves.iter().any(|(_, list)| list.contains(iface));
@@ -948,6 +1001,21 @@ impl Plan {
         }
         if !self.marks.is_empty() {
             super::marked::check_size(self)?;
+        }
+        Ok(())
+    }
+    fn check_target_conflict(&self) -> io::Result<()> {
+        let mut awg = Vec::new();
+        let mut mihomo = Vec::new();
+        for (selector, iface) in self.flows() {
+            match self.targets.get(iface) {
+                Some(target) if target.is_mihomo() => mihomo.push(selector),
+                Some(_) => awg.push(selector),
+                None => {}
+            }
+        }
+        if mihomo.iter().any(|m| awg.iter().any(|a| m.overlaps(*a))) {
+            return Err(err("зона не может одновременно иметь target AWG и mihomo"));
         }
         Ok(())
     }
@@ -1279,13 +1347,13 @@ pub(super) fn profile<'a>(
     if !iface_ok(&iface) {
         return Err(err("неверный интерфейс AWG"));
     }
-    let target = Target {
+    let target = Target::Awg(AwgTarget {
         id: id.to_owned(),
         public_key: wire["public_key"].as_str().unwrap_or_default().into(),
         mtu: nfqws2_awg_profile::tunnel_mtu(wire, &c["routing"])
             .try_into()
             .map_err(|_| err("неверный MTU туннеля"))?,
-    };
+    });
     Ok((wire, iface, target))
 }
 fn grants(live: LivePeer, endpoints: &mut BTreeSet<IpAddr>) -> io::Result<Vec<Prefix>> {
@@ -2782,7 +2850,11 @@ fn resolve_with_mtu_edit_mode(
                     }
                     return Err(paused());
                 };
-                expected.mtu = wanted;
+                if let Some(awg) = expected.awg_mut() {
+                    awg.mtu = wanted;
+                } else {
+                    return Err(err("сохранённый профиль не является туннелем AWG"));
+                }
             } else if let Some(pending) = nfqws2_awg_profile::pending_routed_mtu(row)? {
                 if retained.is_none_or(|held| held.change != pending) {
                     return Err(paused());
@@ -3011,7 +3083,12 @@ fn resolve_with_mtu_edit_mode(
     let predecessor_verified =
         predecessor.is_some_and(|held| verified.get(&held.change.iface).is_some_and(Result::is_ok));
     if let Some(edit) = mtu_edit.filter(|_| mtu_verified) {
-        plan.targets.get_mut(&edit.change.iface).unwrap().mtu = edit.wanted.unwrap();
+        let target = plan
+            .targets
+            .get_mut(&edit.change.iface)
+            .and_then(Target::awg_mut)
+            .ok_or_else(|| err("неверный интерфейс правки MTU"))?;
+        target.mtu = edit.wanted.unwrap();
     }
     plan.mss = mss;
     // Only the ordinary watchdog may change the IPv6 mode established by a
@@ -3849,10 +3926,12 @@ mod prune_unrouted_tests {
             source: Family::V4.any(),
             dest: ghost_dest,
         };
-        let target = |id: &str| Target {
-            id: id.to_string(),
-            public_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
-            mtu: 1420,
+        let target = |id: &str| {
+            Target::Awg(AwgTarget {
+                id: id.to_string(),
+                public_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
+                mtu: 1420,
+            })
         };
         let mut plan = Plan::default();
         plan.targets.insert("awg1".to_string(), target("one"));
@@ -3881,10 +3960,12 @@ mod prune_unrouted_tests {
             source: Family::V6.any(),
             dest: ghost_dest,
         };
-        let target = |id: &str| Target {
-            id: id.to_string(),
-            public_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
-            mtu: 1420,
+        let target = |id: &str| {
+            Target::Awg(AwgTarget {
+                id: id.to_string(),
+                public_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
+                mtu: 1420,
+            })
         };
         let mut plan = Plan::default();
         plan.targets.insert("awg1".to_string(), target("one"));
@@ -3897,5 +3978,102 @@ mod prune_unrouted_tests {
         plan.prune_unrouted();
         assert_eq!(plan.reserves, vec![(routed, vec!["awg2".to_string()])]);
         assert!(plan.validate().is_ok(), "{:?}", plan.validate());
+    }
+}
+
+#[cfg(test)]
+mod mihomo_target_tests {
+    use super::*;
+
+    fn awg_target(id: &str) -> Target {
+        Target::Awg(AwgTarget {
+            id: id.to_string(),
+            public_key: "A".repeat(44),
+            mtu: 1420,
+        })
+    }
+
+    #[test]
+    fn target_serde_keeps_awg_shape_and_roundtrips_mihomo_modes() {
+        let legacy = serde_json::json!({
+            "id": "one",
+            "public_key": "A".repeat(44),
+            "mtu": 1420,
+        });
+        let parsed: Target = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(matches!(parsed, Target::Awg(_)));
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), legacy);
+
+        for mode in [
+            MihomoMode::Tun,
+            MihomoMode::Tproxy,
+            MihomoMode::Fwmark(0x1234),
+        ] {
+            let target = Target::Mihomo { mode };
+            let wire = serde_json::to_value(&target).unwrap();
+            assert_eq!(serde_json::from_value::<Target>(wire).unwrap(), target);
+        }
+    }
+
+    #[test]
+    fn mihomo_target_validates_and_coexists_with_awg_zones() {
+        for mode in [
+            MihomoMode::Tun,
+            MihomoMode::Tproxy,
+            MihomoMode::Fwmark(0x42),
+        ] {
+            let mut plan = Plan {
+                revision: 1,
+                targets: BTreeMap::from([("mihomo".to_string(), Target::Mihomo { mode })]),
+                ..Default::default()
+            };
+            plan.prefixes
+                .insert("198.51.100.0/24".parse().unwrap(), "mihomo".to_string());
+            assert!(plan.validate().is_ok(), "{:?}", plan.validate());
+        }
+
+        let mut split = Plan {
+            revision: 1,
+            targets: BTreeMap::from([
+                ("awg0".to_string(), awg_target("one")),
+                (
+                    "mihomo".to_string(),
+                    Target::Mihomo {
+                        mode: MihomoMode::Tproxy,
+                    },
+                ),
+            ]),
+            ..Default::default()
+        };
+        split
+            .prefixes
+            .insert("198.51.100.0/25".parse().unwrap(), "awg0".to_string());
+        split
+            .prefixes
+            .insert("198.51.100.128/25".parse().unwrap(), "mihomo".to_string());
+        assert!(split.validate().is_ok(), "{:?}", split.validate());
+    }
+
+    #[test]
+    fn zone_cannot_target_awg_and_mihomo_at_once() {
+        let mut plan = Plan {
+            revision: 1,
+            targets: BTreeMap::from([
+                ("awg0".to_string(), awg_target("one")),
+                (
+                    "mihomo".to_string(),
+                    Target::Mihomo {
+                        mode: MihomoMode::Fwmark(0x42),
+                    },
+                ),
+            ]),
+            ..Default::default()
+        };
+        plan.prefixes
+            .insert("198.51.100.0/24".parse().unwrap(), "awg0".to_string());
+        plan.prefixes
+            .insert("198.51.100.0/25".parse().unwrap(), "mihomo".to_string());
+        let error = plan.validate().unwrap_err();
+        assert!(error.to_string().contains("AWG и mihomo"), "{error}");
     }
 }

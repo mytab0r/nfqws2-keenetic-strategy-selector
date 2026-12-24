@@ -1009,7 +1009,14 @@ fn native_full_ipv4_ack_keeps_the_ipv6_fence_through_recovery(change_mtu: bool) 
         );
         let current = Journal::read(&db).unwrap();
         let mut changed = current.clone();
-        changed.installed.targets.get_mut("awg0").unwrap().mtu += 1;
+        changed
+            .installed
+            .targets
+            .get_mut("awg0")
+            .unwrap()
+            .awg_mut()
+            .unwrap()
+            .mtu += 1;
         db.transaction(|tx| tx.save_runtime_bounded(RECEIPT, &changed, RECEIPT_LIMIT))
             .unwrap();
         assert!(validate_endpoint_edit_launch(&db, &router, &change, &wan).is_err());

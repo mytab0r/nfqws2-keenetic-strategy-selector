@@ -392,11 +392,11 @@ mod tests {
             .into(),
             targets: [(
                 "awg0".into(),
-                plan::Target {
+                plan::Target::Awg(plan::AwgTarget {
                     id: "a".into(),
                     public_key: "a".repeat(44),
                     mtu: 1420,
-                },
+                }),
             )]
             .into(),
             full_endpoints: Some(["198.51.100.10".parse().unwrap()].into()),

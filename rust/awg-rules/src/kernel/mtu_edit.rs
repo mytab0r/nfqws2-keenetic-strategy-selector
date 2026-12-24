@@ -639,7 +639,7 @@ impl Authority {
         if iface != outer.iface || target.public_key.is_empty() {
             return Err(invalid());
         }
-        Ok(Some(target.public_key))
+        Ok(Some(target.public_key.clone()))
     }
 
     fn committed<'a>(&self, journal: &'a Journal) -> io::Result<&'a plan::Target> {

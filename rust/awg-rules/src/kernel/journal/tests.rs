@@ -1,7 +1,7 @@
 use super::*;
 use crate::kernel::{
     learning::{Member, Saved},
-    plan::Target,
+    plan::{AwgTarget, Target},
     Prefix, RECEIPT,
 };
 use nfqws2_store::Store;
@@ -121,11 +121,11 @@ fn one_zone_65536_hosts_and_ttls_reopen_as_one_generation_after_interruption() {
     };
     plan.targets.insert(
         "awg0".into(),
-        Target {
+        Target::Awg(AwgTarget {
             id: "router".into(),
             public_key: "x".repeat(44),
             mtu: 1400,
-        },
+        }),
     );
     plan.assign_marks(&Default::default()).unwrap();
     let mut members = Vec::new();
@@ -213,11 +213,11 @@ fn oversized_generation_cannot_replace_the_previous_receipt() {
     let mut next = old.clone();
     next.installed.targets.insert(
         "awg0".into(),
-        Target {
+        Target::Awg(AwgTarget {
             id: "X".repeat(GENERATION_LIMIT as usize),
             public_key: String::new(),
             mtu: 1400,
-        },
+        }),
     );
     assert!(next.installed.check_handoff_size().is_err());
     assert!(db

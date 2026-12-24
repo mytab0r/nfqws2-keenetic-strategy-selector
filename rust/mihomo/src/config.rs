@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{
     fs,
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -48,19 +48,26 @@ pub fn generate_yaml(state: &MihomoState) -> String {
 /// Write `<data_dir>/mihomo/config.yaml` with mode 0600 and 0700 dir.
 pub fn write_config(data_dir: &Path, state: &MihomoState) -> io::Result<PathBuf> {
     let dir = data_dir.join("mihomo");
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true).mode(0o700);
-    builder.create(&dir)?;
+    ensure_dir(&dir)?;
     let path = dir.join("config.yaml");
+    write_private(&path, &generate_yaml(state))?;
+    Ok(path)
+}
+
+pub(crate) fn ensure_dir(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    fs::set_permissions(dir, PermissionsExt::from_mode(0o700))
+}
+
+pub(crate) fn write_private(path: &Path, content: &str) -> io::Result<()> {
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
-        .open(&path)?;
-    file.write_all(generate_yaml(state).as_bytes())?;
-    fs::set_permissions(&path, PermissionsExt::from_mode(0o600))?;
-    Ok(path)
+        .open(path)?;
+    file.write_all(content.as_bytes())?;
+    fs::set_permissions(path, PermissionsExt::from_mode(0o600))
 }
 
 fn emit_value(out: &mut String, indent: usize, value: &Value, inline_first: bool) {

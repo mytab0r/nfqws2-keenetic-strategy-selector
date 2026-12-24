@@ -11,7 +11,9 @@ use std::{
 };
 
 pub mod config;
+pub mod deploy;
 pub use config::{generate_yaml, write_config, MihomoState};
+pub use deploy::{apply_config, ApplyError, ApplyOutcome};
 
 use serde::{Deserialize, Serialize};
 
@@ -152,56 +154,76 @@ impl ControlClient {
 
     /// Query the /version endpoint.
     pub fn version(&self) -> Result<ControlVersion, io::Error> {
-        match &self.transport {
-            Transport::Tcp { host, port } => self.version_tcp(host, *port),
-            Transport::Unix { path } => self.version_unix(path),
+        let (status, body) = self.request("GET", "/version", "")?;
+        if !(200..300).contains(&status) {
+            return Err(io::Error::other(format!("control API HTTP {status}")));
+        }
+        serde_json::from_str(&body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    }
+
+    /// Reload config from `config_path` via `PUT /configs?force=true`.
+    pub fn reload(&self, config_path: &Path) -> Result<(), io::Error> {
+        let body = serde_json::json!({ "path": config_path.to_string_lossy() }).to_string();
+        let (status, response) = self.request("PUT", "/configs?force=true", &body)?;
+        if (200..300).contains(&status) {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "control API HTTP {status}: {}",
+                response.chars().take(200).collect::<String>()
+            )))
         }
     }
 
-    fn version_tcp(&self, host: &str, port: u16) -> Result<ControlVersion, io::Error> {
-        let addr = (host, port)
-            .to_socket_addrs()?
-            .next()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::AddrNotAvailable, "no address"))?;
+    fn request(&self, method: &str, path: &str, body: &str) -> Result<(u16, String), io::Error> {
+        match &self.transport {
+            Transport::Tcp { host, port } => {
+                let addr = (host.as_str(), *port)
+                    .to_socket_addrs()?
+                    .next()
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::AddrNotAvailable, "no address"))?;
+                let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
+                stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+                Self::round_trip(stream, host, method, path, body)
+            }
+            Transport::Unix { path: socket } => {
+                let stream = UnixStream::connect(socket)?;
+                stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+                Self::round_trip(stream, "localhost", method, path, body)
+            }
+        }
+    }
 
-        let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-
+    fn round_trip<S: Read + Write>(
+        mut stream: S,
+        host: &str,
+        method: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<(u16, String), io::Error> {
         let request = format!(
-            "GET /version HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
-            host
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
         );
         stream.write_all(request.as_bytes())?;
-
         let mut response = String::new();
         stream.read_to_string(&mut response)?;
-
-        let body = Self::extract_json_body(&response)?;
-        let version: ControlVersion = serde_json::from_str(&body)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-
-        Ok(version)
+        let status_line = response.lines().next().unwrap_or("");
+        let status: u16 = status_line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid HTTP response"))?;
+        let body = response
+            .find("\r\n\r\n")
+            .map(|i| response[i + 4..].trim().to_string())
+            .unwrap_or_default();
+        Ok((status, body))
     }
 
-    fn version_unix(&self, path: &Path) -> Result<ControlVersion, io::Error> {
-        let mut stream = UnixStream::connect(path)?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-
-        let request = "GET /version HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
-        stream.write_all(request.as_bytes())?;
-
-        let mut response = String::new();
-        stream.read_to_string(&mut response)?;
-
-        let body = Self::extract_json_body(&response)?;
-        let version: ControlVersion = serde_json::from_str(&body)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-
-        Ok(version)
-    }
-
+    #[cfg(test)]
     fn extract_json_body(response: &str) -> Result<String, io::Error> {
         // Simple HTTP response parsing: find the body after headers
         if let Some(body_start) = response.find("\r\n\r\n") {

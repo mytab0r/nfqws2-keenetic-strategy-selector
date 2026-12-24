@@ -10,9 +10,12 @@
 2. `openspec/design/map.md` — куда идти с задачей (путь → модуль → тесты);
    живой дизайн — `openspec/design/architecture.md`, `openspec/design/data-model.md`,
    `openspec/design/testing.md`.
-3. `docs/goal.md` и `docs/contracts.md` — цель и инварианты.
+3. `docs/goal.md` и `docs/contracts.md` — цель и инварианты. Принципы принятия
+   решений — `PROJECT.md` §11 («Как принимаем решения»).
 4. Change-план `openspec/changes/<slug>/` (`proposal.md`, `design.md`,
-   `tasks.md`) — что именно меняется и как проверяется.
+   `tasks.md`) — что именно меняется и как проверяется. Это источник истины
+   для сущностей процесса (epic/story/task); GitHub — отражение, см.
+   `docs/process-model.md`.
 
 **Сначала ресёрч, потом код.** Перед планированием — ресёрч по
 `docs/research-policy.md` (проверить готовое

@@ -19,7 +19,20 @@
 - **`POST /api/system/doctor/apply`** (пункт 1.3 change `rust-awg-selfheal`): лечение
   выбранных проверок или `"all"` по явному `confirm=true`. Без подтверждения или с
   неизвестным id — 400; при занятом `.store/lock` (второй экземпляр панели) — 409.
-  Возвращает `HealReport`. Тесты: `doctor_apply_*`.
+  Возвращает `HealReport`. Тесты: `doctor_apply_*`.### Процесс
+
+- **Сущности процесса из спек**: `openspec/changes/<slug>` → epic, разделы
+  `tasks.md` → story, пункты `- [ ] N.M` → task; синхронизация в GitHub
+  (`scripts/agent/sync_entities.py`, workflow `entities.yml`) с managed-блоком,
+  идемпотентностью и деградацией без scope `project` (эскалация
+  `E-process-entities`). Таксономия `type/priority/severity/area` без новых
+  FSM-состояний; находки аудита получают эти метки. `thread_id` в `outcomes.jsonl`,
+  timeline в `$N2S_STATE`. Документы: `docs/process-model.md`, C23, ADR 0007.
+- **Принципы принятия решений** — `PROJECT.md` §11 (искать готовое, SSOT,
+  экспертиза, бесплатная инфраструктура), ссылка из `AGENTS.md`.
+- **Change-планы**: `process-entities`, `bug-reporting` (клиентский авто-репорт
+  без секретов, дедуп через существующий fingerprint).
+>>>>>>> a4bcbb1 (process: сущности из спек → GitHub, принципы PROJECT.md, bug-reporting план)
 
 ### mihomo
 

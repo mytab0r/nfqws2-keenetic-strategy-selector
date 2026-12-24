@@ -1,0 +1,33 @@
+name: Entities sync
+
+# Спеки openspec/changes → GitHub issues/labels/milestones (и Projects v2,
+# если выдан scope project и задан vars.N2S_PROJECT_NUMBER).
+on:
+  push:
+    branches: [n2s]
+    paths:
+      - 'openspec/changes/**'
+      - 'scripts/agent/sync_entities.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: entities-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Sync entities
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || secrets.GITHUB_TOKEN }}
+          N2S_PROJECT_NUMBER: ${{ vars.N2S_PROJECT_NUMBER }}
+        run: python3 scripts/agent/sync_entities.py --apply

@@ -1,0 +1,14 @@
+{
+  "task": "process-entities",
+  "cmd": "python3 -m unittest scripts/agent/tests/test_sync_entities.py",
+  "base_rev": "c11c55795b89089ea885c36fd569aed85f795f82",
+  "head_rev": "5a591fdc296c03620ac9bae971c49439186ab8e1",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "PermissionError: [Errno 13] Permission denied: '/mnt/data/n2s-lab/agent-state/timeline.jsonl'\n\n----------------------------------------------------------------------\nRan 8 tests in 0.015s\n\nFAILED (errors=3)\n",
+  "green_log_tail": "----------------------------------------------------------------------\nRan 8 tests in 0.014s\n\nOK\n",
+  "generated_at": "2026-12-24T01:31:12Z",
+  "self_review": "SELF_REVIEW: timeline() резолвит STATE в момент вызова, тесты изолируют STATE в tmp (red под nobody — 3 ошибки PermissionError, green — 8 OK); check.sh --fast зелёный; Projects-часть вживую не проверена (нет scope project), workflow entities.yml не запускался до merge."
+}

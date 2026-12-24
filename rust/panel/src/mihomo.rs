@@ -143,7 +143,6 @@ mod tests {
         net::TcpListener,
         os::unix::fs::PermissionsExt,
         path::PathBuf,
-        sync::Mutex,
         thread,
         time::Duration,
     };
@@ -151,7 +150,7 @@ mod tests {
     use tower::ServiceExt;
 
     // PATH is process-global; serialize tests that change it.
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
+    static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     struct PathGuard(Option<std::ffi::OsString>);
 
@@ -315,7 +314,7 @@ mod tests {
 
     #[tokio::test]
     async fn mihomo_status_returns_not_found_when_binary_missing() {
-        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = ENV_LOCK.lock().await;
         let tmp = tempdir().unwrap();
         let empty = tempdir().unwrap();
         let _guard = PathGuard::with(empty.path());
@@ -339,7 +338,7 @@ mod tests {
 
     #[tokio::test]
     async fn mihomo_status_returns_version_from_binary() {
-        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = ENV_LOCK.lock().await;
         let tmp = tempdir().unwrap();
         let state = crate::http::AppState::open(
             Config {
@@ -361,7 +360,7 @@ mod tests {
 
     #[tokio::test]
     async fn mihomo_apply_writes_config_and_reloads() {
-        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = ENV_LOCK.lock().await;
         let tmp = tempdir().unwrap();
         let bin_dir = tmp.path().join("bin");
         fs::create_dir_all(&bin_dir).unwrap();
@@ -396,7 +395,7 @@ mod tests {
 
     #[tokio::test]
     async fn mihomo_apply_reload_refusal_rolls_back_with_explicit_error() {
-        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = ENV_LOCK.lock().await;
         let tmp = tempdir().unwrap();
         let bin_dir = tmp.path().join("bin");
         fs::create_dir_all(&bin_dir).unwrap();
@@ -427,7 +426,7 @@ mod tests {
 
     #[tokio::test]
     async fn mihomo_apply_validation_failure_keeps_old_config() {
-        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = ENV_LOCK.lock().await;
         let tmp = tempdir().unwrap();
         let bin_dir = tmp.path().join("bin");
         fs::create_dir_all(&bin_dir).unwrap();
@@ -455,7 +454,7 @@ mod tests {
 
     #[tokio::test]
     async fn mihomo_apply_without_controller_is_explicit_error() {
-        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = ENV_LOCK.lock().await;
         let tmp = tempdir().unwrap();
         let bin_dir = tmp.path().join("bin");
         fs::create_dir_all(&bin_dir).unwrap();

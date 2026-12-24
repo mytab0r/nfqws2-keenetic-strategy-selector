@@ -290,9 +290,10 @@ def plan_ops(entities: list[Entity], existing: list[dict]) -> tuple[list[dict], 
     return ops, numbers
 
 
-def timeline(event: dict, state_dir: Path = STATE, apply: bool = False) -> None:
+def timeline(event: dict, state_dir: Path | None = None, apply: bool = False) -> None:
     if not apply:
         return
+    state_dir = state_dir or STATE
     state_dir.mkdir(parents=True, exist_ok=True)
     rec = {"ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **event}
     with (state_dir / "timeline.jsonl").open("a", encoding="utf-8") as f:

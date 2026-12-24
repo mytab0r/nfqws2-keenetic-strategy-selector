@@ -119,6 +119,18 @@ class ParserTests(unittest.TestCase):
 
 
 class SyncTests(unittest.TestCase):
+    def setUp(self):
+        # timeline() пишет в se.STATE по умолчанию (машино-зависимый /mnt/data) — изолируем в tmp
+        import tempfile
+        self._state = Path(tempfile.mkdtemp(prefix="n2s-state-test-"))
+        self._saved = se.STATE
+        se.STATE = self._state
+
+    def tearDown(self):
+        se.STATE = self._saved
+        import shutil
+        shutil.rmtree(self._state, ignore_errors=True)
+
     def test_create_then_idempotent(self):
         import tempfile
         with tempfile.TemporaryDirectory() as td:

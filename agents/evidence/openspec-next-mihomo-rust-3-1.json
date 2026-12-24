@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-mihomo-rust-3-1",
+  "cmd": "cargo test -p nfqws2-awg-rules --offline mihomo_target_tests",
+  "base_rev": "08a10ebcf2df517712fc0f27a2b3bc928146930e",
+  "head_rev": "0e5cd6d25578f6838cfeab400f889abd178e39cb",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "error: no test matched filter `mihomo_target_tests` (test добавлен в этом коммите)",
+  "green_log_tail": "mihomo_target_tests: 3 passed; 0 failed",
+  "weak": null,
+  "generated_at": "2026-12-24T06:50:00Z",
+  "self_review": "3.1: Target стал enum Awg(AwgTarget)|Mihomo{mode: MihomoMode} с MihomoMode::{Tun,Tproxy,Fwmark(u32)}, untagged serde сохраняет формат старых receipts; валидация плана отклоняет зону с одновременным AWG и mihomo target; обновлены потребители Target и тесты; cargo test -p nfqws2-awg-rules 339 passed, fmt чист, секретов в diff нет."
+}

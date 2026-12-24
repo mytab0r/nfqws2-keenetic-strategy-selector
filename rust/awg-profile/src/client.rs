@@ -244,13 +244,7 @@ fn warp_candidate_hosts(current_host: &str) -> Vec<String> {
     const OCTETS: [u8; 21] = [
         1, 2, 3, 4, 5, 8, 10, 16, 20, 32, 50, 64, 80, 100, 128, 150, 180, 200, 220, 240, 250,
     ];
-    for prefix in [
-        "162.159.193",
-        "162.159.192",
-        "162.159.195",
-        "188.114.96",
-        "188.114.97",
-    ] {
+    for prefix in crate::WARP_ENDPOINT_BLOCKS {
         for octet in OCTETS {
             add(&format!("{prefix}.{octet}"), &mut hosts, &mut seen);
         }

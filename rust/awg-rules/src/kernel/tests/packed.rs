@@ -559,6 +559,8 @@ fn zone_prefix_carves_out_standby_transport_endpoint_instead_of_blocking_apply()
     let (_root, db, _) = setup();
     let mut doc = nfqws2_awg_profile::read(&db).unwrap();
     let reserve: std::net::IpAddr = "188.114.97.100".parse().unwrap();
+    doc["servers"][0]["config"]["install"] = json!("imported");
+    doc["servers"][0]["config"]["warp_standard"] = json!(true);
     doc["servers"][0]["config"]["endpoint"] = json!("162.159.195.50:2408");
     let mut standby = doc["servers"][0].clone();
     standby["id"] = json!("warp2");
@@ -579,6 +581,10 @@ fn zone_prefix_carves_out_standby_transport_endpoint_instead_of_blocking_apply()
     assert!(plan
         .prefixes
         .keys()
+        .any(|p| p.contains("188.114.98.1".parse().unwrap())));
+    assert!(!plan
+        .prefixes
+        .keys()
         .any(|p| p.contains("188.114.96.1".parse().unwrap())));
     assert!(plan::resolve(&doc, plan, false, None, |cfg, _iface| {
         Ok(LivePeer {
@@ -596,6 +602,47 @@ fn zone_prefix_carves_out_standby_transport_endpoint_instead_of_blocking_apply()
         })
     })
     .is_ok());
+}
+
+#[test]
+fn warp_endpoint_block_carve_survives_endpoint_rotation_on_commit() {
+    let (_root, db, _) = setup();
+    let mut doc = nfqws2_awg_profile::read(&db).unwrap();
+    doc["servers"][0]["config"]["install"] = json!("imported");
+    doc["servers"][0]["config"]["warp_standard"] = json!(true);
+    doc["servers"][0]["config"]["endpoint"] = json!("162.159.195.250:2408");
+    doc["routing"]["domain_source"] = json!("dnsproxy");
+    doc["routing"]["killswitch"] = json!(false);
+    doc["servers"][0]["config"]["routing"]["zones"] = json!([
+        {"name":"cloudflare","enabled":true,"route":"tunnel",
+         "ips":["162.159.195.0/24","162.159.196.0/24"]}
+    ]);
+    let plan = plan::compile(&doc, None, false).unwrap();
+    let covered = |plan: &plan::Plan, ip: &str| {
+        let ip: std::net::IpAddr = ip.parse().unwrap();
+        plan.prefixes.keys().any(|p| p.contains(ip))
+    };
+    for ip in ["162.159.195.1", "162.159.195.50", "162.159.195.250"] {
+        assert!(!covered(&plan, ip), "{ip} must not be routed into WARP");
+    }
+    assert!(covered(&plan, "162.159.196.1"));
+    doc["servers"][0]["config"]["endpoint"] = json!("162.159.195.50:2408");
+    plan::resolve(&doc, plan, false, None, |cfg, _iface| {
+        Ok(LivePeer {
+            ipv6_reachable: true,
+            nested_mtu: None,
+            prefer_ordinary: false,
+            nested_transport: None,
+            direct_backup: None,
+            endpoint_predecessor: None,
+            fresh_bound_ipv6_probe: None,
+            active_replacement_peer: None,
+            endpoint: cfg["endpoint"].as_str().unwrap().parse().unwrap(),
+            allowed: vec!["0.0.0.0/0".into()],
+            socket_mark: 0,
+        })
+    })
+    .unwrap();
 }
 
 #[test]

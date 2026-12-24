@@ -1,0 +1,15 @@
+{
+  "task": "routing-warp-endpoint",
+  "cmd": "find rust/awg-profile rust/awg-rules -name \"*.rs\" -exec touch {} + && git show task/routing-warp-endpoint:rust/awg-rules/src/kernel/tests/packed.rs > rust/awg-rules/src/kernel/tests/packed.rs && out=$(CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=/mnt/data/caches/n2s-target cargo test --offline -q -p nfqws2-awg-rules --lib warp_endpoint_block_carve_survives_endpoint_rotation_on_commit 2>&1); printf \"%s\\n\" \"$out\" | tail -20; printf \"%s\\n\" \"$out\" | grep -q \"1 passed\"",
+  "base_rev": "d539013d261d0436d02e16978c7e2f24c873da44",
+  "head_rev": "d11f4157f845cb0944d2edc9d2b641b04c1f1e80",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    kernel::tests::packed::warp_endpoint_block_carve_survives_endpoint_rotation_on_commit\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 444 filtered out; finished in 0.03s\n\nerror: test failed, to rerun pass `-p nfqws2-awg-rules --lib`\n",
+  "green_log_tail": "\nrunning 1 test\n.\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 446 filtered out; finished in 0.02s\n",
+  "weak": null,
+  "generated_at": "2026-12-24T10:12:18Z",
+  "self_review": "перепроверил: WARP_ENDPOINT_BLOCKS переиспользуется из awg-profile; /24-блоки вырезаются только при включённом WARP-профиле, не-WARP туннели сохраняют прежнее поведение (точные endpoint'ы); тест warp_endpoint_block_carve_survives_endpoint_rotation_on_commit проходит red→green, cargo fmt применён"
+}

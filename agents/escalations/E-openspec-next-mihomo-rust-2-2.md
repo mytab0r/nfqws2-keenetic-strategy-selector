@@ -4,7 +4,7 @@
 - **Дата:** 2026-12-24
 - **Кто поднял:** runner/verifier
 - **Связанная задача:** agents/tasks/openspec-next-mihomo-rust-2-2.md
-- **Какое решение пересмотреть:** agents/memory/decisions/0007-mihomo-apply-api.md | openspec/... | агент, выдавший пакет
+- **Какое решение пересмотреть:** agents/memory/decisions/0008-mihomo-apply-api.md | openspec/... | агент, выдавший пакет
 
 ## Что не сошлось
 

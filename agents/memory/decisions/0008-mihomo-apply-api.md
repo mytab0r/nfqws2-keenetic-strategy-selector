@@ -1,4 +1,4 @@
-# ADR 0007: API применения конфига mihomo (`POST /api/mihomo/apply`)
+# ADR 0008: API применения конфига mihomo (`POST /api/mihomo/apply`)
 
 - **Статус:** принято (2026-12-24)
 - **Контекст:** пункт 2.2 change `mihomo-rust` требует валидацию

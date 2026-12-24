@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-mihomo-rust-2-3",
+  "cmd": "cargo test -p nfqws2-mihomo supervisor 2>&1 | tee /dev/stderr | grep -q \"7 passed\"",
+  "base_rev": "5ffb751f290809bc24051c9bfa10f61dc7929f7f",
+  "head_rev": "5299e32b3b232f5d22fd7b5c02a5ae0ce2236ff0",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "test supervisor::tests::supervisor_restores_receipt_state_after_reboot ... ok\ntest supervisor::tests::live_supervisor_restarts_with_backoff_and_receipt ... ok\n\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.01s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-24T03:58:36Z",
+  "self_review": "2.3: supervisor.rs (backoff 1s→2s→…≤60s со сбросом после 60s стабильной работы, receipt atomic 0600 с восстановлением после reboot, RotatingLog с ротацией по размеру и маскированием URL/ключей), bin mihomo-supervisor (--data-dir/--binary/--config/--log), экспорт из lib.rs, deploy::redact_secrets pub(crate); 7 тестов supervisor::tests::* + живой прогон CLI с fake mihomo; red→green подтверждён, fmt/clippy/check --fast зелёные, секретов в diff нет."
+}

@@ -66,10 +66,30 @@ if [ "${SKIP_RUST:-0}" != "1" ]; then
   else
     export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/mnt/data/caches/n2s-target}"
     export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
-    run "C7 cargo fmt --check"      bash -c 'cd rust && cargo fmt --all -- --check'
-    run "C8 cargo clippy"           bash -c 'cd rust && cargo clippy --locked --all-targets -- -D warnings'
-    run "C9 compact-сборка"         bash -c 'cd rust && cargo check --locked --no-default-features --features nfqws2-strategy/compact -p nfqws2-strategy'
-    run "C10 герметичные тесты"     bash -c 'cd rust && cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules'
+    # guard: сборка на /mnt/data не должна забивать диск (docs/storage-hygiene.md)
+    target_parent="$(dirname "$CARGO_TARGET_DIR")"  # machine-scan: allow
+    mkdir -p "$target_parent" /mnt/data/caches/tmp 2>/dev/null || true  # machine-scan: allow
+    export TMPDIR="${TMPDIR:-/mnt/data/caches/tmp}"  # machine-scan: allow
+    umask 002  # новый кэш пишется группой, доступен и root, и runner
+    avail_mb="$(df -Pm "$target_parent" 2>/dev/null | awk 'NR==2{print $4}')"
+    if [ "${avail_mb:-0}" -lt "${N2S_MIN_FREE_MB:-5120}" ]; then
+      echo "ПРОВАЛ: мало места под $target_parent: ${avail_mb:-?} MB < ${N2S_MIN_FREE_MB:-5120} MB"
+      FAILED+=("диск")
+    fi
+    if [ "${avail_mb:-0}" -ge "${N2S_MIN_FREE_MB:-5120}" ]; then
+      run "C7 cargo fmt --check"      bash -c 'cd rust && cargo fmt --all -- --check'
+      run "C8 cargo clippy"           bash -c 'cd rust && cargo clippy --locked --all-targets -- -D warnings'
+      # build.rs встраивает internal/server/compactweb: в чистом worktree её нет до сборки фронта
+      if [ ! -d internal/server/compactweb ]; then
+        if command -v npm >/dev/null; then
+          run "C9 compactweb" bash -c 'cd frontend && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run build:compact'
+        else
+          echo "ПРОВАЛ: нет npm и internal/server/compactweb (нужен для C9)"; FAILED+=("npm")
+        fi
+      fi
+      run "C9 compact-сборка"         bash -c 'cd rust && cargo check --locked --no-default-features --features nfqws2-strategy/compact -p nfqws2-strategy'
+      run "C10 герметичные тесты"     bash -c 'cd rust && cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules'
+    fi
   fi
 else
   echo "SKIP_RUST=1 — rust-проверки пропущены"

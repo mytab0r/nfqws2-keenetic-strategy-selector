@@ -386,3 +386,20 @@
 - **Правило:** Тяжёлую сборку и длинные прогоны (cargo test/clippy, полный гейт) не тащить в один заход с реализацией: сначала узкий тест, потом полный гейт — и проверять `scripts/agent/capacity.py` перед тяжёлой работой (L-028).
 - **Проверка:** `agents/evidence/<slug>.agent-log.json` есть и `agents/evidence/<slug>.json` с `red_failed=true, green_passed=true`; срок выполнения < таймаута слота.
 - **Источник:** авто-урок `scripts/agent/learn.py`, порог 3 повторов.
+
+## L-032 Диск и git чистит код, а не разовая уборка
+- **Область:** agents,autonomy,ci,docs
+- **Наблюдение:** к 2026-12-24 на `/mnt/data` накопилось ~430 ГБ: 124 ГБ cargo-кэшей
+  в трёх разных `CARGO_TARGET_DIR` (`check.sh`, `rust-release.yml`, `src/target`), 9.8 ГБ
+  worktree в `src/.claude/worktrees`, 17 worktree и 139 веток — ни у одного объекта не
+  было владельца/TTL; `prune_worktrees` смотрел только в `worktrees/slot-N`, ветки не
+  удалялись нигде.
+- **Правило:** у каждого создаваемого артефакта — владелец и TTL в `autonomy.py`:
+  `prune_worktrees` по всем корням (`.claude/worktrees`, `t3/worktrees`, `worktrees`),
+  `prune_branches` в `close_merged` (влитые удаляются, устаревшие — `archive/<branch>`
+  + удаление, открытые PR и `gh`-недоступность fail-closed), `prune_caches` (один
+  `CARGO_TARGET_DIR=/mnt/data/caches/n2s-target` на хост, лимит → `cargo clean`, TTL tmp),
+  `check.sh` — guard свободного места и `TMPDIR` на `/mnt/data`; `tmp/flash_rec` не трогать.
+  Подробности — `docs/storage-hygiene.md`.
+- **Проверка:** `python3 -m unittest scripts/agent/tests/test_storage_hygiene.py`;
+  `python3 scripts/agent/autonomy.py prune --dry-run`; `scripts/agent/check.sh --fast`.

@@ -33,8 +33,10 @@ jobs:
       run:
         working-directory: rust
     env:
-      # Общий target на /mnt/data: second run reuses artefacts (26m -> ~4m).
-      CARGO_TARGET_DIR: /mnt/data/ci/target
+      # Единый target хоста (check.sh, release, nightly): переиспользует артефакты.  # machine-scan: allow
+      CARGO_TARGET_DIR: /mnt/data/caches/n2s-target  # machine-scan: allow
+      # rust-тесты пишут временные файлы; / маленький (disk-guard убивает rustc >88%)  # machine-scan: allow
+      TMPDIR: /mnt/data/caches/tmp  # machine-scan: allow
     steps:
       - uses: actions/checkout@v4
         with:

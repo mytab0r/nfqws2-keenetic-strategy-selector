@@ -20,6 +20,9 @@ jobs:
         working-directory: rust
     env:
       CARGO_INCREMENTAL: "0"
+      # Единый target хоста, см. docs/storage-hygiene.md.  # machine-scan: allow
+      CARGO_TARGET_DIR: /mnt/data/caches/n2s-target  # machine-scan: allow
+      TMPDIR: /mnt/data/caches/tmp  # machine-scan: allow
     steps:
       - uses: actions/checkout@v4
       - name: Run full workspace test suite (includes ignored)
@@ -31,5 +34,5 @@ jobs:
         with:
           name: nightly-test-log
           path: |
-            target/debug/deps/*.d
+            /mnt/data/caches/n2s-target/debug/deps/*.d  # machine-scan: allow
           retention-days: 7

@@ -1,0 +1,15 @@
+{
+  "task": "ci-target-dir",
+  "cmd": "grep -n 'CARGO_TARGET_DIR' .github/workflows/ci.yml",
+  "base_rev": "03fd9dff267c8235796648992caa5646b9a8a96c",
+  "head_rev": "6867f6db67d8a88cedae6086cbb12291aaa64293",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "37:      CARGO_TARGET_DIR: /mnt/data/ci/target  # machine-scan: allow — общий target на self-hosted раннере n2s-lab\n",
+  "weak": null,
+  "generated_at": "2026-12-24T13:22:51Z",
+  "self_review": "проверено: C21 allow-метка на строке с путём, комментарий без пути хоста, /mnt/data/ci/target принадлежит runner, fast-гейт зелёный, тест-команда grep красная на базе и зелёная на ветке"
+}

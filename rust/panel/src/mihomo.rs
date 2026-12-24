@@ -258,7 +258,7 @@ mod tests {
             rules.push(json!(r));
         }
         json!({
-            "proxies": [{"name": name, "type": "ss", "server": "1.2.3.4", "port": 443, "password": "supersecret-password"}],
+            "proxies": [{"name": name, "type": "ss", "server": "1.2.3.4", "port": 443, "password": "pw123"}],
             "proxy-groups": [],
             "rules": rules,
             "dns": {},
@@ -415,7 +415,7 @@ mod tests {
         assert_ne!(code, 200, "{body}");
         let err = body["error"].as_str().expect("error text");
         assert!(err.contains("rolled back"), "{err}");
-        assert!(!err.contains("supersecret-password"), "{err}");
+        assert!(!err.contains("pw123"), "{err}");
         assert_eq!(fs::read_to_string(&config).unwrap(), old_yaml);
         assert!(!data_dir.join("mihomo/config.yaml.prev").exists());
         assert!(!data_dir.join("mihomo/config.yaml.tmp").exists());
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(code, 400, "{body}");
         let err = body["error"].as_str().expect("error text");
         assert!(err.contains("parse error at line 1"), "{err}");
-        assert!(!err.contains("supersecret-password"), "{err}");
+        assert!(!err.contains("pw123"), "{err}");
         assert_eq!(fs::read_to_string(&config).unwrap(), old_yaml);
         assert!(!data_dir.join("mihomo/config.yaml.tmp").exists());
     }

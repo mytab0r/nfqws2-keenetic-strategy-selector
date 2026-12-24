@@ -159,7 +159,7 @@ mod tests {
         MihomoState {
             proxies: vec![json!({
                 "name": name, "type": "ss", "server": "1.2.3.4", "port": 443,
-                "password": "supersecret-password"
+                "password": "pw123"
             })],
             proxy_groups: vec![],
             rules: vec!["MATCH,DIRECT".into()],
@@ -302,7 +302,7 @@ mod tests {
         let msg = err.to_string();
         assert!(matches!(err, ApplyError::Validation(_)), "{msg}");
         assert!(msg.contains("parse error at line 1"), "{msg}");
-        assert!(!msg.contains("supersecret-password"), "{msg}");
+        assert!(!msg.contains("pw123"), "{msg}");
         assert!(msg.contains("***"), "{msg}");
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
@@ -328,7 +328,7 @@ mod tests {
         assert!(matches!(err, ApplyError::Reload(_)), "{msg}");
         assert!(msg.contains("rolled back"), "{msg}");
         assert!(msg.contains("400"), "{msg}");
-        assert!(!msg.contains("supersecret-password"), "{msg}");
+        assert!(!msg.contains("pw123"), "{msg}");
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             crate::generate_yaml(&old)
@@ -345,9 +345,9 @@ mod tests {
 
     #[test]
     fn redacts_secrets_from_error_text() {
-        let text = "password: supersecret-password\nuuid: 1234-5678\nnormal error line";
+        let text = "password: pw123\nuuid: 1234-5678\nnormal error line";
         let redacted = super::redact_secrets(text);
-        assert!(!redacted.contains("supersecret-password"), "{redacted}");
+        assert!(!redacted.contains("pw123"), "{redacted}");
         assert!(!redacted.contains("1234-5678"), "{redacted}");
         assert!(redacted.contains("normal error line"), "{redacted}");
     }

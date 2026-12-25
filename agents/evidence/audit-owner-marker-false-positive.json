@@ -1,0 +1,14 @@
+{
+  "task": "audit-owner-marker-false-positive",
+  "cmd": "python3 scripts/agent/test_audit_openspec.py + probe audit_openspec on demo task with «owner-маркер»",
+  "base_rev": "n2s (4fb6ab2)",
+  "head_rev": "696135b",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "AssertionError: RED state: base regex still blocks 1.4: ['openspec.next.demo.1-5']",
+  "green_log_tail": "OK: audit_openspec; audit.py: openspec.next.rust-awg-selfheal.1-4",
+  "generated_at": "2026-12-25T14:22:42Z",
+  "self_review": "Перепроверено: regex сузился до владельц/вручную/owner-only — задача «Только по отдельной команде владельца» (кейс 2) не берётся, «owner-маркер» (кейс 4, 1.4) берётся; python3 scripts/agent/test_audit_openspec.py OK; python3 scripts/agent/audit.py даёт openspec.next.rust-awg-selfheal.1-4 (было .1-7); scripts/agent/check.sh --fast зелёный; diff — только 2 файла (audit.py, test_audit_openspec.py), без запрещённых путей."
+}

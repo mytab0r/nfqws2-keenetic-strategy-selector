@@ -1379,15 +1379,16 @@ mod tests {
         .unwrap();
         std::fs::write(
             dir.path().join("proc/modules"),
-            "xt_WGOBFS 12345 0 - Live 0x00000000\n",
+            "wireguard 1 0 - Live 0x0\nxt_WGOBFS 12345 0 - Live 0x00000000\n",
         )
         .unwrap();
+        std::fs::create_dir_all(dir.path().join("sys/module/amneziawg")).unwrap();
         let rt = Runtime::new(dir.path(), dir.path().join("engine"));
         let native = rt.detect_native_awg();
         assert_eq!(native["detected"], true);
         assert!(native["kernel"].as_str().unwrap().contains("ndm"));
         assert_eq!(native["obfs_module"], true);
-        assert_eq!(native["usable"], true); // detected && obfs_module
+        assert_eq!(native["usable"], true);
         let reason = native["reason"].as_str().unwrap();
         assert!(reason.contains("доступен"), "{reason}");
     }
@@ -1427,10 +1428,20 @@ mod tests {
         std::fs::write(&ko, b"\x7fELF\0vermagic=4.9-ndm-5 SMP mod_unload\0").unwrap();
         let rt = Runtime::new(dir.path(), dir.path().join("engine"));
         let native = rt.detect_native_awg();
-        assert_eq!(native["usable"], true); // detected && obfs_module (module vermagic not needed for usability)
+        assert_eq!(native["usable"], false);
         assert_eq!(native["module_vermagic"], "4.9-ndm-5");
         let reason = native["reason"].as_str().unwrap();
-        assert!(reason.contains("доступен"), "{reason}");
+        assert!(
+            reason.contains("4.9-ndm-5") && reason.contains("4.9-ndm-6"),
+            "{reason}"
+        );
+        let choice = select_engine(
+            &native,
+            false,
+            Some(std::path::Path::new("/fake/engine")),
+            &[],
+        );
+        assert_eq!(choice, EngineChoice::RustUserspace);
     }
 
     #[test]
@@ -1550,6 +1561,7 @@ mod tests {
     #[test]
     fn engine_status_reports_native_firmware_without_own_engine() {
         let dir = native_root("Linux version 4.9.223 (ndm@builder) #1 SMP");
+        std::fs::create_dir_all(dir.path().join("sys/module/amneziawg")).unwrap();
         let rt = Runtime::new(dir.path(), dir.path().join("missing-engine"));
         let status = rt.engine();
         assert_eq!(status["engine"], "native-firmware");
@@ -1567,30 +1579,24 @@ mod tests {
         assert!(status["reason"].as_str().unwrap().contains("не обнаружен"));
     }
 
-    /// `native_usable` / `native_firmware_eligible` agrees with `select_engine == NativeFirmware`
-    /// for all combinations of detected/obfs_module. The rule is: detected && obfs_module.
+    /// `native_firmware_eligible` agrees with `select_engine == NativeFirmware`.
     #[test]
     fn native_usable_matches_engine_choice() {
         use crate::kernel::native_firmware_eligible;
         let cases = [
-            (false, false, EngineChoice::RustUserspace), // neither
-            (false, true, EngineChoice::RustUserspace),  // only obfs_module
-            (true, false, EngineChoice::RustUserspace),  // only detected
-            (true, true, EngineChoice::NativeFirmware),  // both
+            (false, EngineChoice::RustUserspace),
+            (true, EngineChoice::NativeFirmware),
         ];
-        for (detected, obfs_module, expected) in cases {
-            let native = json!({"detected": detected, "obfs_module": obfs_module});
-            let usable = native_firmware_eligible(&native);
+        for (usable, expected) in cases {
+            let native = json!({"detected": usable, "obfs_module": usable, "usable": usable});
+            assert_eq!(native_firmware_eligible(&native), usable);
             let choice = select_engine(
                 &native,
                 false,
                 Some(std::path::Path::new("/fake/engine")),
                 &[],
             );
-            assert_eq!(usable, choice == EngineChoice::NativeFirmware,
-                "detected={detected} obfs_module={obfs_module}: usable={usable} choice={choice:?} expected={expected:?}");
-            assert_eq!(choice, expected,
-                "detected={detected} obfs_module={obfs_module}: choice={choice:?} expected={expected:?}");
+            assert_eq!(choice, expected, "usable={usable}: choice={choice:?}");
         }
     }
 }

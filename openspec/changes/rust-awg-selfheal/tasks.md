@@ -54,11 +54,14 @@ Keenetic — только по отдельной команде владель�
       - [x] `rules.helper.stale`
       - [x] `accel.landmark.foreign_boot`
       - [x] `fs.temp_residue`
-- [ ] 1.5 Ручные лечения с отчётом: `awg.address.foreign_owner` (кейс
+- [x] 1.5 Ручные лечения с отчётом: `awg.address.foreign_owner` (кейс
       `nwg4`/10.77.16.137), `awg.rules.orphan_route`, `nfqws.go_hooks`,
       `panel.duplicate`, `awg.receipt.dangling_target`, `awg.active_id.dangling`.
       Тест на каждый: `detect` находит, `heal` без `confirm` — `Manual`.
       - [x] `awg.receipt.dangling_target` (detect + heal с бэкапом/журналом)
+      - [x] `awg.address.foreign_owner`, `awg.rules.orphan_route`, `nfqws.go_hooks`,
+            `panel.duplicate`, `awg.active_id.dangling` (detect + heal с отчётом;
+            без `confirm` — `manual`, с `confirm` — quarentine/удаление или отчёт)
 - [x] 1.6 Вызов на старте панели: `detect(all)` в журнал, затем
       `heal(auto && Blocking)` до
       `restore_clients_with_routing_endpoint_launch`

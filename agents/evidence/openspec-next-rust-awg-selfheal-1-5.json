@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-1-5",
+  "cmd": "cargo test --locked -p nfqws2-awg-profile --lib manual_heal_ 2>&1 | tee /dev/stderr | grep -q '5 passed'",
+  "base_rev": "3a160a7f300917441031ee662cb4f72def0eefc2",
+  "head_rev": "5f2f96c984ae1ed253ee2ff255ffc95967897657",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 349 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "test doctor::tests::manual_heal_go_hooks_requires_confirm_then_quarantines ... ok\ntest doctor::tests::manual_heal_orphan_route_requires_confirm_then_cleans ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 349 filtered out; finished in 0.01s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-25T18:15:20Z",
+  "self_review": "границы (`rust/`, `openspec/...`, `CHANGELOG.md`, evidence) соблюдены; legacy/секреты не тронуты; тесты red→green; полный гейт и clippy зелёные; API-контракт и формат `awg.json` не менялись."
+}

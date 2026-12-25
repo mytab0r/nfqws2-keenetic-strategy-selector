@@ -7,6 +7,12 @@
 
 ### AWG-профиль
 
+- **Doctor: ручные лечения с отчётом** (пункт 1.5 change `rust-awg-selfheal`):
+  `awg.rules.orphan_route` удаляет осиротевшие fwmark-правила/таблицы;
+  `nfqws.go_hooks` переносит Go-хуки в `var/quarantine/`; `awg.address.foreign_owner`,
+  `panel.duplicate`, `awg.active_id.dangling` выдают отчёт с рекомендацией. Без
+  `confirm` лечение не выполняется (`manual`), с `confirm` — журнал в
+  `var/doctor/journal.jsonl`.
 - **Doctor: auto-лечения**: панель сама перезаписывает устаревший
   `nfqws-strategy-bypass.sh` из встроенного, переносит
   `awg-acceleration-state.json` чужой загрузки в `var/quarantine/` и удаляет

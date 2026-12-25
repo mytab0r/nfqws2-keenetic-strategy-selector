@@ -284,7 +284,7 @@ const CHECKS: &[Check] = &[
         severity: Severity::Warn,
         auto: false,
         detect: detect_foreign_owner,
-        heal: heal_manual,
+        heal: heal_foreign_owner,
         severity_for: None,
     },
     Check {
@@ -302,7 +302,7 @@ const CHECKS: &[Check] = &[
         severity: Severity::Warn,
         auto: false,
         detect: detect_orphan_route,
-        heal: heal_manual,
+        heal: heal_orphan_route,
         severity_for: None,
     },
     Check {
@@ -329,7 +329,7 @@ const CHECKS: &[Check] = &[
         severity: Severity::Warn,
         auto: false,
         detect: detect_go_hooks,
-        heal: heal_manual,
+        heal: heal_go_hooks,
         severity_for: None,
     },
     Check {
@@ -347,7 +347,7 @@ const CHECKS: &[Check] = &[
         severity: Severity::Warn,
         auto: false,
         detect: detect_panel_duplicate,
-        heal: heal_manual,
+        heal: heal_panel_duplicate,
         severity_for: None,
     },
     Check {
@@ -356,7 +356,7 @@ const CHECKS: &[Check] = &[
         severity: Severity::Warn,
         auto: false,
         detect: detect_active_id_dangling,
-        heal: heal_manual,
+        heal: heal_active_id_dangling,
         severity_for: None,
     },
     Check {
@@ -643,7 +643,7 @@ fn heal_dangling_target(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
     }
     let summary = format!("удалено висячих целей: {}", ids.len());
     if !apply {
-        return Ok(Outcome::dry_run(summary));
+        return Ok(manual_confirmation(summary));
     }
     let backup = host.backup_file("awg.json")?;
     let mut removed = Vec::new();
@@ -956,6 +956,77 @@ fn heal_manual(_host: &Host<'_>, _apply: bool) -> io::Result<Outcome> {
         summary: "требуется ручное вмешательство".into(),
         backup: None,
     })
+}
+
+fn manual_report(summary: impl Into<String>) -> Outcome {
+    Outcome {
+        action: "manual",
+        changed: false,
+        summary: summary.into(),
+        backup: None,
+    }
+}
+
+fn manual_confirmation(summary: impl Into<String>) -> Outcome {
+    manual_report(format!("требуется подтверждение: {}", summary.into()))
+}
+
+/// Ручные проверки: отчёт с конкретной рекомендацией, без автоматических правок.
+fn heal_foreign_owner(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let finding = detect_foreign_owner(host)?;
+    if !finding.found {
+        return Ok(Outcome::noop());
+    }
+    let _ = apply;
+    let conflicts = finding
+        .details
+        .as_ref()
+        .and_then(|d| d["conflicts"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    let report = conflicts
+        .iter()
+        .map(|c| {
+            let id = c["id"].as_str().unwrap_or("?");
+            let addr = c["address"].as_str().unwrap_or("?");
+            match c["conflict_iface"].as_str() {
+                Some(iface) => format!("{id}: {addr} занят {iface}"),
+                None => format!("{id}: {addr} зарезервирован/совпадает с endpoint"),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    Ok(manual_report(format!(
+        "требуется ручное решение (связать с интерфейсом прошивки или переназначить адрес): {report}"
+    )))
+}
+
+fn heal_panel_duplicate(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let finding = detect_panel_duplicate(host)?;
+    if !finding.found {
+        return Ok(Outcome::noop());
+    }
+    let _ = apply;
+    Ok(manual_report(format!(
+        "требуется ручная остановка лишнего процесса: {}",
+        finding.summary
+    )))
+}
+
+fn heal_active_id_dangling(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let finding = detect_active_id_dangling(host)?;
+    if !finding.found {
+        return Ok(Outcome::noop());
+    }
+    let _ = apply;
+    let active_id = finding
+        .details
+        .as_ref()
+        .and_then(|d| d["active_id"].as_str())
+        .unwrap_or("");
+    Ok(manual_report(format!(
+        "требуется ручной выбор активного профиля (active_id='{active_id}' не существует или выключен)"
+    )))
 }
 
 /// awg.address.panel_collision — адреса peers[0].address уникальны среди профилей
@@ -1305,6 +1376,52 @@ fn detect_foreign_go(host: &Host<'_>) -> io::Result<Finding> {
 /// Сканируем legacy таблицы: 700, 4070, 4096..4108 (design §1.1) + 828..899 (Rust) для обеих семейств.
 /// Propagate runner errors (don't swallow)
 fn detect_orphan_route(host: &Host<'_>) -> io::Result<Finding> {
+    let items = orphan_route_items(host)?;
+    if items.is_empty() {
+        return Ok(Finding::clean());
+    }
+    let rendered = render_orphan_routes(&items);
+    Ok(Finding::new(
+        format!("осиротевших fwmark-правил/таблиц: {}", rendered.len()),
+        json!({ "orphan_rules": rendered }),
+    ))
+}
+
+#[derive(Debug, Clone)]
+enum OrphanRouteItem {
+    Rule {
+        family: &'static str,
+        pref: Option<u32>,
+        line: String,
+    },
+    Table {
+        family: &'static str,
+        table: u32,
+        lines: Vec<String>,
+    },
+}
+
+impl OrphanRouteItem {
+    fn render(&self) -> Vec<String> {
+        match self {
+            Self::Rule { family, line, .. } => vec![format!("{family} {line}")],
+            Self::Table {
+                family,
+                table,
+                lines,
+            } => lines
+                .iter()
+                .map(|line| format!("{family} table {table}: {line}"))
+                .collect(),
+        }
+    }
+}
+
+fn render_orphan_routes(items: &[OrphanRouteItem]) -> Vec<String> {
+    items.iter().flat_map(OrphanRouteItem::render).collect()
+}
+
+fn orphan_route_items(host: &Host<'_>) -> io::Result<Vec<OrphanRouteItem>> {
     let doc = host.document()?;
     let mut orphan_rules = Vec::new();
 
@@ -1369,12 +1486,11 @@ fn detect_orphan_route(host: &Host<'_>) -> io::Result<Finding> {
                 // "60: fwmark 0xa0000000/0xa0000000 lookup 828"
                 // "61: fwmark 0xa0000000/0xa0000000 prohibit"
                 let parts: Vec<&str> = line.split_whitespace().collect();
+                let pref = parts
+                    .first()
+                    .and_then(|s| s.trim_end_matches(':').parse::<u32>().ok());
                 // Skip pref number if present
-                let start_idx = if parts.first().and_then(|s| s.parse::<u32>().ok()).is_some() {
-                    1
-                } else {
-                    0
-                };
+                let start_idx = if pref.is_some() { 1 } else { 0 };
                 let mut fwmark: Option<u32> = None;
                 let mut table: Option<u32> = None;
                 let mut is_prohibit = false;
@@ -1408,16 +1524,21 @@ fn detect_orphan_route(host: &Host<'_>) -> io::Result<Finding> {
                     }
                 }
                 if let Some(fwmark) = fwmark {
-                    if is_prohibit {
+                    let orphan = if is_prohibit {
                         // Owned prohibit = any expected pair with matching fwmark
-                        if !expected_pairs.iter().any(|(m, _)| *m == fwmark) {
-                            orphan_rules.push(format!("{} {}", family, line));
-                        }
-                    } else if table.is_some() {
+                        !expected_pairs.iter().any(|(m, _)| *m == fwmark)
+                    } else if let Some(table) = table {
                         // Owned lookup = exact (fwmark, table) match
-                        if !expected_pairs.contains(&(fwmark, table.unwrap())) {
-                            orphan_rules.push(format!("{} {}", family, line));
-                        }
+                        !expected_pairs.contains(&(fwmark, table))
+                    } else {
+                        false
+                    };
+                    if orphan {
+                        orphan_rules.push(OrphanRouteItem::Rule {
+                            family,
+                            pref,
+                            line: line.to_owned(),
+                        });
                     }
                 }
             }
@@ -1439,23 +1560,84 @@ fn detect_orphan_route(host: &Host<'_>) -> io::Result<Finding> {
             if !routes.trim().is_empty() {
                 let is_owned = expected_pairs.iter().any(|(_, t)| *t == *table);
                 if !is_owned {
-                    for line in routes.lines() {
-                        if !line.trim().is_empty() {
-                            orphan_rules.push(format!("{} table {}: {}", family, table, line));
-                        }
+                    let lines = routes
+                        .lines()
+                        .filter(|line| !line.trim().is_empty())
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>();
+                    if !lines.is_empty() {
+                        orphan_rules.push(OrphanRouteItem::Table {
+                            family,
+                            table: *table,
+                            lines,
+                        });
                     }
                 }
             }
         }
     }
 
-    if orphan_rules.is_empty() {
-        return Ok(Finding::clean());
+    Ok(orphan_rules)
+}
+
+/// Лечение `awg.rules.orphan_route` — только по явному подтверждению:
+/// удаляем fwmark-правила с известным pref и чистим таблицы, в которых нет
+/// владельца; перед удалением фиксируем снимок в журнале.
+fn heal_orphan_route(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let items = orphan_route_items(host)?;
+    if items.is_empty() {
+        return Ok(Outcome::noop());
     }
-    Ok(Finding::new(
-        format!("осиротевших fwmark-правил/таблиц: {}", orphan_rules.len()),
-        json!({ "orphan_rules": orphan_rules }),
-    ))
+    let before = render_orphan_routes(&items);
+    let summary = format!("осиротевших fwmark-правил/таблиц: {}", before.len());
+    if !apply {
+        return Ok(manual_confirmation(summary));
+    }
+    let mut ops = Vec::new();
+    for item in &items {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        match item {
+            OrphanRouteItem::Rule {
+                family,
+                pref: Some(pref),
+                ..
+            } => {
+                host.run.run(
+                    "ip",
+                    &[family, "rule", "del", "pref", &pref.to_string()],
+                    deadline,
+                )?;
+                ops.push(json!({ "op": "rule_del", "family": family, "pref": pref }));
+            }
+            OrphanRouteItem::Rule { .. } => {}
+            OrphanRouteItem::Table { family, table, .. } => {
+                host.run.run(
+                    "ip",
+                    &[family, "route", "flush", "table", &table.to_string()],
+                    deadline,
+                )?;
+                ops.push(json!({ "op": "route_flush", "family": family, "table": table }));
+            }
+        }
+    }
+    if ops.is_empty() {
+        return Ok(manual_report(format!(
+            "требуется ручное удаление fwmark-правил без numeric pref: {summary}"
+        )));
+    }
+    host.journal(
+        "awg.rules.orphan_route",
+        "remove_orphan_routes",
+        json!({ "orphan_rules": before }),
+        json!({ "ops": ops }),
+        None,
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: true,
+        summary,
+        backup: None,
+    })
 }
 
 /// rules.helper.stale — helper лежит в conf_dir = parent каталога nfqws2_conf
@@ -1700,7 +1882,7 @@ fn heal_foreign_boot(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
 
 /// nfqws.go_hooks — явный список имён 90-awg2.sh, 91-awg2-multi.sh, 92-awg2-fw4.sh, 93-nfqws-dns.sh
 /// × каталоги /opt/etc/ndm/netfilter.d и /etc/nfqws2-strategy (из paths.rs)
-fn detect_go_hooks(host: &Host<'_>) -> io::Result<Finding> {
+fn go_hooks(host: &Host<'_>) -> io::Result<Vec<String>> {
     const HOOK_NAMES: [&str; 4] = [
         "90-awg2.sh",
         "91-awg2-multi.sh",
@@ -1723,6 +1905,12 @@ fn detect_go_hooks(host: &Host<'_>) -> io::Result<Finding> {
             }
         }
     }
+    found.sort();
+    Ok(found)
+}
+
+fn detect_go_hooks(host: &Host<'_>) -> io::Result<Finding> {
+    let found = go_hooks(host)?;
     if found.is_empty() {
         return Ok(Finding::clean());
     }
@@ -1730,6 +1918,58 @@ fn detect_go_hooks(host: &Host<'_>) -> io::Result<Finding> {
         format!("Go-хуки NFQUEUE: {}", found.len()),
         json!({ "hooks": found }),
     ))
+}
+
+/// Лечение `nfqws.go_hooks` — только по явному подтверждению: переносим хуки
+/// в карантин каталога данных, с журналом (обратимо).
+fn heal_go_hooks(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let hooks = go_hooks(host)?;
+    if hooks.is_empty() {
+        return Ok(Outcome::noop());
+    }
+    let summary = format!("Go-хуки NFQUEUE: {}", hooks.len());
+    if !apply {
+        return Ok(manual_confirmation(summary));
+    }
+    let dir = host.store.root().join("var/quarantine");
+    fs::create_dir_all(&dir)?;
+    let ts = host.state.borrow().ts.clone();
+    let mut moved = Vec::new();
+    for rel in &hooks {
+        let src = host.root.join(rel);
+        let name = Path::new(rel)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("hook");
+        let base = format!("{ts}-{name}");
+        let mut dst = dir.join(&base);
+        let mut n = 1;
+        while dst.exists() {
+            dst = dir.join(format!("{base}-{n}"));
+            n += 1;
+        }
+        match fs::rename(&src, &dst) {
+            Ok(()) => moved.push(json!({ "from": rel, "to": dst.display().to_string() })),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    if moved.is_empty() {
+        return Ok(Outcome::noop());
+    }
+    host.journal(
+        "nfqws.go_hooks",
+        "quarantine_go_hooks",
+        json!({ "hooks": hooks }),
+        json!({ "moved": moved }),
+        None,
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: true,
+        summary: format!("Go-хуки перенесены в карантин: {}", moved.len()),
+        backup: None,
+    })
 }
 
 /// fs.temp_residue — .n2s-write-*, *.n2s-native.json от несуществующих интерфейсов
@@ -2439,7 +2679,18 @@ mod tests {
             "noop"
         );
         assert!(socket_path.exists() && receipt.exists());
-        assert_eq!(run.calls().len(), calls_before);
+        // Manual checks may re-run read-only detect via runner; no mutations allowed.
+        let mutations = run.calls()[calls_before..]
+            .iter()
+            .filter(|(program, args)| {
+                program != "ip"
+                    || args.iter().any(|a| {
+                        matches!(a.as_str(), "del" | "flush" | "add" | "replace" | "change")
+                    })
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        assert!(mutations.is_empty(), "unexpected mutations: {mutations:?}");
     }
     fn native_root(root: &Path, vermagic: Option<&str>, loaded: bool) {
         fs::create_dir_all(root.join("proc/sys/kernel")).unwrap();
@@ -3824,5 +4075,178 @@ mod tests {
 
         let again = heal(root, &store, &run, true).unwrap();
         assert_eq!(heal_entry(&again, "fs.temp_residue").action, "noop");
+    }
+
+    #[test]
+    fn manual_heal_foreign_owner_reports_without_confirm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        run.with_response(
+            "ip",
+            &["-o", "addr", "show"],
+            "2: nwg4    inet 10.77.16.137/24 scope global nwg4\n",
+        );
+        run.with_response(
+            "ip",
+            &["-o", "link", "show"],
+            "2: nwg4: <POINTOPOINT,UP> mtu 1420\n",
+        );
+        let mut doc = minimal_doc();
+        doc["servers"][0]["config"]["client_iface"] = json!("awg1");
+        doc["servers"][0]["config"]["peers"] = json!([{"address": "10.77.16.137/24"}]);
+        fs::write(store.root().join("awg.json"), doc.to_string()).unwrap();
+        let report = detect(root, &store, &run).unwrap();
+        assert!(entry(&report, "awg.address.foreign_owner").finding.found);
+        let id = ["awg.address.foreign_owner".to_owned()];
+        let dry = heal_checks(root, &store, &run, false, &id).unwrap();
+        let entry = heal_entry(&dry, "awg.address.foreign_owner");
+        assert_eq!(entry.action, "manual");
+        assert!(!entry.changed);
+        let applied = heal_checks(root, &store, &run, true, &id).unwrap();
+        let entry = heal_entry(&applied, "awg.address.foreign_owner");
+        assert_eq!(entry.action, "manual");
+        assert!(!entry.changed);
+        assert!(entry.summary.contains("10.77.16.137"), "{}", entry.summary);
+    }
+
+    #[test]
+    fn manual_heal_orphan_route_requires_confirm_then_cleans() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        run.with_response(
+            "ip",
+            &["-4", "rule", "show"],
+            "60:\tfwmark 0x1000/0x1000 lookup 4096\n",
+        );
+        let mut doc = minimal_doc();
+        doc["servers"][0]["config"]["client"]["enabled"] = json!(false);
+        fs::write(store.root().join("awg.json"), doc.to_string()).unwrap();
+        let report = detect(root, &store, &run).unwrap();
+        assert!(entry(&report, "awg.rules.orphan_route").finding.found);
+        let id = ["awg.rules.orphan_route".to_owned()];
+        let dry = heal_checks(root, &store, &run, false, &id).unwrap();
+        assert_eq!(heal_entry(&dry, "awg.rules.orphan_route").action, "manual");
+        assert!(!run.calls().iter().any(|(_, args)| {
+            args.iter().any(|a| a == "del") || args.iter().any(|a| a == "flush")
+        }));
+        let applied = heal_checks(root, &store, &run, true, &id).unwrap();
+        assert_eq!(
+            heal_entry(&applied, "awg.rules.orphan_route").action,
+            "healed"
+        );
+        assert!(run.calls().iter().any(|(_, args)| {
+            args == &[
+                "-4".to_owned(),
+                "rule".to_owned(),
+                "del".to_owned(),
+                "pref".to_owned(),
+                "60".to_owned(),
+            ]
+        }));
+        let journal = fs::read_to_string(store.root().join("var/doctor/journal.jsonl")).unwrap();
+        assert!(journal.contains("awg.rules.orphan_route"), "{journal}");
+    }
+
+    #[test]
+    fn manual_heal_go_hooks_requires_confirm_then_quarantines() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let hooks_dir = root.join("opt/etc/ndm/netfilter.d");
+        fs::create_dir_all(&hooks_dir).unwrap();
+        let hook = hooks_dir.join("93-nfqws-dns.sh");
+        fs::write(&hook, "# hook").unwrap();
+        let report = detect(root, &store, &run).unwrap();
+        assert!(entry(&report, "nfqws.go_hooks").finding.found);
+        let id = ["nfqws.go_hooks".to_owned()];
+        let dry = heal_checks(root, &store, &run, false, &id).unwrap();
+        assert_eq!(heal_entry(&dry, "nfqws.go_hooks").action, "manual");
+        assert!(hook.exists());
+        let applied = heal_checks(root, &store, &run, true, &id).unwrap();
+        assert_eq!(heal_entry(&applied, "nfqws.go_hooks").action, "healed");
+        assert!(!hook.exists());
+        let quarantined = fs::read_dir(store.root().join("var/quarantine"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect::<Vec<_>>();
+        assert!(
+            quarantined.iter().any(|n| n.ends_with("-93-nfqws-dns.sh")),
+            "{quarantined:?}"
+        );
+        let report = detect(root, &store, &run).unwrap();
+        assert!(!entry(&report, "nfqws.go_hooks").finding.found);
+    }
+
+    #[test]
+    fn manual_heal_panel_duplicate_reports_without_confirm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        fs::write(store.root().join("ports.json"), r#"{"panel_port":8090}"#).unwrap();
+        fs::write(store.root().join("dnsserver.json"), r#"{"dns_port":5355}"#).unwrap();
+        fs::create_dir_all(root.join("proc/net")).unwrap();
+        fs::write(
+            root.join("proc/net/tcp"),
+            "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n01: 0100007F:1F9A 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 2\n",
+        )
+        .unwrap();
+        fs::write(root.join("proc/net/tcp6"), "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n").unwrap();
+        fs::write(
+            root.join("proc/net/udp"),
+            "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n01: 0100007F:14EB 00000000:0000 07 00000000:00000000 00:00000000 00000000 1000 0 3\n",
+        )
+        .unwrap();
+        fs::write(root.join("proc/net/udp6"), "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n").unwrap();
+        fs::create_dir_all(root.join("proc/100/fd")).unwrap();
+        fs::create_dir_all(root.join("proc/200/fd")).unwrap();
+        std::os::unix::fs::symlink("socket:[2]", root.join("proc/100/fd/0")).unwrap();
+        std::os::unix::fs::symlink("socket:[3]", root.join("proc/200/fd/0")).unwrap();
+        let report = detect(root, &store, &run).unwrap();
+        assert!(entry(&report, "panel.duplicate").finding.found);
+        let id = ["panel.duplicate".to_owned()];
+        let dry = heal_checks(root, &store, &run, false, &id).unwrap();
+        assert_eq!(heal_entry(&dry, "panel.duplicate").action, "manual");
+        let applied = heal_checks(root, &store, &run, true, &id).unwrap();
+        let entry = heal_entry(&applied, "panel.duplicate");
+        assert_eq!(entry.action, "manual");
+        assert!(!entry.changed);
+        assert!(entry.summary.contains("8090"), "{}", entry.summary);
+    }
+
+    #[test]
+    fn manual_heal_active_id_dangling_reports_without_confirm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let doc = json!({
+            "active_id": "missing",
+            "servers": [
+                {"id": "a", "config": {"endpoint": "1.2.3.4:51820", "peers": [], "install": "apt", "enabled": true}},
+            ]
+        });
+        let original = doc.to_string();
+        fs::write(store.root().join("awg.json"), &original).unwrap();
+        let report = detect(root, &store, &run).unwrap();
+        assert!(entry(&report, "awg.active_id.dangling").finding.found);
+        let id = ["awg.active_id.dangling".to_owned()];
+        let dry = heal_checks(root, &store, &run, false, &id).unwrap();
+        assert_eq!(heal_entry(&dry, "awg.active_id.dangling").action, "manual");
+        let applied = heal_checks(root, &store, &run, true, &id).unwrap();
+        let entry = heal_entry(&applied, "awg.active_id.dangling");
+        assert_eq!(entry.action, "manual");
+        assert!(!entry.changed);
+        assert!(entry.summary.contains("missing"), "{}", entry.summary);
+        assert_eq!(
+            fs::read_to_string(store.root().join("awg.json")).unwrap(),
+            original
+        );
     }
 }

@@ -1,0 +1,14 @@
+{
+  "task": "capacity-restricted-hygiene-phrase",
+  "cmd": "python3 -m unittest scripts/agent/tests/test_capacity_g1zm0.py",
+  "base_rev": "a02decb~1",
+  "head_rev": "a02decb",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "FAIL: test_hygienic_phrase_not_restricted — AssertionError: 'escalate' != 'local' (hygienic phrase should not escalate)",
+  "green_log_tail": "Ran 27 tests — OK",
+  "generated_at": "2026-12-25T23:45:00Z",
+  "self_review": "Проверено: HYGIENE_RE вырезает только фразы «секрет* не пиш*|в|попада*|выводи*|храни*»; «секреты не менять, нужен доступ», rotate API token, оплата, доступы по-прежнему escalate; decide для текста issue #125 даёт local/defer без escalate; 27 тестов OK; check.sh --fast зелёный; diff — capacity.py + тест + evidence."
+}

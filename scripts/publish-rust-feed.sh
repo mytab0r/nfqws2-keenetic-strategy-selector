@@ -39,11 +39,13 @@ if git diff --cached --quiet; then
     exit 0
 fi
 
+git commit -q -m "feed: $version"
+
 # Retry push up to 3 times against concurrent updates
 attempt=0
 while [ $attempt -lt 3 ]; do
-    if git pull --rebase -q origin gh-pages 2>/dev/null; then
-        if git push -q origin gh-pages 2>/dev/null; then
+    if git pull --rebase -q origin gh-pages; then
+        if git push -q origin gh-pages; then
             echo "published $version to $channel"
             exit 0
         fi

@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-mihomo-rust-3-2",
+  "cmd": "cd rust && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target-verify cargo test --offline -p nfqws2-awg-rules mihomo_target_tests",
+  "base_rev": "2b93244f223bdbb7c62a8da8ae04a0956e3452f0",
+  "head_rev": "34b0edbbabdb50cf7621d098624269250405450e",
+  "red_rc": 0,
+  "green_rc": 0,
+  "red_failed": false,
+  "green_passed": true,
+  "red_log_tail": "test kernel::plan::mihomo_target_tests::zone_cannot_target_awg_and_mihomo_at_once ... ok\ntest kernel::plan::mihomo_target_tests::mihomo_target_validates_and_coexists_with_awg_zones ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 444 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "test kernel::plan::mihomo_target_tests::zone_cannot_target_awg_and_mihomo_at_once ... ok\ntest kernel::plan::mihomo_target_tests::mihomo_target_validates_and_coexists_with_awg_zones ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 444 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-25T21:39:01Z"
+}

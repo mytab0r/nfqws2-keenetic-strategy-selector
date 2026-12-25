@@ -236,11 +236,23 @@ pub(super) enum MihomoMode {
 }
 /// Dedicated RPDB table for mihomo zones, separate from panel AWG tables
 /// (17842, 17843.., 18000..) and Keenetic firmware policy routing.
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
 pub(super) const MIHOMO_TABLE: u16 = 17841;
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
 pub(super) const MIHOMO_PREF: &str = "70";
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
 pub(super) const MIHOMO_MARK: u32 = 0x40000000;
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
 pub(super) const MIHOMO_TPROXY_PORT: u16 = 7893;
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
 pub(super) const MIHOMO_NFT_TABLE: &str = "n2s_mihomo";
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
 #[derive(Clone, Default, Debug, Eq, PartialEq)]
 pub(super) struct MihomoHooks {
     /// `ip` arguments (`-4 rule add ...`) without the program name.
@@ -1020,6 +1032,8 @@ impl Plan {
     }
     /// Route mihomo zones into their own RPDB table and nft table; never
     /// touches panel AWG tables or KeeneticOS firmware policies.
+    #[allow(dead_code)]
+    /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
     pub(super) fn mihomo_hooks(&self) -> MihomoHooks {
         let mut rules = Vec::new();
         let mut nft_rules = Vec::new();

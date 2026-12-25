@@ -32,6 +32,8 @@ RESTRICTED_RE = re.compile(
     r"\bpasswd\b|\bcredential\w*|\bapi[ -]?key\w*|\bprivate[ -]?key\w*|"
     r"\bmoney\b|\bpayment\w*|\bbilling\b|\baccess\b)")
 HEAVY_LABELS = ("delegate:g1zm0", "heavy-build")
+# Hygiene: remove "секреты не ..." phrases so they don't trigger restricted
+HYGIENE_RE = re.compile(r"(?i)\bсекрет\w*\s+не\s+(?:пиш\w*|в\b|попада\w*|выводи\w*|логир\w*|печат\w*|храни\w*|уход\w*)")
 
 def state_dir() -> Path:
     return Path(os.environ.get("N2S_STATE", "/mnt/data/n2s-lab/agent-state"))
@@ -82,6 +84,8 @@ def is_windows_task(task: dict) -> bool:
 def is_restricted_task(task: dict) -> bool:
     """Секреты/токены/деньги/доступы: только эскалация владельцу, не G1zm0."""
     text = " ".join([_text(task), str(task.get("body") or "")])
+    # Remove hygienic "секреты не ..." phrases first
+    text = HYGIENE_RE.sub(" ", text)
     return bool(RESTRICTED_RE.search(text))
 
 def is_heavy_delegable(task: dict) -> bool:

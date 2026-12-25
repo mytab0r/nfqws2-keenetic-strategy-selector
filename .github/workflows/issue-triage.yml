@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: n2s
       - name: Fingerprint, label and deduplicate
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
@@ -84,3 +87,9 @@ jobs:
                 owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'duplicate',
               });
             }
+      - name: needs:epic for P0/P1 type:bug without epic
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: python3 scripts/agent/epic_guard.py --apply

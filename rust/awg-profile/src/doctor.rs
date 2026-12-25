@@ -151,11 +151,15 @@ impl<'a> Host<'a> {
 
     fn backup_file(&self, rel: &str) -> io::Result<Option<PathBuf>> {
         let src = self.store.root().join(rel);
+        self.backup_path(&src, rel)
+    }
+
+    fn backup_path(&self, src: &Path, key: &str) -> io::Result<Option<PathBuf>> {
         if !src.is_file() {
             return Ok(None);
         }
         let mut state = self.state.borrow_mut();
-        if let Some(path) = state.backed_up.get(rel) {
+        if let Some(path) = state.backed_up.get(key) {
             return Ok(Some(path.clone()));
         }
         let dir = match &state.backup_dir {
@@ -181,12 +185,12 @@ impl<'a> Host<'a> {
             }
         };
         state.backup_dir = Some(dir.clone());
-        let dst = dir.join(rel);
+        let dst = dir.join(key);
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(&src, &dst)?;
-        state.backed_up.insert(rel.into(), dst.clone());
+        fs::copy(src, &dst)?;
+        state.backed_up.insert(key.to_owned(), dst.clone());
         Ok(Some(dst))
     }
 
@@ -307,7 +311,7 @@ const CHECKS: &[Check] = &[
         severity: Severity::Warn,
         auto: true,
         detect: detect_helper_stale,
-        heal: heal_manual,
+        heal: heal_helper_stale,
         severity_for: None,
     },
     Check {
@@ -316,7 +320,7 @@ const CHECKS: &[Check] = &[
         severity: Severity::Warn,
         auto: true,
         detect: detect_foreign_boot,
-        heal: heal_manual,
+        heal: heal_foreign_boot,
         severity_for: None,
     },
     Check {
@@ -334,7 +338,7 @@ const CHECKS: &[Check] = &[
         severity: Severity::Info,
         auto: true,
         detect: detect_temp_residue,
-        heal: heal_manual,
+        heal: heal_temp_residue,
         severity_for: None,
     },
     Check {
@@ -1457,15 +1461,28 @@ fn detect_orphan_route(host: &Host<'_>) -> io::Result<Finding> {
 /// rules.helper.stale — helper лежит в conf_dir = parent каталога nfqws2_conf
 /// (Resolver::new_at(host.root).path(Key::Nfqws2Conf)), сравниваем побайтно
 /// с встроенным HELPER из bypass/hooks.rs
-fn detect_helper_stale(host: &Host<'_>) -> io::Result<Finding> {
-    // Use Resolver to get the correct nfqws2_conf path for the platform
-    let resolver = Resolver::new_at(host.root);
+const EMBEDDED_HELPER: &str =
+    include_str!("../../../internal/services/nfqws2/scripts/nfqueue-bypass.sh");
+
+fn helper_path(root: &Path) -> io::Result<PathBuf> {
+    let resolver = Resolver::new_at(root);
     let nfqws2_conf = resolver.path(Key::Nfqws2Conf);
     let conf_dir = nfqws2_conf
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .ok_or_else(|| io::Error::other("нет каталога конфигурации NFQWS2"))?;
-    let helper_path = conf_dir.join("nfqws-strategy-bypass.sh");
+    Ok(conf_dir.join("nfqws-strategy-bypass.sh"))
+}
+
+fn helper_stale(path: &Path) -> io::Result<bool> {
+    if !path.is_file() {
+        return Ok(true);
+    }
+    Ok(fs::read(path)? != EMBEDDED_HELPER.as_bytes())
+}
+
+fn detect_helper_stale(host: &Host<'_>) -> io::Result<Finding> {
+    let helper_path = helper_path(host.root)?;
     if !helper_path.is_file() {
         return Ok(Finding::new(
             "хелпер NFQUEUE bypass отсутствует",
@@ -1473,17 +1490,51 @@ fn detect_helper_stale(host: &Host<'_>) -> io::Result<Finding> {
         ));
     }
     let current = fs::read(&helper_path).unwrap_or_default();
-    // Embedded helper from internal/services/nfqws2/scripts/nfqueue-bypass.sh
-    const EMBEDDED_HELPER: &str =
-        include_str!("../../../internal/services/nfqws2/scripts/nfqueue-bypass.sh");
     let embedded = EMBEDDED_HELPER.as_bytes();
-    if current != embedded {
-        return Ok(Finding::new(
+    Ok(if current != embedded {
+        Finding::new(
             "хелпер NFQUEUE bypass отличается от встроенного (побайтное сравнение)",
             json!({ "path": helper_path.display().to_string(), "current_len": current.len(), "expected_len": embedded.len() }),
-        ));
+        )
+    } else {
+        Finding::clean()
+    })
+}
+
+fn heal_helper_stale(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let helper_path = helper_path(host.root)?;
+    if !helper_stale(&helper_path)? {
+        return Ok(Outcome::noop());
     }
-    Ok(Finding::clean())
+    let summary = "хелпер NFQUEUE bypass перезаписан из встроенного".to_owned();
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
+    }
+    let before = fs::read(&helper_path).ok();
+    let backup = host.backup_path(&helper_path, "nfqws-strategy-bypass.sh")?;
+    if let Some(parent) = helper_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&helper_path, EMBEDDED_HELPER)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&helper_path, fs::Permissions::from_mode(0o755))?;
+    }
+    let backup_str = backup.as_ref().map(|p| p.display().to_string());
+    host.journal(
+        "rules.helper.stale",
+        "rewrite_helper",
+        json!({ "path": helper_path.display().to_string(), "len": before.as_ref().map(Vec::len) }),
+        json!({ "path": helper_path.display().to_string(), "len": EMBEDDED_HELPER.len() }),
+        backup.as_deref(),
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: true,
+        summary,
+        backup: backup_str,
+    })
 }
 
 /// accel.landmark.foreign_boot — awg-acceleration-state.json чужого boot_id/не парсится
@@ -1608,6 +1659,45 @@ fn detect_foreign_boot(host: &Host<'_>) -> io::Result<Finding> {
     Ok(Finding::clean())
 }
 
+fn quarantine(host: &Host<'_>, filename: &str) -> io::Result<PathBuf> {
+    let src = host.store.root().join(filename);
+    let dir = host.store.root().join("var/quarantine");
+    fs::create_dir_all(&dir)?;
+    let base = format!("{}-{}", host.state.borrow().ts, filename);
+    let mut dst = dir.join(&base);
+    let mut n = 1;
+    while dst.exists() {
+        dst = dir.join(format!("{base}-{n}"));
+        n += 1;
+    }
+    fs::rename(&src, &dst)?;
+    Ok(dst)
+}
+
+fn heal_foreign_boot(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    if !detect_foreign_boot(host)?.found {
+        return Ok(Outcome::noop());
+    }
+    let summary = "журнал ускорения AWG перенесён в карантин".to_owned();
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
+    }
+    let dst = quarantine(host, "awg-acceleration-state.json")?;
+    host.journal(
+        "accel.landmark.foreign_boot",
+        "quarantine",
+        json!({ "path": "awg-acceleration-state.json" }),
+        json!({ "path": dst.display().to_string() }),
+        None,
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: true,
+        summary,
+        backup: None,
+    })
+}
+
 /// nfqws.go_hooks — явный список имён 90-awg2.sh, 91-awg2-multi.sh, 92-awg2-fw4.sh, 93-nfqws-dns.sh
 /// × каталоги /opt/etc/ndm/netfilter.d и /etc/nfqws2-strategy (из paths.rs)
 fn detect_go_hooks(host: &Host<'_>) -> io::Result<Finding> {
@@ -1645,7 +1735,7 @@ fn detect_go_hooks(host: &Host<'_>) -> io::Result<Finding> {
 /// fs.temp_residue — .n2s-write-*, *.n2s-native.json от несуществующих интерфейсов
 /// Рекурсивный обход store.root() (пропуск .store) для .n2s-write-*
 /// valid_ifaces включают fallback client_iface пустой → awg{i} (client.rs:701-709)
-fn detect_temp_residue(host: &Host<'_>) -> io::Result<Finding> {
+fn temp_residues(host: &Host<'_>) -> io::Result<Vec<PathBuf>> {
     let doc = host.document()?;
     let mut valid_ifaces: HashSet<String> = HashSet::new();
     for (i, row) in doc["servers"].as_array().into_iter().flatten().enumerate() {
@@ -1677,14 +1767,14 @@ fn detect_temp_residue(host: &Host<'_>) -> io::Result<Finding> {
                         .or_else(|| name.strip_suffix(".double-tunnel.json"))
                         .unwrap_or("");
                     if !valid_ifaces.contains(iface) {
-                        residues.push(name);
+                        residues.push(entry.path());
                     }
                 }
             }
         }
     }
     // Recursive walk store.root() for .n2s-write-* (skip .store dir)
-    fn walk_for_residues(dir: &Path, residues: &mut Vec<String>) -> io::Result<()> {
+    fn walk_for_residues(dir: &Path, residues: &mut Vec<PathBuf>) -> io::Result<()> {
         if dir.file_name().and_then(|s| s.to_str()) == Some(".store") {
             return Ok(());
         }
@@ -1692,8 +1782,8 @@ fn detect_temp_residue(host: &Host<'_>) -> io::Result<Finding> {
             for entry in entries.flatten() {
                 let path = entry.path();
                 let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with(".n2s-write-") {
-                    residues.push(name);
+                if name.starts_with(".n2s-write-") && path.is_file() {
+                    residues.push(path.clone());
                 }
                 if path.is_dir() {
                     walk_for_residues(&path, residues)?;
@@ -1703,13 +1793,61 @@ fn detect_temp_residue(host: &Host<'_>) -> io::Result<Finding> {
         Ok(())
     }
     walk_for_residues(host.store.root(), &mut residues)?;
+    Ok(residues)
+}
+
+fn detect_temp_residue(host: &Host<'_>) -> io::Result<Finding> {
+    let residues = temp_residues(host)?;
     if residues.is_empty() {
         return Ok(Finding::clean());
     }
+    let files = residues
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect::<Vec<_>>();
     Ok(Finding::new(
-        format!("временные файлы мёртвых интерфейсов: {}", residues.len()),
-        json!({ "files": residues }),
+        format!("временные файлы мёртвых интерфейсов: {}", files.len()),
+        json!({ "files": files }),
     ))
+}
+
+fn heal_temp_residue(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let residues = temp_residues(host)?;
+    if residues.is_empty() {
+        return Ok(Outcome::noop());
+    }
+    let summary = format!("удалено временных файлов: {}", residues.len());
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
+    }
+    let before = residues
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect::<Vec<_>>();
+    let mut removed = Vec::new();
+    for path in residues {
+        match fs::remove_file(&path) {
+            Ok(()) => removed.push(path.display().to_string()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    if removed.is_empty() {
+        return Ok(Outcome::noop());
+    }
+    host.journal(
+        "fs.temp_residue",
+        "remove_temp_files",
+        json!({ "files": before }),
+        json!({ "removed": removed }),
+        None,
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: true,
+        summary,
+        backup: None,
+    })
 }
 
 /// panel.duplicate — два процесса/слушателя на каталоге данных
@@ -3554,5 +3692,126 @@ mod tests {
         let report = detect(root, &store, &run).unwrap();
         let found = entry(&report, "data.json.valid");
         assert!(!found.finding.found);
+    }
+
+    #[test]
+    fn auto_heal_helper_stale_rewrites_embedded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let dir = root.join("opt/etc/nfqws2");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("nfqws2.conf"), "").unwrap();
+        let helper = dir.join("nfqws-strategy-bypass.sh");
+        fs::write(&helper, "#!/bin/sh\n# Modified\n").unwrap();
+
+        let dry = heal(root, &store, &run, false).unwrap();
+        assert_eq!(heal_entry(&dry, "rules.helper.stale").action, "would_heal");
+        assert_eq!(
+            fs::read_to_string(&helper).unwrap(),
+            "#!/bin/sh\n# Modified\n"
+        );
+
+        let applied = heal(root, &store, &run, true).unwrap();
+        let applied_entry = heal_entry(&applied, "rules.helper.stale");
+        assert_eq!(applied_entry.action, "healed");
+        assert_eq!(fs::read_to_string(&helper).unwrap(), EMBEDDED_HELPER);
+        let backup = PathBuf::from(applied_entry.backup.as_ref().unwrap());
+        assert_eq!(
+            fs::read_to_string(backup).unwrap(),
+            "#!/bin/sh\n# Modified\n"
+        );
+        assert!(store.root().join("var/doctor/journal.jsonl").is_file());
+
+        let again = heal(root, &store, &run, true).unwrap();
+        assert_eq!(heal_entry(&again, "rules.helper.stale").action, "noop");
+    }
+
+    #[test]
+    fn auto_heal_foreign_boot_quarantines_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let content = json!({
+            "owner": "nfqws2-strategy/awg-acceleration",
+            "version": 1,
+            "boot_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "sysctls": {}
+        });
+        let state = store.root().join("awg-acceleration-state.json");
+        fs::write(&state, content.to_string()).unwrap();
+        fs::create_dir_all(root.join("proc/sys/kernel/random")).unwrap();
+        fs::write(
+            root.join("proc/sys/kernel/random/boot_id"),
+            "ffffffff-1111-2222-3333-444444444444\n",
+        )
+        .unwrap();
+
+        let dry = heal(root, &store, &run, false).unwrap();
+        assert_eq!(
+            heal_entry(&dry, "accel.landmark.foreign_boot").action,
+            "would_heal"
+        );
+        assert!(state.is_file());
+
+        let applied = heal(root, &store, &run, true).unwrap();
+        assert_eq!(
+            heal_entry(&applied, "accel.landmark.foreign_boot").action,
+            "healed"
+        );
+        assert!(!state.exists());
+        let qdir = store.root().join("var/quarantine");
+        let moved = fs::read_dir(&qdir)
+            .unwrap()
+            .flatten()
+            .find(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .ends_with("awg-acceleration-state.json")
+            })
+            .expect("quarantined file");
+        assert_eq!(
+            fs::read_to_string(moved.path()).unwrap(),
+            content.to_string()
+        );
+
+        let again = heal(root, &store, &run, true).unwrap();
+        assert_eq!(
+            heal_entry(&again, "accel.landmark.foreign_boot").action,
+            "noop"
+        );
+    }
+
+    #[test]
+    fn auto_heal_temp_residue_removes_orphans_keeps_live() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let doc = json!({"servers": [{"id": "a", "config": {"endpoint": "1.2.3.4:51820", "peers": [], "install": "apt", "client_iface": "awg1"}}]});
+        fs::write(store.root().join("awg.json"), doc.to_string()).unwrap();
+        let run_dir = root.join("var/run/amneziawg");
+        fs::create_dir_all(&run_dir).unwrap();
+        let orphan_state = run_dir.join("awg2.n2s-native.json");
+        let live_state = run_dir.join("awg1.n2s-native.json");
+        let temp = store.root().join(".n2s-write-abc");
+        fs::write(&orphan_state, "{}").unwrap();
+        fs::write(&live_state, "{}").unwrap();
+        fs::write(&temp, "temp").unwrap();
+
+        let dry = heal(root, &store, &run, false).unwrap();
+        assert_eq!(heal_entry(&dry, "fs.temp_residue").action, "would_heal");
+        assert!(orphan_state.is_file());
+
+        let applied = heal(root, &store, &run, true).unwrap();
+        assert_eq!(heal_entry(&applied, "fs.temp_residue").action, "healed");
+        assert!(!orphan_state.exists());
+        assert!(!temp.exists());
+        assert!(live_state.is_file());
+
+        let again = heal(root, &store, &run, true).unwrap();
+        assert_eq!(heal_entry(&again, "fs.temp_residue").action, "noop");
     }
 }

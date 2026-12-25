@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-bug-reporting-1-1",
+  "cmd": "python3 -m unittest scripts/agent/tests/test_ci_failure.py",
+  "base_rev": "7db5ac24fd9fdd628fa297dc0142a791d615395b",
+  "head_rev": "5d98458c131ecbaccaa4478b0e9a3603cdc193e3",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": "..........\n----------------------------------------------------------------------\nRan 10 tests in 0.005s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-25T10:53:31Z",
+  "self_review": "Перепроверено: fingerprint = sha256('ci\\n'+нормализованная сигнатура) как в issue-triage; дедуп по маркеру во всех состояниях fail-closed (ошибка gh не создаёт дубль), открытая issue — комментарий, закрытая — reopen; dry-run без мутаций; новые тесты 10 OK, fast-гейт зелёный, forbidden/legacy путей нет. workflow_run требует файл на ветке по умолчанию main — перенести после мержа."
+}

@@ -1,0 +1,15 @@
+{
+  "task": "stale-escalation-selfheal-0-2",
+  "cmd": "grep -q 'STATUS:\\*\\* OPEN' agents/escalations/E-openspec-next-rust-awg-selfheal-0-2.md && { echo stale-open; exit 1; } || { echo resolved; exit 0; }",
+  "base_rev": "6b065d224a15841a4486ba42c521bd76205a38fa",
+  "head_rev": "5db97fcc1a1c0b1ab22212d036097f19254914e6",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "stale-open\n",
+  "green_log_tail": "resolved\n",
+  "weak": null,
+  "generated_at": "2026-12-25T10:25:58Z",
+  "self_review": "сверено: задача 0.2 закрыта в 26b65a1 (PR #57), issue #68 закрыт; меняется только STATUS эскалации + запись решения; секретов/AI-атрибуций нет; fast-гейт зелёный, evidence red→green подтверждён"
+}

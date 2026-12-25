@@ -19,6 +19,9 @@
 
 ### Инфраструктура
 
+- **Баги P0/P1 без epic не идут в `agent:queue`**: `queue_issue.py` и triage-шаг
+  `epic_guard.py` ставят `needs:epic` и снимают `agent:queue` с `type:bug`
+  `priority:P0|P1` без ссылки на epic/change — сначала change-план.
 - **Гигиена диска и git**: `autonomy.py prune` удаляет мёртвые worktree во всех корнях
   (`.claude/worktrees`, `worktrees/slot-*`, T3 worktrees), автоматически удаляет
   merged-ветки и устаревшие ветки после `archive/<branch>`-тега, крутит единый

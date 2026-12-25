@@ -29,5 +29,7 @@ jobs:
       RUN_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: n2s  # код берём из n2s (на main workflow — только триггер)
       - name: Report failure as type:bug issue (dedup by n2s-fingerprint)
         run: python3 scripts/agent/ci_failure.py --apply

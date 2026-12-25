@@ -7,6 +7,11 @@
 
 ### AWG-профиль
 
+- **Doctor: auto-лечения**: панель сама перезаписывает устаревший
+  `nfqws-strategy-bypass.sh` из встроенного, переносит
+  `awg-acceleration-state.json` чужой загрузки в `var/quarantine/` и удаляет
+  временные файлы `.n2s-write-*` / `*.n2s-native.json` несуществующих
+  интерфейсов; каждое лечение пишет запись в `var/doctor/journal.jsonl`.
 - **Fallback на userspace при чужом `amneziawg.ko`**: нативный путь снова требует
   загруженный модуль или совпадение vermagic с ядром. При несовпадении панель не
   пытается делать `insmod` и поднимает туннель через `amneziawg-go`, поэтому зоны

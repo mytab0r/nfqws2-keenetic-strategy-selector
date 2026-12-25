@@ -46,14 +46,14 @@ Keenetic — только по отдельной команде владель�
       `confirm`; отказ при чужом локе (второй экземпляр панели).
       Реализовано: 400 без `confirm`/на неизвестный id, 409 при занятом `.store/lock`
       (`Store::try_transaction`), 200 возвращает `HealReport` (`heal_checks`).
-- [ ] 1.4 `auto`-лечения: `rules.helper.stale`, `accel.landmark.foreign_boot`,
+- [x] 1.4 `auto`-лечения: `rules.helper.stale`, `accel.landmark.foreign_boot`,
       `awg.engine.orphan_socket`, `fs.temp_residue`.
       Тесты: чужой `boot_id` → карантин; helper не совпадает → перезапись;
       сокет без owner-маркера → удаление вместе с `awgN`.
       - [x] `awg.engine.orphan_socket` (detect + heal, подставной раннер)
-      - [ ] `rules.helper.stale`
-      - [ ] `accel.landmark.foreign_boot`
-      - [ ] `fs.temp_residue`
+      - [x] `rules.helper.stale`
+      - [x] `accel.landmark.foreign_boot`
+      - [x] `fs.temp_residue`
 - [ ] 1.5 Ручные лечения с отчётом: `awg.address.foreign_owner` (кейс
       `nwg4`/10.77.16.137), `awg.rules.orphan_route`, `nfqws.go_hooks`,
       `panel.duplicate`, `awg.receipt.dangling_target`, `awg.active_id.dangling`.

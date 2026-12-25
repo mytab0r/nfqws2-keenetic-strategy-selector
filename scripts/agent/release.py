@@ -247,7 +247,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--root", default=str(ROOT))
+    p.add_argument("--root", type=Path, default=ROOT)
     p.add_argument("--repo", default="mytab0r/nfqws2-keenetic-strategy-selector")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("version")

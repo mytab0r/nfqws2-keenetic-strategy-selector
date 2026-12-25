@@ -72,6 +72,14 @@ class ChangelogTests(unittest.TestCase):
         self.assertLess(merged.index("## [Unreleased]"), merged.index("## [2.1.1]"))
 
 
+class BumpTests(unittest.TestCase):
+    def test_bump_with_string_root_arg(self):
+        with tempfile.TemporaryDirectory() as td:
+            r = Path(td)
+            (r / "VERSION").write_text("2.1.0\n")
+            self.assertEqual(release.main(["--root", str(r), "bump"]), 0)
+            self.assertEqual((r / "VERSION").read_text().strip(), "2.1.1")
+
 class GitSyncTests(unittest.TestCase):
     def test_sync_resolves_changelog_conflict(self):
         with tempfile.TemporaryDirectory() as td:

@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-bug-reporting-1-2",
+  "cmd": "python3 scripts/agent/tests/test_needs_epic.py",
+  "base_rev": "3a160a7f300917441031ee662cb4f72def0eefc2",
+  "head_rev": "2c3b252ffdd0e290f068f378856ce369114c7906",
+  "red_rc": 2,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "python3: can't open file '/tmp/rg-base-wGsQOR/scripts/agent/tests/test_needs_epic.py': [Errno 2] No such file or directory\n",
+  "green_log_tail": "......\n----------------------------------------------------------------------\nRan 6 tests in 0.003s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-25T18:44:53Z"
+}

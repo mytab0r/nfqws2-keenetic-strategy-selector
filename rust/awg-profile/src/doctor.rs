@@ -2360,8 +2360,8 @@ mod tests {
             found.finding.summary
         );
         let details = found.finding.details.as_ref().unwrap();
-        // usable is now detected && obfs_module (same as select_engine), vermagic mismatch doesn't affect it
-        assert_eq!(details["usable"], true);
+        // Vermagic mismatch makes the native path unusable; panel falls back to userspace.
+        assert_eq!(details["usable"], false);
         assert_eq!(details["module_vermagic"], "4.9-ndm-5");
         assert_eq!(details["kernel_release"], "4.9-ndm-6");
         assert_eq!(details["wireguard"], true);

@@ -2855,29 +2855,23 @@ mod tests {
         }
 
         #[test]
-        fn native_path_rejects_foreign_vermagic_without_loading() {
+        fn foreign_vermagic_falls_back_to_userspace_without_insmod() {
             let root = tempfile::tempdir().unwrap();
             native_fixture(root.path(), Some("4.9-ndm-5"), false);
             let runtime = Runtime::new(root.path(), root.path().join("engine"));
             let spec = kernel_spec("awg3");
-            // Module has wrong vermagic — insmod will fail with "Invalid module format"
-            let (mock, calls) =
-                KernelMock::new(vec![Err(io::Error::other("Invalid module format"))], vec![]);
+            let (mock, calls) = KernelMock::new(vec![], vec![]);
             let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
             let error =
                 match start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db) {
                     Err(error) => error,
-                    Ok(_) => panic!("expected insmod error"),
+                    Ok(_) => panic!("expected engine-unavailable error"),
                 };
             let message = error.to_string();
-            assert!(
-                message.contains("не удалось загрузить модуль amneziawg"),
-                "{message}"
-            );
-            assert!(message.contains("Invalid module format"), "{message}");
+            assert!(message.contains("движок недоступен"), "{message}");
             let rendered = calls_text(&calls);
             assert!(
-                rendered.iter().any(|call| call.starts_with("insmod ")),
+                !rendered.iter().any(|call| call.starts_with("insmod ")),
                 "{rendered:?}"
             );
             assert!(

@@ -67,6 +67,11 @@
 
 ### mihomo
 
+- **Hooks mihomo (ip rule/nft)** (пункт 3.2 change `mihomo-rust`): `Plan::mihomo_hooks()`
+  в `kernel/plan.rs` строит `ip rule` (pref 70, таблица 17841) и правила nft в отдельной
+  таблице `inet n2s_mihomo` (mark/tproxy по режиму `Target::Mihomo`) без пересечения с
+  таблицей AWG 17842 и политиками прошивки Keenetic; mihomo-зоны исключены из AWG
+  `Object`-набора. Тесты: `mihomo_hooks_*`, `mihomo_zone_stays_out_of_awg_table_and_hooks`.
 - **Target-правила mihomo в плане маршрутизации** (пункт 3.1 change `mihomo-rust`):
   `Target::Mihomo { mode: Tun | Tproxy | Fwmark(u32) }` в `kernel/plan.rs`;
   зона с одновременным AWG и mihomo target — явная ошибка валидации плана.

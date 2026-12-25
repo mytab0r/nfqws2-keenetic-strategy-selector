@@ -234,6 +234,32 @@ pub(super) enum MihomoMode {
     Tproxy,
     Fwmark(u32),
 }
+/// Dedicated RPDB table for mihomo zones, separate from panel AWG tables
+/// (17842, 17843.., 18000..) and Keenetic firmware policy routing.
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
+pub(super) const MIHOMO_TABLE: u16 = 17841;
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
+pub(super) const MIHOMO_PREF: &str = "70";
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
+pub(super) const MIHOMO_MARK: u32 = 0x40000000;
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
+pub(super) const MIHOMO_TPROXY_PORT: u16 = 7893;
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
+pub(super) const MIHOMO_NFT_TABLE: &str = "n2s_mihomo";
+#[allow(dead_code)]
+/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
+#[derive(Clone, Default, Debug, Eq, PartialEq)]
+pub(super) struct MihomoHooks {
+    /// `ip` arguments (`-4 rule add ...`) without the program name.
+    pub rules: Vec<Vec<String>>,
+    /// Complete `nft -f -` script for the dedicated table.
+    pub nft: String,
+}
 #[derive(Clone, Serialize, Deserialize, Debug, Eq, PartialEq)]
 #[serde(untagged)]
 pub(super) enum Target {
@@ -1003,6 +1029,69 @@ impl Plan {
             super::marked::check_size(self)?;
         }
         Ok(())
+    }
+    /// Route mihomo zones into their own RPDB table and nft table; never
+    /// touches panel AWG tables or KeeneticOS firmware policies.
+    #[allow(dead_code)]
+    /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
+    pub(super) fn mihomo_hooks(&self) -> MihomoHooks {
+        let mut rules = Vec::new();
+        let mut nft_rules = Vec::new();
+        for (s, iface) in self.flows() {
+            let Some(Target::Mihomo { mode }) = self.targets.get(iface) else {
+                continue;
+            };
+            let family = s.dest.family();
+            let mut args: Vec<String> = [
+                family.flag(),
+                "rule",
+                "add",
+                "pref",
+                MIHOMO_PREF,
+                "from",
+                &s.source.to_string(),
+                "to",
+                &s.dest.to_string(),
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+            let af = if family == Family::V4 { "ip" } else { "ip6" };
+            let addr = if s.source.any() {
+                format!("{af} daddr {}", s.dest)
+            } else {
+                format!("{af} saddr {} {af} daddr {}", s.source, s.dest)
+            };
+            let mark = match *mode {
+                MihomoMode::Tun => None,
+                MihomoMode::Fwmark(mark) => {
+                    nft_rules.push(format!("{addr} meta mark set {mark:#x}"));
+                    Some(mark)
+                }
+                MihomoMode::Tproxy => {
+                    nft_rules.push(format!(
+                        "{addr} meta l4proto {{ tcp, udp }} meta mark set {MIHOMO_MARK:#x} tproxy to :{MIHOMO_TPROXY_PORT}"
+                    ));
+                    Some(MIHOMO_MARK)
+                }
+            };
+            if let Some(mark) = mark {
+                args.extend(["fwmark".to_owned(), format!("{mark:#x}")]);
+            }
+            args.extend(["lookup".to_owned(), MIHOMO_TABLE.to_string()]);
+            rules.push(args);
+        }
+        let mut nft = String::new();
+        if !nft_rules.is_empty() {
+            nft.push_str(&format!(
+                "table inet {MIHOMO_NFT_TABLE} {{\n    chain prerouting {{\n        type filter hook prerouting priority mangle; policy accept;\n"
+            ));
+            for rule in nft_rules {
+                nft.push_str(&format!("        {rule}\n"));
+            }
+            nft.push_str("    }\n}\n");
+        }
+        MihomoHooks { rules, nft }
     }
     fn check_target_conflict(&self) -> io::Result<()> {
         let mut awg = Vec::new();
@@ -4160,5 +4249,141 @@ mod mihomo_target_tests {
             .insert("198.51.100.0/25".parse().unwrap(), "mihomo".to_string());
         let error = plan.validate().unwrap_err();
         assert!(error.to_string().contains("AWG и mihomo"), "{error}");
+    }
+
+    #[test]
+    fn mihomo_hooks_use_dedicated_table_and_leave_firmware_policies_alone() {
+        for (mode, nft_expected) in [
+            (MihomoMode::Tun, false),
+            (MihomoMode::Tproxy, true),
+            (MihomoMode::Fwmark(0x42), true),
+        ] {
+            let mut plan = Plan {
+                revision: 1,
+                targets: BTreeMap::from([("mihomo".to_string(), Target::Mihomo { mode })]),
+                ..Default::default()
+            };
+            plan.prefixes
+                .insert("198.51.100.0/24".parse().unwrap(), "mihomo".to_string());
+            let hooks = plan.mihomo_hooks();
+            assert_eq!(hooks.rules.len(), 1, "{mode:?}");
+            let rule = hooks.rules[0].join(" ");
+            assert!(rule.starts_with("-4 rule add "), "{rule}");
+            assert!(rule.contains("pref 70"), "{rule}");
+            assert!(rule.contains("from 0.0.0.0/0 to 198.51.100.0/24"), "{rule}");
+            assert!(rule.contains("lookup 17841"), "{rule}");
+            assert!(!rule.contains("17842"), "{rule}");
+            assert!(!rule.contains("nwg"), "{rule}");
+            assert_eq!(
+                hooks.nft.is_empty(),
+                !nft_expected,
+                "{mode:?}: {}",
+                hooks.nft
+            );
+            if nft_expected {
+                assert!(hooks.nft.contains("table inet n2s_mihomo"), "{}", hooks.nft);
+                assert!(
+                    hooks.nft.contains("ip daddr 198.51.100.0/24"),
+                    "{}",
+                    hooks.nft
+                );
+                assert!(!hooks.nft.contains("fw4"), "{}", hooks.nft);
+                assert!(!hooks.nft.contains("nwg"), "{}", hooks.nft);
+            }
+        }
+    }
+
+    #[test]
+    fn mihomo_hooks_render_mode_specific_mark_tproxy_and_ipv6() {
+        let mut plan = Plan {
+            revision: 1,
+            targets: BTreeMap::from([(
+                "mihomo".to_string(),
+                Target::Mihomo {
+                    mode: MihomoMode::Fwmark(0x42),
+                },
+            )]),
+            ..Default::default()
+        };
+        plan.prefixes
+            .insert("2001:db8:1::/48".parse().unwrap(), "mihomo".to_string());
+        let hooks = plan.mihomo_hooks();
+        let rule = hooks.rules[0].join(" ");
+        assert!(rule.starts_with("-6 rule add "), "{rule}");
+        assert!(rule.contains("fwmark 0x42"), "{rule}");
+        assert!(
+            hooks.nft.contains("ip6 daddr 2001:db8:1::/48"),
+            "{}",
+            hooks.nft
+        );
+        assert!(hooks.nft.contains("meta mark set 0x42"), "{}", hooks.nft);
+
+        let mut tproxy = Plan {
+            revision: 1,
+            targets: BTreeMap::from([(
+                "mihomo".to_string(),
+                Target::Mihomo {
+                    mode: MihomoMode::Tproxy,
+                },
+            )]),
+            ..Default::default()
+        };
+        tproxy
+            .prefixes
+            .insert("198.51.100.0/24".parse().unwrap(), "mihomo".to_string());
+        let hooks = tproxy.mihomo_hooks();
+        assert!(hooks.nft.contains("tproxy to :7893"), "{}", hooks.nft);
+        assert!(
+            hooks
+                .nft
+                .contains(&format!("meta mark set {:#x}", MIHOMO_MARK)),
+            "{}",
+            hooks.nft
+        );
+        assert!(
+            hooks.rules[0]
+                .join(" ")
+                .contains(&format!("fwmark {:#x}", MIHOMO_MARK)),
+            "{:?}",
+            hooks.rules
+        );
+    }
+
+    #[test]
+    fn mihomo_zone_stays_out_of_awg_table_and_hooks() {
+        let mut plan = Plan {
+            revision: 1,
+            targets: BTreeMap::from([
+                ("awg0".to_string(), awg_target("one")),
+                (
+                    "mihomo".to_string(),
+                    Target::Mihomo {
+                        mode: MihomoMode::Tproxy,
+                    },
+                ),
+            ]),
+            ..Default::default()
+        };
+        plan.prefixes
+            .insert("198.51.100.0/24".parse().unwrap(), "mihomo".to_string());
+        plan.prefixes
+            .insert("203.0.113.0/24".parse().unwrap(), "awg0".to_string());
+        assert!(plan.validate().is_ok(), "{:?}", plan.validate());
+        let objects = super::super::inventory::objects(&plan);
+        assert!(objects.iter().any(|o| matches!(
+            o,
+            super::super::inventory::Object::Route(p, i, 17842)
+                if i == "awg0" && p.to_string() == "203.0.113.0/24"
+        )));
+        assert!(!objects.iter().any(|o| matches!(
+            o,
+            super::super::inventory::Object::Route(_, i, _) if i == "mihomo"
+        )));
+        let hooks = plan.mihomo_hooks();
+        assert_eq!(hooks.rules.len(), 1);
+        let rule = hooks.rules[0].join(" ");
+        assert!(rule.contains("to 198.51.100.0/24"), "{rule}");
+        assert!(!rule.contains("203.0.113.0/24"), "{rule}");
+        assert!(!hooks.nft.contains("203.0.113.0/24"), "{}", hooks.nft);
     }
 }

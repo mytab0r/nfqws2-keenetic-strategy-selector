@@ -10,5 +10,6 @@
   "red_log_tail": "python3: can't open file '/tmp/rg-base-wGsQOR/scripts/agent/tests/test_needs_epic.py': [Errno 2] No such file or directory\n",
   "green_log_tail": "......\n----------------------------------------------------------------------\nRan 6 tests in 0.003s\n\nOK\n",
   "weak": null,
+  "self_review": "verified green rc=0 for test_needs_epic.py; diff against origin/n2s clean; no secrets",
   "generated_at": "2026-12-25T18:44:53Z"
 }

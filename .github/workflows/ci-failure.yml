@@ -1,0 +1,35 @@
+name: CI failure to issue
+
+# Падение CI → issue type:bug с дедупом по n2s-fingerprint.
+# workflow_run работает, только если этот файл есть на ветке по умолчанию (main):
+# после мержа в n2s перенести workflow на main (как agent-audit/install-site).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [n2s, main]
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+jobs:
+  report:
+    # Только реальные падения CI: прогон, который не дошёл до job'ов, не имеет значения
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: n2s  # код берём из n2s (на main workflow — только триггер)
+      - name: Report failure as type:bug issue (dedup by n2s-fingerprint)
+        run: python3 scripts/agent/ci_failure.py --apply

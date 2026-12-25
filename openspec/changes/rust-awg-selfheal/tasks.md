@@ -54,7 +54,6 @@ Keenetic — только по отдельной команде владель�
       - [x] `rules.helper.stale`
       - [x] `accel.landmark.foreign_boot`
       - [x] `fs.temp_residue`
-      - [ ] `fs.temp_residue`
 - [ ] 1.5 Ручные лечения с отчётом: `awg.address.foreign_owner` (кейс
       `nwg4`/10.77.16.137), `awg.rules.orphan_route`, `nfqws.go_hooks`,
       `panel.duplicate`, `awg.receipt.dangling_target`, `awg.active_id.dangling`.

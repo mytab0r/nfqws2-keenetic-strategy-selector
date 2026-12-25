@@ -81,6 +81,25 @@ class CapacityDecisionTest(unittest.TestCase):
             self.assertEqual(cap.decide(task, load1=0.1, busy_slots=0, total_slots=2),
                              "escalate", title)
 
+    def test_hygienic_phrase_not_restricted(self):
+        """issue #125: 'секреты не пишутся в логи/трейс/UI' should NOT escalate."""
+        # Hygienic phrase - should stay local, not escalate
+        task = {"number": 125, "title": "секреты не пишутся в логи/трейс/UI",
+                "labels": ["agent:queue"]}
+        # With low load and free slots, should decide "local" (not escalate)
+        self.assertEqual(cap.decide(task, load1=0.1, busy_slots=0, total_slots=2), "local",
+                         "hygienic phrase should not escalate")
+        # Even with high load, should NOT be due to restricted, but due to load
+        self.assertEqual(cap.decide(task, load1=9.5, busy_slots=0, total_slots=2), "defer",
+                         "high load defers, never escalates as restricted")
+        # Real restricted tasks still escalate
+        task2 = {"number": 6, "title": "rotate API token", "labels": ["agent:queue"]}
+        self.assertEqual(cap.decide(task2, load1=0.1, busy_slots=0, total_slots=2), "escalate")
+        # Секрет вне гигиенической формулировки по-прежнему эскалируется
+        self.assertTrue(cap.is_restricted_task({"title": "секреты не менять, нужен доступ"}))
+        self.assertFalse(cap.is_restricted_task(
+            {"title": "Подписка", "body": "секреты не пишутся в логи/трейс/UI"}))
+
     def test_heavy_build_marker_delegates_only_under_overload(self):
         task = {"number": 7, "title": "cargo build full", "labels": ["agent:queue", "heavy-build"],
                 "body": "allowed_paths: rust/panel"}

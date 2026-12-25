@@ -173,7 +173,7 @@ def audit_openspec() -> None:
                                                  if l.startswith("      ")])
             # Задачи «только по команде владельца» (живой роутер) в автономную
             # очередь не идут: агент не имеет права их выполнять.
-            if re.search(r"владельц|owner|вручную", body, re.I):
+            if re.search(r"владельц|вручную|owner[- ]only", body, re.I):
                 continue
             # id включает номер задачи: иначе следующая задача change дедуплицируется
             # в тот же issue (queue_issue.py дедуп по finding) и не берётся в работу.

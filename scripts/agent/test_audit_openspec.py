@@ -44,4 +44,11 @@ assert len(got) == 1 and got[0]["id"] == "openspec.next.demo.4-1", got
 # 3) всё закрыто — ничего
 assert run("- [x] 1.1 Готово\n- [x] 1.2 Готово\n") == []
 
+# 4) "owner-маркер" как технический термин не блокирует задачу
+got = run("""- [x] 1.1 Сделано
+- [ ] 1.4 Лечения. Тест: сокет без owner-маркера -> удаление вместе с `awgN`.
+- [ ] 1.5 Ручные.
+""")
+assert len(got) == 1 and got[0]["id"] == "openspec.next.demo.1-4", got
+
 print("OK: audit_openspec")

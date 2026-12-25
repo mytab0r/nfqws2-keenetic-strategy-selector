@@ -92,8 +92,12 @@ class QueueIssueTest(unittest.TestCase):
                      "where": "x", "hint": "h"},
                     {"id": "new.human", "severity": "blocker", "kind": "security", "owner": "human",
                      "where": "x", "hint": "h"},
-                    {"id": "new.agent", "severity": "blocker", "kind": "drift", "owner": "implementer",
+                    {"id": "new.bug-p1", "severity": "blocker", "kind": "drift", "owner": "implementer",
                      "where": "x", "hint": "h"},
+                    {"id": "new.agent-p2", "severity": "warn", "kind": "drift", "owner": "implementer",
+                     "where": "x", "hint": "h"},
+                    {"id": "new.agent-epic", "severity": "blocker", "kind": "drift", "owner": "implementer",
+                     "where": "x", "hint": "h", "epic": "#7"},
                 ],
             }
             rp = tmp / "report.json"
@@ -106,7 +110,9 @@ class QueueIssueTest(unittest.TestCase):
                 self.assertEqual(qi.main(), 0)
             out = "\n".join(buf)
         self.assertIn("[dry-run] create [escalation] Аудит: new.human", out)
-        self.assertIn("[dry-run] create [agent:queue] Аудит: new.agent", out)
+        self.assertIn("[dry-run] create [escalation] Аудит: new.bug-p1", out)
+        self.assertIn("[dry-run] create [agent:queue] Аудит: new.agent-p2", out)
+        self.assertIn("[dry-run] create [agent:queue] Аудит: new.agent-epic", out)
         self.assertNotIn("old.human", "\n".join(l for l in out.splitlines() if "create" in l))
         self.assertNotIn("old.closed", "\n".join(l for l in out.splitlines() if "create" in l))
         self.assertIn("[dry-run] comment #18 old.human", out)

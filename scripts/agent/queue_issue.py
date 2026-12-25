@@ -24,6 +24,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from epic_guard import NEEDS_EPIC, needs_epic  # noqa: E402
+
 AGENT_OWNERS = {"implementer", "verifier", "integrator"}
 LABELS = {
     "agent:queue": "0e8a16",
@@ -37,6 +40,7 @@ LABELS = {
     "severity:blocker": "b60205",
     "severity:major": "d93f0b",
     "severity:minor": "fbca04",
+    NEEDS_EPIC: "fbca04",
 }
 
 
@@ -113,12 +117,16 @@ def existing() -> dict[str, tuple[int, str, set[str]]]:
 
 def body_for(f: dict, report: dict) -> str:
     fp = fingerprint_of(f["id"])
-    return "\n".join([
+    lines = [
         f"finding: {f['id']}",
         f"severity: {f['severity']}",
         f"kind: {f['kind']}",
         f"owner: {f['owner']}",
         f"where: {f['where']}",
+    ]
+    if f.get("epic"):
+        lines.append(f"epic: {f['epic']}")
+    return "\n".join(lines + [
         "",
         f"**Что не так:** {f['hint']}",
         "",
@@ -138,6 +146,17 @@ def body_for(f: dict, report: dict) -> str:
 
 def target_label(owner: str) -> str:
     return "agent:queue" if owner in AGENT_OWNERS else "escalation"
+
+def route(f: dict) -> tuple[str, list[str]]:
+    """Метка-состояние и таксономия: P0/P1 баг без epic — не в agent:queue."""
+    label = target_label(f.get("owner", ""))
+    if label != "agent:queue":
+        return label, []
+    extra = taxonomy_labels(f)
+    epic = f"epic: {f['epic']}" if f.get("epic") else ""
+    if needs_epic(extra, epic):
+        return "escalation", extra + [NEEDS_EPIC]
+    return label, extra
 
 
 def main() -> int:
@@ -162,7 +181,7 @@ def main() -> int:
     created = commented = skipped = 0
 
     for f in findings:
-        label = target_label(f.get("owner", ""))
+        label, extra = route(f)
         fp = fingerprint_of(f["id"])
         found = known.get(f["id"]) or known.get(fp)
         if found:
@@ -182,7 +201,6 @@ def main() -> int:
         if args.dry_run:
             print(f"[dry-run] create [{label}] {title}")
         else:
-            extra = taxonomy_labels(f) if label == "agent:queue" else []
             for name in extra:
                 ensure_label(name, LABELS.get(name, "ededed"), args.dry_run)
             cmd = ["issue", "create", "--title", title, "--body", body_for(f, report), "--label", label]

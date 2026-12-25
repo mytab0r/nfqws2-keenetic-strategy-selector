@@ -1750,9 +1750,18 @@ fn temp_residues(host: &Host<'_>) -> io::Result<Vec<PathBuf>> {
             valid_ifaces.insert(iface.to_owned());
         }
     }
+    let run_dir = host.root.join("var/run/amneziawg");
+    if run_dir.is_dir() {
+        // живой сокет — интерфейс существует, его receipt не мусор
+        for entry in fs::read_dir(&run_dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(iface) = name.strip_suffix(".sock") {
+                valid_ifaces.insert(iface.to_owned());
+            }
+        }
+    }
     let mut residues = Vec::new();
     // Check var/run/amneziawg for .n2s-native.json and .n2s-nested.json files
-    let run_dir = host.root.join("var/run/amneziawg");
     if run_dir.is_dir() {
         if let Ok(entries) = fs::read_dir(&run_dir) {
             for entry in entries.flatten() {
@@ -2248,13 +2257,14 @@ mod tests {
             assert!(!report_text.contains(secret));
         }
 
-        let dry = heal(root, &store, &run, false).unwrap();
+        let ids = ["awg.receipt.stray_active".to_owned()];
+        let dry = heal_checks(root, &store, &run, false, &ids).unwrap();
         let dry_entry = heal_entry(&dry, "awg.receipt.stray_active");
         assert_eq!(dry_entry.action, "would_heal");
         assert_eq!(fs::read(store.root().join("awg.json")).unwrap(), original);
         assert!(!store.root().join("var/doctor").exists());
 
-        let applied = heal(root, &store, &run, true).unwrap();
+        let applied = heal_checks(root, &store, &run, true, &ids).unwrap();
         let applied_entry = heal_entry(&applied, "awg.receipt.stray_active");
         assert_eq!(applied_entry.action, "healed");
         assert!(applied_entry.backup.is_some());
@@ -2276,7 +2286,7 @@ mod tests {
         }
 
         let before_second = fs::read(store.root().join("awg.json")).unwrap();
-        let again = heal(root, &store, &run, true).unwrap();
+        let again = heal_checks(root, &store, &run, true, &ids).unwrap();
         assert_eq!(
             heal_entry(&again, "awg.receipt.stray_active").action,
             "noop"
@@ -2583,7 +2593,8 @@ mod tests {
             .contains("packaging/build-amneziawg-module.sh"));
         assert_eq!(files_under(root), before);
 
-        let healed = heal(root, &store, &run, true).unwrap();
+        let ids = ["awg.engine.module_outdated".to_owned()];
+        let healed = heal_checks(root, &store, &run, true, &ids).unwrap();
         let healed = heal_entry(&healed, "awg.engine.module_outdated");
         assert_eq!(healed.action, "manual");
         assert!(!healed.changed);

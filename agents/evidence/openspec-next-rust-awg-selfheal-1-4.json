@@ -2,14 +2,14 @@
   "task": "openspec-next-rust-awg-selfheal-1-4",
   "cmd": "cargo test --locked -p nfqws2-awg-profile --lib auto_heal_ 2>&1 | tee /dev/stderr | grep -q '3 passed'",
   "base_rev": "41dfe0d0b5634f2a1bf68eaf6145f27022c43c35",
-  "head_rev": "f60427fef0306aaef00155cf7e1b8dc520d8093f",
+  "head_rev": "df5916bd0dd178e3ea72bd02d12531d5f19c9206",
   "red_rc": 1,
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
   "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 346 filtered out; finished in 0.00s\n\n",
-  "green_log_tail": "test doctor::tests::auto_heal_helper_stale_rewrites_embedded ... ok\ntest doctor::tests::auto_heal_foreign_boot_quarantines_state ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 346 filtered out; finished in 0.01s\n\n",
+  "green_log_tail": "test doctor::tests::auto_heal_foreign_boot_quarantines_state ... ok\ntest doctor::tests::auto_heal_helper_stale_rewrites_embedded ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 346 filtered out; finished in 0.01s\n\n",
   "weak": null,
-  "generated_at": "2026-12-25T15:42:26Z",
-  "self_review": "Проверено: diff только rust/awg-profile/src/doctor.rs, openspec/changes/rust-awg-selfheal/tasks.md, CHANGELOG.md, agents/evidence/*; legacy/секреты не тронуты; тесты auto_heal_*: red 0 passed → green 3 passed; полный scripts/agent/check.sh зелёный; задачи 1.4 отмечены [x]."
+  "generated_at": "2026-12-25T16:13:39Z",
+  "self_review": "Проверено: diff только rust/awg-profile/src/doctor.rs, openspec/changes/rust-awg-selfheal/tasks.md, CHANGELOG.md, agents/evidence/*; legacy/секреты не тронуты; тесты auto_heal_*: red 0 passed → green 3 passed; doctor::tests 46 passed; полный scripts/agent/check.sh зелёный; задачи 1.4 отмечены [x]. Исправлены регрессии: легаси-тесты изолированы через heal_checks, temp_residue не удаляет receipt живого сокета."
 }

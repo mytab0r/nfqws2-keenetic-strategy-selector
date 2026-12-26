@@ -1049,6 +1049,38 @@ export interface SystemSettings {
   trace_mode: "off" | "auto" | "always";
 }
 
+export interface BugReportPayload {
+  subsystem: string;
+  signature: string;
+  version: string;
+  platform: string;
+  severity: "blocker" | "major" | "minor";
+  comment?: string;
+  consent: boolean;
+}
+
+export interface BugReportSettings {
+  endpoint: string;
+  queue: BugReportPayload[];
+  version: string;
+  platform: string;
+}
+
+export interface BugReportSendInput {
+  subsystem: string;
+  signature: string;
+  version: string;
+  platform: string;
+  severity: "blocker" | "major" | "minor";
+  comment?: string;
+  consent: boolean;
+}
+
+export interface BugReportQueueInfo {
+  sent: number;
+  left: number;
+}
+
 export interface SystemPorts {
   panel_port: number;
   dns_port: number;

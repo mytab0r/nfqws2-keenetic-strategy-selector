@@ -1,0 +1,15 @@
+{
+  "task": "bug-reporting-2-3-panel",
+  "cmd": "grep -q \"mod bug_report;\" rust/panel/src/main.rs && touch rust/panel/src/main.rs && cd rust && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy -- bug_report",
+  "base_rev": "be11a81ec7a87e469e6c95cff492c0f182aac1c2",
+  "head_rev": "71f024558db4e8c5e69ae1a447b25b794494143c",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "2026-12-26 09:13:08 [http] GET /api/system/bug-report 0ms\ntest bug_report::tests::queue_limit_20_fifo ... ok\n\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 459 filtered out; finished in 0.10s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-26T06:13:08Z",
+  "self_review": "проверено: consent обязателен на сервере (400 без него), allowlist полей (deny_unknown_fields), санитизация секретов/URL/IP/доменов до очереди и отправки, очередь 20 FIFO, flush; legacy-Go не тронут, секреты не логируются; frontend: consent блокирует submit, предпросмотр через серверную санитизацию; полный scripts/agent/check.sh зелёный (2-й прогон после пересборки nfqws2-core)."
+}

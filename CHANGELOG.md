@@ -39,6 +39,11 @@
 - **Баги P0/P1 без epic не идут в `agent:queue`**: `queue_issue.py` и triage-шаг
   `epic_guard.py` ставят `needs:epic` и снимают `agent:queue` с `type:bug`
   `priority:P0|P1` без ссылки на epic/change — сначала change-план.
+- **Bug-reporting 2.3: панель — настройка endpoint, consent, предпросмотр, офлайн-очередь**:
+  `GET/POST /api/system/bug-report` (view/config/preview), `POST /api/system/bug-report/send`
+  (allowlist, consent обязателен, санитизация секретов/URL/IP/доменов, очередь при сетевой ошибке),
+  `POST /api/system/bug-report/flush` (повторная отправка по порядку). Frontend Card «Отчёты
+  об ошибках» с формой, предпросмотром JSON и кнопкой «Отправить очередь».
 - **Гигиена диска и git**: `autonomy.py prune` удаляет мёртвые worktree во всех корнях
   (`.claude/worktrees`, `worktrees/slot-*`, T3 worktrees), автоматически удаляет
   merged-ветки и устаревшие ветки после `archive/<branch>`-тега, крутит единый

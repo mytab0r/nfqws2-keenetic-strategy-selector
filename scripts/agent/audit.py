@@ -169,8 +169,17 @@ def audit_openspec() -> None:
         for idx, line in enumerate(lines, 1):
             if not line.startswith("- [ ]"):
                 continue
-            body = " ".join([line[5:].strip()] + [l.strip() for l in lines[idx:idx + 6]
-                                                 if l.startswith("      ")])
+            # Берём только НЕПРЕРЫВНЫЙ блок 6-пробеловых continuations сразу после
+            # заголовка задачи, стоп на первой же строке без 6 пробелов — иначе
+            # в hint задачи просачивается текст следующей задачи (её продолжения
+            # тоже начинаются с 6 пробелов и попадают в окно idx:idx+6).
+            cont = []
+            for l in lines[idx:]:
+                if l.startswith("      "):
+                    cont.append(l.strip())
+                else:
+                    break
+            body = " ".join([line[5:].strip()] + cont)[:600]
             # Задачи «только по команде владельца» (живой роутер) в автономную
             # очередь не идут: агент не имеет права их выполнять.
             if re.search(r"владельц|вручную|owner[- ]only", body, re.I):

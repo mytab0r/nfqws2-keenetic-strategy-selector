@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 from pathlib import Path
@@ -263,6 +264,40 @@ class StatusAuditTest(unittest.TestCase):
             self.assertTrue(audit.has_open_status(text))
             self.assertTrue(any(c[:2] == ["gh", "issue"] for c in calls))
             self.assertTrue(any(c[:2] == ["git", "push"] for c in calls))
+
+
+class AuditBodyContinuationTest(unittest.TestCase):
+    """hint задачи берёт только непрерывный блок 6-пробеловых continuations,
+    не захватывая текст следующей задачи (fix: подстановка чужого DoD)."""
+
+    def run_audit(self, tasks: str) -> list[dict]:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            ch = root / "openspec" / "changes" / "demo"
+            ch.mkdir(parents=True)
+            (ch / "tasks.md").write_text(textwrap.dedent(tasks))
+            (ch / "design.md").write_text("# design\n")
+            old_root, old_findings = audit.ROOT, audit.findings
+            audit.ROOT, audit.findings = root, []
+            try:
+                audit.audit_openspec()
+                return [f for f in audit.findings if f["id"].startswith("openspec.next.")]
+            finally:
+                audit.ROOT, audit.findings = old_root, old_findings
+
+    def test_hint_23_excludes_24_text(self):
+        tasks = """- [x] 2.2 Готово.
+- [ ] 2.3 Установить awgtun в фиде, бэкап в /opt/root/pre-rust-*.
+      Проверка: cargo test -p nfqws2-awg-profile.
+- [ ] 2.4 Удалить amneziawg-go, его сокеты и Go-хуки.
+      Проверка: sh -n packaging/install.sh.
+"""
+        got = self.run_audit(tasks)
+        self.assertEqual(len(got), 1, got)
+        self.assertEqual(got[0]["id"], "openspec.next.demo.2-3", got[0]["id"])
+        self.assertIn("2.3", got[0]["hint"])
+        self.assertNotIn("Удалить amneziawg-go", got[0]["hint"], got[0]["hint"])
+        self.assertNotIn("2.4", got[0]["hint"], got[0]["hint"])
 
 
 class SlotRunTest(unittest.TestCase):

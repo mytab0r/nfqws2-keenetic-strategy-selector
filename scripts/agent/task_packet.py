@@ -134,15 +134,20 @@ def allowed_paths(finding: dict) -> str:
     Изменения, чьи задачи живут в CI/агентских скриптах, а не в rust/frontend,
     получают собственные границы; иначе агент не может ничего изменить
     (issue #98, #99: no_changes/timeout при пустом allowed_paths).
+
+    По умолчанию openspec.next задачи могут править packing/, скрипты, CI и
+    документацию по своему change — запрет на cmd/, internal/, *.go сохраняется
+    в check.sh / review.py отдельно.
     """
     w = finding.get("where", "").split(":")[0]
     if finding["id"].startswith("openspec.next."):
         change = Path(w).parent.name
         extra = TASK_EXTRA_PATHS.get(finding["id"], "")
-        return extra + CHANGE_ALLOWED_PATHS.get(
-            change,
-            "rust/, frontend/src/, openspec/changes/" + change + "/, CHANGELOG.md",
+        default = (
+            "rust/, frontend/src/, openspec/changes/" + change + "/, "
+            "packaging/, scripts/, .github/workflows/, docs/, CHANGELOG.md"
         )
+        return extra + CHANGE_ALLOWED_PATHS.get(change, default)
     return w
 
 def slug_of(fid: str) -> str:

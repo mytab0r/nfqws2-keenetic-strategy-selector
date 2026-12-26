@@ -1,0 +1,14 @@
+{
+  "task": "fix-compact-update-daemon-env",
+  "cmd": "mkdir -p internal/server/compactweb/ui && printf \"{}\" > internal/server/compactweb/modules.json && : > internal/server/compactweb/index.html.gz && cd rust && cargo test --locked --bin nfqws2-strategy --features compact -- update::compact::tests",
+  "base_rev": "8ad27257a22b4f2e29436e634787336f161d2b4b",
+  "head_rev": "fc9adaf81ff5ec9a143e7cb4211fd1f03a5fcee0",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    update::compact::tests::update_helper_does_not_inherit_daemonized_env\n\ntest result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 469 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `-p nfqws2-strategy --bin nfqws2-strategy`\n",
+  "green_log_tail": "test update::compact::tests::update_helper_does_not_inherit_daemonized_env ... ok\ntest update::compact::tests::update_helper_nonzero_exit_records_stderr_in_error ... ok\n\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 469 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-26T19:55:16Z"
+}

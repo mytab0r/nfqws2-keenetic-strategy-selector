@@ -41,12 +41,8 @@ pub fn engine_order_value(raw: &Value) -> Option<Vec<String>> {
 /// стартует только при явном `engine_order` пользователя.
 pub fn engine_order_with_default(raw: &Value) -> Vec<String> {
     let raw = raw.get("engine_order").unwrap_or(raw);
-    engine_order_value(raw).unwrap_or_else(|| {
-        vec![
-            ENGINE_FIRMWARE.to_string(),
-            ENGINE_AWGTUN.to_string(),
-        ]
-    })
+    engine_order_value(raw)
+        .unwrap_or_else(|| vec![ENGINE_FIRMWARE.to_string(), ENGINE_AWGTUN.to_string()])
 }
 
 /// Валидация поля при сохранении/загрузке документа.

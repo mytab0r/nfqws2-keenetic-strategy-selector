@@ -52,7 +52,8 @@ STALE_MIN = int(os.environ.get("N2S_STALE_MIN", "30"))
 WIP_STALE_MIN = int(os.environ.get("N2S_WIP_STALE_MIN", "60"))
 ATTEMPTS_CAP = int(os.environ.get("N2S_ATTEMPTS_CAP", "3"))
 RETRY_BASE_MIN = int(os.environ.get("N2S_RETRY_BASE_MIN", "5"))
-DAILY_BUDGET = float(os.environ.get("N2S_DAILY_BUDGET", "15"))
+# Потолок моделей — у провайдера (9router); локальный лимит по умолчанию выключен.
+DAILY_BUDGET = float(os.environ.get("N2S_DAILY_BUDGET") or "inf")
 MIN_FREE_GB = float(os.environ.get("N2S_MIN_FREE_GB", "5"))
 MODEL = os.environ.get("N2S_AGENT_MODEL", "sonnet")
 SLOT_RUN = Path(os.environ.get("N2S_SLOT_RUN", str(REPO / "scripts" / "agent" / "slot-run.sh")))
@@ -534,7 +535,7 @@ def fill_slots(dry: bool) -> int:
     busy = inflight()
     load1 = capacity.read_load()
     alert = capacity.read_alert()
-    budget_ok = spend_today() < DAILY_BUDGET
+    budget_ok = DAILY_BUDGET == float("inf") or spend_today() < DAILY_BUDGET
     if not free:
         say(f"слоты заняты: {', '.join(str(b['slot']) + '→#' + str(b.get('issue')) for b in busy)}")
     if not budget_ok:
@@ -962,7 +963,7 @@ def main() -> int:
     if args.cmd == "slots":
         print(json.dumps({"slots": SLOTS, "free": [n for n in range(1, SLOTS + 1) if slot_free(n)],
                           "busy": inflight(), "spend_today": round(spend_today(), 3),
-                          "daily_budget": DAILY_BUDGET}, ensure_ascii=False, indent=2))
+                          "daily_budget": None if DAILY_BUDGET == float("inf") else DAILY_BUDGET}, ensure_ascii=False, indent=2))
         return 0
     if args.cmd == "close-merged":
         print(f"закрыто issue: {close_merged(dry=args.dry_run)}")

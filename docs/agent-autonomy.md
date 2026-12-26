@@ -17,7 +17,7 @@ flowchart TD
   reclaim --> slots["4. slots: свободные слоты 1..N"]
   slots --> run["slot-run.sh N issue"]
   run --> wt["git worktree slot-N<br/>(свой checkout, главное дерево не трогаем)"]
-  wt --> claude["claude -p (--max-budget-usd 2.5)"]
+  wt --> claude["claude -p (лимиты — провайдер 9router)"]
   claude --> gate["check.sh --fast → red_green → check.sh"]
   gate -->|зелено| review["review.py (авто): self-review + scope + evidence + контракт"]
   review -->|APPROVE| pr["PR + Closes #N → CI rust/frontend/contracts/test → automerge"]
@@ -84,8 +84,8 @@ flowchart TD
 | `N2S_SLOTS` | 2 | сколько задач параллельно |
 | `N2S_ACTIVE_MIN` | 15 | сессия считается живой, если писала меньше N минут назад |
 | `N2S_STALE_MIN` | 180 | висяк: файлы без сессии старше N минут |
-| `N2S_DAILY_BUDGET` | 15 | потолок расходов LLM в сутки, $ |
-| `N2S_AGENT_BUDGET` | 2.5 | потолок на один запуск агента, $ (`--max-budget-usd`) |
+| `N2S_DAILY_BUDGET` | inf | локальный потолок расходов LLM в сутки, $; по умолчанию выключен — лимиты задаёт провайдер (9router) |
+| `N2S_AGENT_BUDGET` | 0 | локальный потолок на один запуск, $ (`--max-budget-usd`); 0/inf — не передавать |
 | `N2S_AGENT_MODEL` | sonnet | модель агента |
 | `N2S_LESSON_THRESHOLD` | 3 | сколько повторов отказа нужно для авто-урока |
 

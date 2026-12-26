@@ -92,8 +92,10 @@ def build_prompt(packet: str) -> str:
     return "\n\n".join(parts)
 
 
-BUDGET = float(os.environ.get("N2S_AGENT_BUDGET", "2.5"))   # $ на одну задачу
-DAILY_BUDGET = float(os.environ.get("N2S_DAILY_BUDGET", "15"))  # $ в сутки на все задачи
+# Лимиты моделей задаёт провайдер (9router/OpenCode Go). Локальный бюджет
+# выключен по умолчанию; 0 или inf в N2S_AGENT_BUDGET — без --max-budget-usd.
+BUDGET = float(os.environ.get("N2S_AGENT_BUDGET") or 0)
+DAILY_BUDGET = float(os.environ.get("N2S_DAILY_BUDGET") or "inf")
 COSTS = STATE / "costs.jsonl"
 
 
@@ -201,11 +203,11 @@ def claude_cmd(prompt: str, model: str) -> list[str]:
     tools = ("Read Edit Write Grep Glob Skill "
              "Bash(git *) Bash(cargo *) Bash(npm *) Bash(python3 *) Bash(scripts/agent/*) "
              "Bash(npx skills *)")
-    # --max-budget-usd: жёсткий предел траты на один запуск (иначе агент может
-    # уйти в цикл и сжечь бюджет). Значение — из N2S_AGENT_BUDGET.
-    return [os.environ.get("N2S_CLAUDE_BIN", "claude"), "-p", prompt, "--output-format", "json",
-            "--permission-mode", "acceptEdits", "--model", model,
-            "--max-budget-usd", f"{BUDGET:.2f}", "--allowedTools", tools]
+    cmd = [os.environ.get("N2S_CLAUDE_BIN", "claude"), "-p", prompt, "--output-format", "json",
+           "--permission-mode", "acceptEdits", "--model", model]
+    if BUDGET > 0 and BUDGET != float("inf"):
+        cmd += ["--max-budget-usd", f"{BUDGET:.2f}"]
+    return cmd + ["--allowedTools", tools]
 
 
 TEST_CMD_RE = re.compile(r"^\s*TEST_CMD:\s*(\S.+?)\s*$", re.M)
@@ -318,7 +320,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     # --- бюджет на сутки: не запускаем LLM, если дневной лимит уже выбран
     spent = spend_today()
-    if spent >= DAILY_BUDGET:
+    if DAILY_BUDGET != float("inf") and spent >= DAILY_BUDGET:
         msg = (f"Раннер: дневной бюджет LLM исчерпан (${spent:.2f} из ${DAILY_BUDGET:.2f}). "
                f"Задача остаётся в очереди.")
         print(msg, file=sys.stderr)

@@ -215,6 +215,15 @@ class StatusAuditTest(unittest.TestCase):
         self.assertFalse(audit.has_open_status("- **STATUS:** RESOLVED"))
         self.assertFalse(audit.has_open_status(""))
 
+    def test_claude_cmd_omits_invented_budget_by_default(self):
+        with mock.patch.object(runner, "BUDGET", 0.0):
+            cmd = runner.claude_cmd("prompt", "sonnet")
+        self.assertNotIn("--max-budget-usd", cmd)
+        with mock.patch.object(runner, "BUDGET", 2.5):
+            cmd = runner.claude_cmd("prompt", "sonnet")
+        self.assertIn("--max-budget-usd", cmd)
+        self.assertIn("2.50", cmd)
+
     def test_runner_escalation_text_seen_by_audit(self):
         txt = runner.escalation_text("demo-slug", "task/demo-slug", ["гейт красный"])
         self.assertTrue(audit.has_open_status(txt), txt)

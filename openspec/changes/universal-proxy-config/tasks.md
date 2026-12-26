@@ -1,6 +1,6 @@
 # Tasks: universal-proxy-config
 
-- [ ] 1.1.1 Канонический документ MihomoState + storage в `<data>/mihomo/config.yaml` (0600), атомарная запись, без секретов в логах.
+- [x] 1.1.1 Канонический документ MihomoState + storage в `<data>/mihomo/config.yaml` (0600), атомарная запись, без секретов в логах.
       Проверка: unit-тесты API и отсутствия секретов в логах.
 - [ ] 1.1.2 API чтения/замены/экспорта: `GET /api/mihomo/config`, `POST /api/mihomo/config`, `GET /api/mihomo/export` с атомарной записью.
       Проверка: unit-тесты API и отсутствия секретов в логах.

@@ -91,6 +91,36 @@ class ResearchSectionTest(unittest.TestCase):
             self.assertEqual(by_id["openspec.no_research.old"]["severity"], "warn")
             self.assertNotIn("openspec.no_research.new", by_id)
 
+    def test_escalated_task_skipped_next_finding_generated(self):
+        """Открытая эскалация на 1.7 пропускает её, доходит до 2.2 → finding 2-2."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            change = "rust-awg-selfheal"
+            d = root / "openspec" / "changes" / change
+            d.mkdir(parents=True)
+            (d / "tasks.md").write_text(
+                "- [ ] 1.7 Периодический детект (escalated)\n"
+                "- [ ] 2.2 engine_order capability-проба\n",
+                encoding="utf-8",
+            )
+            esc = root / "agents" / "escalations"
+            esc.mkdir(parents=True)
+            (esc / f"E-openspec-next-{change}-1-7.md").write_text(
+                "# E-... \n\n- **STATUS:** OPEN\n", encoding="utf-8"
+            )
+            old = audit.findings[:]
+            audit.findings.clear()
+            try:
+                with mock.patch.object(audit, "ROOT", root):
+                    audit.audit_openspec()
+                by_id = {f["id"]: f for f in audit.findings}
+            finally:
+                audit.findings[:] = old
+            self.assertNotIn(f"openspec.next.{change}.1-7", by_id,
+                             "эскалированная задача не должна порождать находку")
+            self.assertIn(f"openspec.next.{change}.2-2", by_id,
+                             "следующая неэскалированная задача должна стать находкой")
+
 
 if __name__ == "__main__":
     unittest.main()

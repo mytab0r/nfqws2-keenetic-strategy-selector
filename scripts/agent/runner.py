@@ -58,8 +58,9 @@ def packet_text(issue: dict) -> tuple[str, str]:
     fid = finding_of(issue)
     if not fid:
         raise SystemExit("в issue нет строки `finding: <id>` — planner обязан её указать")
-    if not (ROOT / "agents" / "audit-report.json").is_file():
-        sh(["python3", "scripts/agent/audit.py"], timeout=300)
+    # audit.py детерминирован и быстрый (~2 с): пересобираем перед каждым пакетом,
+    # иначе устаревший отчёт отбрасывает находку «не найдена в audit-report.json».
+    sh(["python3", "scripts/agent/audit.py"], timeout=300)
     r = sh(["python3", "scripts/agent/task_packet.py", "--finding", fid])
     if r.returncode != 0:
         raise SystemExit(r.stderr.strip() or f"не удалось собрать пакет для {fid}")

@@ -1,0 +1,14 @@
+{
+  "task": "audit-escalated-skip",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_hygiene_research.ResearchSectionTest.test_escalated_task_skipped_next_finding_generated",
+  "base_rev": "2f11ac272e111a690c7dcd5cf4e3c67a95d5dcdb",
+  "head_rev": "5526303675fcb1a9b68fc0bb37aa99525ed265c1",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nFAIL: test_escalated_task_skipped_next_finding_generated (scripts.agent.tests.test_hygiene_research.ResearchSectionTest)\nAssertionError: 'openspec.next.rust-awg-selfheal.1-7' unexpectedly found ... эскалированная задача не должна порождать находку\n\n----------------------------------------------------------------------\nRan 1 test in 0.002s\n\nFAILED (failures=1)\n",
+  "green_log_tail": "\n.\n----------------------------------------------------------------------\nRan 1 test in 0.002s\n\nOK\n",
+  "generated_at": "2026-12-26T11:00:00Z",
+  "self_review": "Перепроверено: skip срабатывает только при STATUS: OPEN в escalation-файле; закрытая эскалация (0-2, STATUS: RESOLVED) не пропускает пункт; пункт 1.9 с «владельц» по-прежнему пропускается независимо от эскалации; packet пересобирает audit.py всегда перед task_packet.py (не только при отсутствии отчёта); `python3 -m unittest scripts.agent.tests.test_hygiene_research` 7 тестов OK; `scripts/agent/check.sh --fast` зелёный."
+}

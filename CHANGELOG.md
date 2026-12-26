@@ -7,6 +7,13 @@
 
 ### AWG-профиль
 
+- **Порядок движков и capability-проба** (пункт 2.2 change `rust-awg-selfheal`):
+  `engine_order` хранится в `awg.json` (по умолчанию `firmware → awgtun`, с
+  установленным userspace-движком добавляется `amneziawg-go`), меняется через
+  `POST /api/awg2/settings/engine-order` и виден в статусе; путь `firmware`/ядра
+  применяет параметры AWG и читает их назад через `awg showconf`, кэширует пробу
+  по платформе/версии/параметрам, а при `EINVAL`/`EOPNOTSUPP` выбирает следующий
+  движок.
 - **Doctor: adopt чужого `amneziawg-go`** (пункт 2.1 change `rust-awg-selfheal`): лечение `awg.engine.foreign_go` останавливает чужой процесс, удаляет его интерфейс и сокет и поднимает свой движок (через `confirm` в `POST /api/system/doctor/apply`).
 - **UI doctor: карточка «Состояние» в разделе «Система»** (пункт 1.8 change `rust-awg-selfheal`): показывает находки `GET /api/system/doctor` с severity/outcome, кнопку «Исправить» только для `auto`-проверок, подтверждение перед лечением (`POST /api/system/doctor/apply`), состояния загрузки, пустого и ошибки. Ручные проверки отображаются без кнопки.
 

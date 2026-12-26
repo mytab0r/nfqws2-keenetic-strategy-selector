@@ -706,7 +706,7 @@ pub fn status_with_public_refs(
         json!({"config":safe,"active_server_id":row["id"],"servers":servers,"routing_rules":zones,"routing_config":global,"routing_state":routing_state,
         "warp_protocol":"wireguard","server_deployment":"wireguard","ssh_host_key_enrollment":true,"mtu_only_edit":true,"primary_endpoint_edit":true,"config_recovered":recovered,"connection_refs":refs,"has_password":!s(&cfg["conn"],"password").is_empty(),"has_key":!s(&cfg["conn"],"key_pem").is_empty(),
         "has_server_key":!s(cfg,"private_key").is_empty(),"deployed":cfg["deployed_at"].as_u64().unwrap_or(0)>0,"last_deploy":runtime.deploy_history.status(row),"status":runtime.remote.status(row),
-        "endpoint":status_endpoint(wire(row), &active_client),"engine":runtime.engine(),"client":active_client,"deployment_pending":row["applied_config"].is_object(),"recovery_settings":recovery}),
+        "endpoint":status_endpoint(wire(row), &active_client),"engine":runtime.engine_for(&doc),"engine_order":runtime.engine_order(&doc),"client":active_client,"deployment_pending":row["applied_config"].is_object(),"recovery_settings":recovery}),
     )
 }
 

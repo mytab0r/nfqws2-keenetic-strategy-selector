@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     fs::File,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -24,17 +25,71 @@ pub(crate) enum EngineChoice {
     None(String),
 }
 
-/// Проверка, включён ли нативный путь в конфигурации.
-/// Пока нативный путь всегда включён; расширение — через настройку профиля.
-#[allow(
-    dead_code,
-    reason = "called by select_engine; placeholder for future config toggle"
-)]
-fn native_path_enabled(_native: &Value) -> bool {
-    true
+/// Порядок движков по умолчанию для чистой функции выбора без документа.
+fn default_order() -> Vec<String> {
+    vec![
+        crate::engine_order::ENGINE_FIRMWARE.into(),
+        crate::engine_order::ENGINE_AWGTUN.into(),
+        crate::engine_order::ENGINE_GO.into(),
+    ]
 }
 
-/// Чистая функция выбора движка.
+/// Чистая функция выбора движка по порядку из настроек.
+/// `firmware_probe` — результат capability-пробы пути прошивки/ядра:
+/// `false` означает «не поддерживает», выбор переходит к следующему движку.
+#[allow(
+    dead_code,
+    reason = "public API for engine selection, used by launcher and tests"
+)]
+pub(crate) fn select_engine_ordered(
+    native: &Value,
+    kernel: bool,
+    artifact: Option<&Path>,
+    _occupied: &[String],
+    order: &[String],
+    firmware_probe: bool,
+) -> EngineChoice {
+    let detected = native
+        .get("detected")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let obfs_module = native
+        .get("obfs_module")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    for name in order {
+        match name.as_str() {
+            crate::engine_order::ENGINE_FIRMWARE if firmware_probe => {
+                if crate::kernel::native_firmware_eligible(native) {
+                    return EngineChoice::NativeFirmware;
+                }
+                if kernel {
+                    return EngineChoice::KernelModule;
+                }
+            }
+            crate::engine_order::ENGINE_AWGTUN | crate::engine_order::ENGINE_GO
+                if artifact.is_some() =>
+            {
+                // До появления отдельного пути awgtun (2.3) оба имени
+                // указывают на установленный userspace-артефакт.
+                return EngineChoice::RustUserspace;
+            }
+            _ => {}
+        }
+    }
+    let reason = if !detected {
+        "нативный AmneziaWG не обнаружен"
+    } else if !obfs_module {
+        "xt_WGOBFS не загружен"
+    } else if artifact.is_none() {
+        "артефакт Rust-движка отсутствует"
+    } else {
+        "движок недоступен"
+    };
+    EngineChoice::None(reason.to_string())
+}
+
+/// Чистая функция выбора движка с порядком по умолчанию.
 /// - `native` — результат `detect_native_awg` / `native_awg`.
 /// - `kernel` — режим ядра (kmod-amneziawg загружен).
 /// - `artifact` — путь к userspace артефакту (n2s-awg-engine).
@@ -47,43 +102,9 @@ pub(crate) fn select_engine(
     native: &Value,
     kernel: bool,
     artifact: Option<&Path>,
-    _occupied: &[String],
+    occupied: &[String],
 ) -> EngineChoice {
-    let detected = native
-        .get("detected")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let obfs_module = native
-        .get("obfs_module")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-
-    // 1. Нативный путь прошивки пригоден: detected + obfs_module + включён
-    if crate::kernel::native_firmware_eligible(native) && native_path_enabled(native) {
-        return EngineChoice::NativeFirmware;
-    }
-
-    // 2. Нативный userspace-артефакт (Rust-движок)
-    if artifact.is_some() {
-        return EngineChoice::RustUserspace;
-    }
-
-    // 3. Kernel-модуль
-    if kernel {
-        return EngineChoice::KernelModule;
-    }
-
-    // 4. Ничего не доступно — причина в порядке приоритета: нет нативного, нет обфс, нет артефакта
-    let reason = if !detected {
-        "нативный AmneziaWG не обнаружен"
-    } else if !obfs_module {
-        "xt_WGOBFS не загружен"
-    } else if artifact.is_none() {
-        "артефакт Rust-движка отсутствует"
-    } else {
-        "движок недоступен"
-    };
-    EngineChoice::None(reason.to_string())
+    select_engine_ordered(native, kernel, artifact, occupied, &default_order(), true)
 }
 
 #[cfg(any(test, target_os = "linux"))]
@@ -236,6 +257,7 @@ pub struct Runtime {
     pub(crate) clients: super::client::Clients,
     pub(crate) dashboard_cache: Mutex<super::view::DashboardCache>,
     cache: Mutex<EngineCache>,
+    probe_cache: Mutex<HashMap<String, bool>>,
     runner: Box<dyn nfqws2_router_command::Runner>,
 }
 pub type RouteInspector = fn(&nfqws2_store::Store) -> io::Result<Value>;
@@ -254,6 +276,7 @@ impl Runtime {
             clients: Default::default(),
             dashboard_cache: Default::default(),
             cache: Mutex::new(None),
+            probe_cache: Mutex::new(HashMap::new()),
             runner: Box::new(nfqws2_router_command::System),
         }
     }
@@ -495,7 +518,19 @@ impl Runtime {
     pub fn engine_path(&self) -> &Path {
         &self.engine
     }
+    pub(crate) fn engine_order(&self, doc: &Value) -> Vec<String> {
+        crate::engine_order_with_default(&doc["engine_order"], self.engine.exists())
+    }
+    pub(crate) fn probe_cached(&self, key: &str) -> Option<bool> {
+        self.probe_cache.lock().unwrap().get(key).copied()
+    }
+    pub(crate) fn remember_probe(&self, key: String, supported: bool) {
+        self.probe_cache.lock().unwrap().insert(key, supported);
+    }
     pub fn engine(&self) -> Value {
+        self.engine_for(&Value::Null)
+    }
+    pub fn engine_for(&self, doc: &Value) -> Value {
         let arch = match std::env::consts::ARCH {
             "aarch64" => "arm64",
             "x86_64" => "amd64",
@@ -525,20 +560,23 @@ impl Runtime {
         let native = self.detect_native_awg();
         let kernel = crate::kernel::mode(&self.root) == crate::kernel::Mode::Kernel;
         let artifact = self.engine.exists().then_some(self.engine.as_path());
-        let (engine, reason): (&str, String) = match select_engine(&native, kernel, artifact, &[]) {
-            EngineChoice::NativeFirmware => (
-                "native-firmware",
-                "используется нативный путь прошивки; собственный движок не запущен".into(),
-            ),
-            EngineChoice::RustUserspace => {
-                ("rust-userspace", "выбран встроенный Rust-движок".into())
-            }
-            EngineChoice::KernelModule => ("kernel", "загружен kmod-amneziawg".into()),
-            EngineChoice::None(reason) => ("none", reason),
-        };
+        let order = self.engine_order(doc);
+        let (engine, reason): (&str, String) =
+            match select_engine_ordered(&native, kernel, artifact, &[], &order, true) {
+                EngineChoice::NativeFirmware => (
+                    "native-firmware",
+                    "используется нативный путь прошивки; собственный движок не запущен".into(),
+                ),
+                EngineChoice::RustUserspace => {
+                    ("rust-userspace", "выбран встроенный Rust-движок".into())
+                }
+                EngineChoice::KernelModule => ("kernel", "загружен kmod-amneziawg".into()),
+                EngineChoice::None(reason) => ("none", reason),
+            };
         info["native"] = native;
         info["engine"] = json!(engine);
         info["reason"] = json!(reason);
+        info["engine_order"] = json!(order);
         info
     }
 
@@ -1598,5 +1636,48 @@ mod tests {
             );
             assert_eq!(choice, expected, "usable={usable}: choice={choice:?}");
         }
+    }
+
+    #[test]
+    fn unsupported_firmware_probe_selects_next_engine() {
+        let native = json!({
+            "detected": true,
+            "obfs_module": true,
+            "usable": true,
+            "reason": "нативный AmneziaWG доступен"
+        });
+        let order = vec!["firmware".to_string(), "awgtun".to_string()];
+        let choice = select_engine_ordered(
+            &native,
+            false,
+            Some(std::path::Path::new("/fake/engine")),
+            &[],
+            &order,
+            false,
+        );
+        assert_eq!(choice, EngineChoice::RustUserspace);
+    }
+
+    #[test]
+    fn engine_order_can_put_userspace_before_firmware() {
+        let native = json!({"detected": true, "obfs_module": true, "usable": true});
+        let order = vec!["amneziawg-go".to_string(), "firmware".to_string()];
+        let choice = select_engine_ordered(
+            &native,
+            false,
+            Some(std::path::Path::new("/fake/engine")),
+            &[],
+            &order,
+            true,
+        );
+        assert_eq!(choice, EngineChoice::RustUserspace);
+    }
+
+    #[test]
+    fn engine_for_reports_saved_engine_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = Runtime::new(dir.path(), dir.path().join("missing-engine"));
+        let status = rt.engine_for(&json!({"engine_order": ["awgtun", "firmware"]}));
+        assert_eq!(status["engine_order"], json!(["awgtun", "firmware"]));
     }
 }

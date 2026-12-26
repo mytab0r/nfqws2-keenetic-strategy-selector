@@ -403,3 +403,15 @@
   Подробности — `docs/storage-hygiene.md`.
 - **Проверка:** `python3 -m unittest scripts/agent/tests/test_storage_hygiene.py`;
   `python3 scripts/agent/autonomy.py prune --dry-run`; `scripts/agent/check.sh --fast`.
+
+## L-033 Cloudflare Worker без секретов у клиента: fail-closed и хеш-лимиты
+- **Область:** agents,bug-reporting,security
+- **Наблюдение:** приём клиентских багов через Worker требует, чтобы PAT жил только
+  в secret binding, а KV/ответы/issue не содержали сырых IP и пользовательских
+  доменов; иначе отчёт становится каналом утечки.
+- **Правило:** Worker валидирует allowlist полей и consent до любых вызовов, при
+  отсутствии `GITHUB_TOKEN`/`RATE_KV` или ошибке списка issue отвечает 503/502 и
+  не создаёт issue (fail-closed); лимит считает по `sha256(salt\nIP\nокно)` в KV с TTL.
+- **Проверка:** `python3 scripts/agent/tests/test_bug_report_worker.py` (node-харнесс
+  с фейковыми fetch/KV; проверяет allowlist, fingerprint, дедуп, лимиты, отсутствие
+  PAT/сырого IP/доменов в ответах и запросах к GitHub).

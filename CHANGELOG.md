@@ -25,6 +25,12 @@
 
 ### Инфраструктура
 
+- **Bug-reporting 2.1: Cloudflare Worker**: `scripts/agent/bug_report_worker/worker.js`
+  принимает авто-репорты панели по allowlist полей (с согласием на свободный текст),
+  отклоняет секретоподобное содержимое, вычищает URL/IP/домены, считает fingerprint
+  в формуле `issue-triage`, дедуплицирует по `n2s-fingerprint` (комментарий/reopen),
+  ограничивает 5/ч на IP (хеш с солью, без хранения IP) и 50/сутки в KV; PAT —
+  только в secret. Тесты: `scripts/agent/tests/test_bug_report_worker.py`.
 - **Баги P0/P1 без epic не идут в `agent:queue`**: `queue_issue.py` и triage-шаг
   `epic_guard.py` ставят `needs:epic` и снимают `agent:queue` с `type:bug`
   `priority:P0|P1` без ссылки на epic/change — сначала change-план.

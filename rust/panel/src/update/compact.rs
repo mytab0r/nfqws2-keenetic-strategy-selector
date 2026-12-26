@@ -282,9 +282,10 @@ fn spawn_update(config: &Config, exe: &Path) -> io::Result<tokio::process::Child
     cmd.arg("update")
         .env("N2S_DATA", &config.data_dir)
         .env("N2S_INIT", &config.init_script)
+        .env_remove("N2S_DAEMONIZED")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     // setsid is async-signal-safe: no allocation or locks in the child.
     unsafe {
         cmd.pre_exec(|| {
@@ -311,7 +312,12 @@ pub(super) async fn update(s: Shared) {
                 &format!("Update helper started for {}", config.version),
             );
             // The helper stops this process; if it fails before that, report it.
-            child.wait().await.map(|st| st.success())
+            child.wait_with_output().await.map(|out| {
+                (
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                )
+            })
         }
         Err(err) => Err(err),
     };
@@ -320,14 +326,18 @@ pub(super) async fn update(s: Shared) {
     local.running = false;
     local.finished_at = now();
     match result {
-        Ok(true) => {
+        Ok((true, _)) => {
             local.stage = "done".into();
             s.logs
                 .append("update", "info", "Update helper finished successfully");
         }
-        Ok(false) => {
+        Ok((false, stderr)) => {
             local.stage = "error".into();
-            local.error = "Update helper exited with an error".into();
+            local.error = if !stderr.is_empty() {
+                stderr
+            } else {
+                "Update helper exited with an error".into()
+            };
             s.logs.append("update", "error", &local.error);
         }
         Err(err) => {
@@ -445,5 +455,25 @@ mod tests {
         assert!(child.wait().await.unwrap().success());
         std::env::remove_var("N2S_DAEMONIZED");
         assert_eq!(fs::read_to_string(env_out).unwrap(), "clean");
+    }
+
+    #[tokio::test]
+    async fn update_helper_nonzero_exit_records_stderr_in_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = test_config(dir.path(), "2.0.0-ea-1+rust49");
+        let script = dir.path().join("helper.sh");
+        fs::write(
+            &script,
+            "#!/bin/sh\necho 'невозможно получить блокировку обновления' >&2\nexit 3\n",
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut child = spawn_update(&config, &script).unwrap();
+        let out = child.wait_with_output().await.unwrap();
+        assert!(!out.status.success());
+        assert!(out.status.code().unwrap_or(-1) != 0);
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        assert_eq!(stderr, "невозможно получить блокировку обновления");
     }
 }

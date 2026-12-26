@@ -210,7 +210,9 @@ def pool_section() -> list[str]:
     lines = ["## Пул агентов", "",
              f"- слоты: занято {len(busy)}, свободно {len(free)} из {slots}"
              + (f" ({'; '.join(busy)})" if busy else ""),
-             f"- расход LLM за сутки: **${spend:.2f}** из ${os.environ.get('N2S_DAILY_BUDGET', '15')}",
+             (f"- расход LLM за сутки: **${spend:.2f}** (локальный потолок выключен; лимиты — 9router)"
+              if os.environ.get('N2S_DAILY_BUDGET', 'inf') in ('', 'inf', '0')
+              else f"- расход LLM за сутки: **${spend:.2f}** из ${os.environ.get('N2S_DAILY_BUDGET')}"),
              f"- задач в очереди (agent:queue): {len(queue_items()[0])}",
              ""]
     g1 = state / "g1zm0-queue.jsonl"

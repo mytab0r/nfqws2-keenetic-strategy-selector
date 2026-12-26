@@ -58,10 +58,11 @@
   $0.14 (27k входных токенов системного промпта), а раннер не ограничивал ни
   стоимость, ни число шагов; при этом никто не заметил бы, если бы cron перестал
   тикать — панель просто перестала бы обновляться молча.
-- **Правило:** у каждого запуска LLM есть жёсткий потолок (`--max-budget-usd`,
-  дневной лимит `N2S_DAILY_BUDGET`), расход пишется в `agents/evidence/costs.jsonl`;
-  у конвейера есть внешний dead-man switch (`agent-watchdog.yml`), который живёт
-  в GitHub, а не на том же хосте, что раннер.
+- **Правило:** лимиты моделей задаёт провайдер (9router/OpenCode Go: rolling/weekly/monthly),
+  а не выдуманный локальный `$`-потолок; `N2S_DAILY_BUDGET`/`N2S_AGENT_BUDGET`
+  по умолчанию выключены (`inf`/`0`), расход по-прежнему пишется в
+  `agents/evidence/costs.jsonl`; у конвейера есть внешний dead-man switch
+  (`agent-watchdog.yml`), который живёт в GitHub, а не на том же хосте, что раннер.
 - **Проверка:** `scripts/agent/runner.py` (функции `spend_today`, `claude_cmd`),
   `.github/workflows/agent-watchdog.yml`, отчёт `agents/evidence/costs.jsonl`.
 

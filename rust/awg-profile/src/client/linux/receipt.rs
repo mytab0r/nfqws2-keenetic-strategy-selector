@@ -146,6 +146,25 @@ impl Receipt {
     pub fn matches_spec(&self, spec: &Spec) -> bool {
         self.matches_config(spec, Sha256::digest(spec.conf.as_bytes()).into())
     }
+    pub(super) fn update_config(&mut self, socket: &Path, conf: &str) -> io::Result<()> {
+        let previous = self.clone();
+        self.config = Sha256::digest(conf.as_bytes()).into();
+        if let Err(error) = self.replace(socket) {
+            *self = previous;
+            let _ = self.replace(socket);
+            return Err(error);
+        }
+        Ok(())
+    }
+    fn replace(&self, socket: &Path) -> io::Result<()> {
+        let parent = socket.parent().ok_or_else(changed)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer(&mut tmp, self).map_err(io::Error::other)?;
+        tmp.flush()?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(path(socket)).map_err(|e| e.error)?;
+        fs::File::open(parent)?.sync_all()
+    }
     pub fn matches_config(&self, spec: &Spec, fingerprint: [u8; 32]) -> bool {
         self.id == spec.id && self.iface == spec.iface && fingerprint == self.config
     }

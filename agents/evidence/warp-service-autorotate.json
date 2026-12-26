@@ -1,0 +1,14 @@
+{
+  "task": "warp-service-autorotate",
+  "cmd": "cargo test -p nfqws2-awg-profile warp_service_failures_trigger_endpoint_rotation_after_threshold",
+  "base_rev": "7029999a5e4db3a1cfeb705f4661c0f1ecf4d62d",
+  "head_rev": "b2616136d7144d59f7456f77cd228b3b3899a55d",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nthread 'client::supervisor::tests::warp_service_failures_trigger_endpoint_rotation_after_threshold' (3756208) panicked at rust/awg-profile/src/client/supervisor.rs:3022:27:\ncalled `Option::unwrap()` on a `None` value\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    client::supervisor::tests::warp_service_failures_trigger_endpoint_rotation_after_threshold\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 357 filtered out; finished in 0.03s\n\nerror: test failed, to rerun pass `-p nfqws2-awg-profile --lib`",
+  "green_log_tail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.56s\n     Running unittests src/lib.rs (target/debug/build/nfqws2-awg-profile/083b00eb2edc2ce0/out/nfqws2_awg_profile-083b00eb2edc2ce0)\n\nrunning 1 test\ntest client::supervisor::tests::warp_service_failures_trigger_endpoint_rotation_after_threshold ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 357 filtered out; finished in 0.03s\n",
+  "generated_at": "2026-12-26T00:56:54Z",
+  "self_review": "Перепроверил: DNS-проба идёт через WARP (bind_device, SO_MARK 0x60000000, table 997, nfqws2_dns::validate_answer); HTTPS-проба проверяет SNI/сертификат и только 2xx/3xx; /32-маршрут ставится и снимается с учётом владения; ротация применяет UAPI endpoint, ждёт errno=0 и свежий handshake, сохраняет endpoint и receipt атомарно, откатывает при ошибке; автозамена ограничена WARP standard single-tunnel; тест на порог сбоев красный при SERVICE_FAILURE_THRESHOLD=3 и зелёный при 2; cargo test -p nfqws2-awg-profile — 354 passed, 4 ignored, полный scripts/agent/check.sh зелёный."
+}

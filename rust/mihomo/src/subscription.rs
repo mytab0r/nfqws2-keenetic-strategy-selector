@@ -187,7 +187,12 @@ pub fn fetch_response(url: &str) -> io::Result<Vec<u8>> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| io::Error::new(e.kind(), format!("curl для загрузки подписки недоступен: {e}")))?;
+        .map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("curl для загрузки подписки недоступен: {e}"),
+            )
+        })?;
     let src = child.stdout.take().expect("piped stdout");
     let copied = io::copy(&mut src.take(MAX_FILE + 1), file.as_file_mut());
     if !matches!(&copied, Ok(len) if *len <= MAX_FILE) {
@@ -199,7 +204,10 @@ pub fn fetch_response(url: &str) -> io::Result<Vec<u8>> {
         return Err(io::Error::other("subscription file exceeds 64 MiB"));
     }
     if !status.success() {
-        return Err(io::Error::other(format!("curl завершился с кодом {}", status)));
+        return Err(io::Error::other(format!(
+            "curl завершился с кодом {}",
+            status
+        )));
     }
     file.as_file_mut().seek(io::SeekFrom::Start(0))?;
     let mut content = Vec::new();
@@ -224,7 +232,10 @@ mod tests {
 
     #[test]
     fn masked_url_hides_token() {
-        let sub = sample("s1", "https://sub.example.com/api/v1/subscribe?token=SECRET");
+        let sub = sample(
+            "s1",
+            "https://sub.example.com/api/v1/subscribe?token=SECRET",
+        );
         assert_eq!(sub.masked_url(), "https://sub.example.com/***");
         assert!(!sub.masked_url().contains("SECRET"));
         assert!(!sub.masked_url().contains("/api/v1/subscribe"));
@@ -263,7 +274,9 @@ mod tests {
         let path = save_response(data, "sub-1", b"proxy-list-content").unwrap();
         assert_eq!(
             path,
-            data.join("mihomo").join("subscriptions").join("sub-1.response")
+            data.join("mihomo")
+                .join("subscriptions")
+                .join("sub-1.response")
         );
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "{path:?}");
@@ -290,7 +303,12 @@ mod tests {
         assert_eq!(updated.last_fetched_at, 1_000_000);
         assert_eq!(updated.last_len, 21);
         assert!(updated.last_error.is_empty());
-        let saved = fs::read_to_string(data.join("mihomo").join("subscriptions").join("sub-1.response")).unwrap();
+        let saved = fs::read_to_string(
+            data.join("mihomo")
+                .join("subscriptions")
+                .join("sub-1.response"),
+        )
+        .unwrap();
         assert_eq!(saved, "nodes:\n- 1.2.3.4:443\n");
     }
 
@@ -311,7 +329,11 @@ mod tests {
         assert!(!updated.last_error.contains("sub.example.com/list"));
         assert!(updated.last_error.contains("***"));
         assert_eq!(updated.last_fetched_at, 0);
-        assert!(!data.join("mihomo").join("subscriptions").join("sub-1.response").exists());
+        assert!(!data
+            .join("mihomo")
+            .join("subscriptions")
+            .join("sub-1.response")
+            .exists());
     }
 
     #[test]

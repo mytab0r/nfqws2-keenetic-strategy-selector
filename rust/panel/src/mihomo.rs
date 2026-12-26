@@ -18,8 +18,14 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/mihomo/status", get(status))
         .route("/api/mihomo/apply", post(apply))
-        .route("/api/mihomo/subscriptions", get(list_subscriptions).post(save_subscriptions))
-        .route("/api/mihomo/subscriptions/{id}", delete(delete_subscription))
+        .route(
+            "/api/mihomo/subscriptions",
+            get(list_subscriptions).post(save_subscriptions),
+        )
+        .route(
+            "/api/mihomo/subscriptions/{id}",
+            delete(delete_subscription),
+        )
         .route("/api/mihomo/subscriptions/fetch-now", post(fetch_now))
 }
 
@@ -91,9 +97,7 @@ struct SubscriptionView {
     last_error: String,
 }
 
-async fn list_subscriptions(
-    State(s): State<Shared>,
-) -> Result<Json<Value>, ApiError> {
+async fn list_subscriptions(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     blocking(move || {
         let subs = Subscriptions::load(FsPath::new(&s.config.data_dir))?;
         let items: Vec<SubscriptionView> = subs
@@ -136,10 +140,7 @@ async fn save_subscriptions(
                 .get("interval_hours")
                 .and_then(|v| v.as_i64())
                 .unwrap_or(nfqws2_mihomo::subscription::DEFAULT_INTERVAL_HOURS),
-            enabled: req
-                .get("enabled")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true),
+            enabled: req.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
             ..Default::default()
         };
         if let Some(pos) = subs.items.iter().position(|s| s.id == id) {
@@ -167,9 +168,7 @@ async fn delete_subscription(
     .await
 }
 
-async fn fetch_now(
-    State(s): State<Shared>,
-) -> Result<Json<Value>, ApiError> {
+async fn fetch_now(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     blocking(move || {
         let data_dir = FsPath::new(&s.config.data_dir);
         let subs = Subscriptions::load(data_dir)?;
@@ -177,9 +176,7 @@ async fn fetch_now(
             data_dir,
             &subs.items,
             nfqws2_mihomo::subscription::now(),
-            |url| {
-                nfqws2_mihomo::fetch_response(url)
-            },
+            |url| nfqws2_mihomo::fetch_response(url),
         )?;
         let mut out = subs;
         out.items = updated;

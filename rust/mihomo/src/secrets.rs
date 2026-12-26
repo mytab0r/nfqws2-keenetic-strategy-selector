@@ -82,7 +82,10 @@ mod tests {
     fn mask_urls_hides_multiple_urls_in_line() {
         let line = "get https://a.example.com/sub?token=1 and http://user:pw@b.example.com/x";
         let masked = mask_urls(line);
-        assert_eq!(masked, "get https://a.example.com/*** and http://b.example.com/***");
+        assert_eq!(
+            masked,
+            "get https://a.example.com/*** and http://b.example.com/***"
+        );
         assert!(!masked.contains("token=1"));
         assert!(!masked.contains("user:pw"));
     }

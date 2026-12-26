@@ -77,7 +77,7 @@ Keenetic — только по отдельной команде владель�
 
 ## Фаза 2 — перехват и удаление Go
 
-- [ ] 2.1 `awg.engine.foreign_go`: детект процесса `amneziawg-go` вне
+- [x] 2.1 `awg.engine.foreign_go`: детект процесса `amneziawg-go` вне
       супервизора панели (по pid/owner-маркерам), `adopt` =
       stop → `ip link del` → `rm socket` → старт своего движка.
       Тест на подставном раннере.

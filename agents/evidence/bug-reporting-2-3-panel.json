@@ -1,5 +1,5 @@
 {
-  "task": "openspec-next-bug-reporting-2-3",
+  "task": "bug-reporting-2-3-panel",
   "cmd": "grep -q \"mod bug_report;\" rust/panel/src/main.rs && touch rust/panel/src/main.rs && cd rust && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy -- bug_report",
   "base_rev": "be11a81ec7a87e469e6c95cff492c0f182aac1c2",
   "head_rev": "71f024558db4e8c5e69ae1a447b25b794494143c",

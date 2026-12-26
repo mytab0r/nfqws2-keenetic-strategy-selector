@@ -1235,6 +1235,39 @@ export interface ChangelogResponse {
   source?: "github" | "cache" | "embedded";
 }
 
+// GET /api/system/doctor — отчёт doctor; POST /api/system/doctor/apply — лечение.
+export interface DoctorFinding {
+  found: boolean;
+  summary: string;
+  details?: unknown;
+}
+export interface DoctorCheck {
+  id: string;
+  title: string;
+  severity: "info" | "warn" | "blocking";
+  auto: boolean;
+  finding: DoctorFinding;
+}
+export interface DoctorReport {
+  checks: DoctorCheck[];
+}
+export interface DoctorHealEntry {
+  id: string;
+  title: string;
+  action: string;
+  changed: boolean;
+  summary: string;
+  backup?: string;
+}
+export interface DoctorHealReport {
+  apply: boolean;
+  checks: DoctorHealEntry[];
+}
+export interface DoctorApplyInput {
+  checks: string[] | "all";
+  confirm: boolean;
+}
+
 // Preflight /api/system/preflight
 export interface PreflightCheck {
   id: string;

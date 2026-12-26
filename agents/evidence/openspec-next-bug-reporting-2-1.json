@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-bug-reporting-2-1",
+  "cmd": "python3 scripts/agent/tests/test_bug_report_worker.py",
+  "base_rev": "7029999a5e4db3a1cfeb705f4661c0f1ecf4d62d",
+  "head_rev": "5fcee2e228cafac2502950c22a122107e93f351e",
+  "red_rc": 2,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "python3: can't open file '/tmp/rg-base-GBFKao/scripts/agent/tests/test_bug_report_worker.py': [Errno 2] No such file or directory\n",
+  "green_log_tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 2.065s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-26T01:43:47Z"
+}

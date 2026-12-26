@@ -31,6 +31,11 @@
   в формуле `issue-triage`, дедуплицирует по `n2s-fingerprint` (комментарий/reopen),
   ограничивает 5/ч на IP (хеш с солью, без хранения IP) и 50/сутки в KV; PAT —
   только в secret. Тесты: `scripts/agent/tests/test_bug_report_worker.py`.
+- **Bug-reporting 2.2: triage-расширение Worker**: приоритет метки выводится из
+  severity (`blocker→P1`, `major→P2`, `minor→P3`); повторный репорт нумеруется в
+  комментарии-счётчике (`Повторный авто-репорт #N`, счётчик в KV с TTL 180 дней)
+  и повышает `severity:*`/`priority:*` существующей issue, не понижая их.
+  Тесты: `scripts/agent/tests/test_bug_report_triage.py`.
 - **Баги P0/P1 без epic не идут в `agent:queue`**: `queue_issue.py` и triage-шаг
   `epic_guard.py` ставят `needs:epic` и снимают `agent:queue` с `type:bug`
   `priority:P0|P1` без ссылки на epic/change — сначала change-план.

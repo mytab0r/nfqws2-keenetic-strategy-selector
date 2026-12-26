@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-bug-reporting-2-2",
+  "cmd": "python3 scripts/agent/tests/test_bug_report_triage.py",
+  "base_rev": "accb74528c41d1f0e7c37936cc1534d887621a50",
+  "head_rev": "accb74528c41d1f0e7c37936cc1534d887621a50",
+  "red_rc": 2,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "python3: can't open file '/tmp/rg-base-2ODGoI/scripts/agent/tests/test_bug_report_triage.py': [Errno 2] No such file or directory\n",
+  "green_log_tail": "....\n----------------------------------------------------------------------\nRan 4 tests in 0.539s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-26T02:37:34Z"
+}

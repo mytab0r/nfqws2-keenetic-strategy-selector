@@ -17,6 +17,9 @@ const ALLOWED_FIELDS = new Set([
   "subsystem", "signature", "version", "platform", "severity", "comment", "consent",
 ]);
 const SEVERITIES = new Set(["blocker", "major", "minor"]);
+const SEVERITY_PRIORITY = { blocker: "P1", major: "P2", minor: "P3" };
+const SEVERITY_RANK = { minor: 1, major: 2, blocker: 3 };
+const DUP_TTL_SEC = 180 * 86400;
 const SECRET_PATTERNS = [
   new RegExp("-{5}BEGIN [A-Z ]*PRIVATE KEY-{5}"),
   /"(?:private_key|preshared_key|header_protection_key|password|passwd|token|secret|api_key)"\s*:/i,
@@ -169,7 +172,7 @@ async function createIssue(env, payload, fp, fetchImpl) {
     body: JSON.stringify({
       title,
       body: lines.join("\n"),
-      labels: ["type:bug", "priority:P2", `severity:${payload.severity}`],
+      labels: ["type:bug", `priority:${SEVERITY_PRIORITY[payload.severity]}`, `severity:${payload.severity}`],
     }),
   });
   if (!res.ok) throw new Error(`create issue failed: ${res.status}`);
@@ -177,22 +180,48 @@ async function createIssue(env, payload, fp, fetchImpl) {
   return data.number;
 }
 
-async function reportDuplicate(env, existing, payload, fetchImpl) {
+async function bumpDuplicateCount(env, fp) {
+  const key = `dup:${fp}`;
+  try {
+    const count = Number((await env.RATE_KV.get(key)) || 0) + 1;
+    await env.RATE_KV.put(key, String(count), { expirationTtl: DUP_TTL_SEC });
+    return count;
+  } catch {
+    return null;
+  }
+}
+
+function mergedSeverityLabels(existing, payload) {
+  if (!Array.isArray(existing.labels)) return null;
+  const names = existing.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
+  const current = names.find((l) => l.startsWith("severity:"));
+  if (current && (SEVERITY_RANK[current.slice("severity:".length)] || 0) >= SEVERITY_RANK[payload.severity]) {
+    return null;
+  }
+  const rest = names.filter((l) => !l.startsWith("severity:") && !l.startsWith("priority:"));
+  return [...rest, `severity:${payload.severity}`, `priority:${SEVERITY_PRIORITY[payload.severity]}`];
+}
+
+async function reportDuplicate(env, existing, payload, count, fetchImpl) {
   const number = existing.number;
-  const text = `Повторный авто-репорт: версия ${payload.version}, платформа ${payload.platform}.`;
+  const text = `Повторный авто-репорт #${count}: версия ${payload.version}, платформа ${payload.platform}.`;
   const res = await fetchImpl(`${API}/repos/${env.GITHUB_REPO}/issues/${number}/comments`, {
     method: "POST",
     headers: ghHeaders(env.GITHUB_TOKEN, true),
     body: JSON.stringify({ body: text }),
   });
   if (!res.ok) throw new Error(`comment failed: ${res.status}`);
-  if (String(existing.state || "").toUpperCase() === "CLOSED") {
+  const patchBody = {};
+  const labels = mergedSeverityLabels(existing, payload);
+  if (labels) patchBody.labels = labels;
+  if (String(existing.state || "").toUpperCase() === "CLOSED") patchBody.state = "open";
+  if (Object.keys(patchBody).length) {
     const patch = await fetchImpl(`${API}/repos/${env.GITHUB_REPO}/issues/${number}`, {
       method: "PATCH",
       headers: ghHeaders(env.GITHUB_TOKEN, true),
-      body: JSON.stringify({ state: "open" }),
+      body: JSON.stringify(patchBody),
     });
-    if (!patch.ok) throw new Error(`reopen failed: ${patch.status}`);
+    if (!patch.ok) throw new Error(`update issue failed: ${patch.status}`);
   }
   return number;
 }
@@ -233,7 +262,9 @@ export default {
     try {
       const existing = await findExisting(env.GITHUB_REPO, fp, env.GITHUB_TOKEN, fetch);
       if (existing) {
-        const number = await reportDuplicate(env, existing, payload, fetch);
+        const count = await bumpDuplicateCount(env, fp);
+        if (count === null) return json({ ok: false, error: "rate limit store unavailable" }, 503);
+        const number = await reportDuplicate(env, existing, payload, count, fetch);
         return json({ ok: true, issue: number, duplicate: true }, 200);
       }
       const number = await createIssue(env, payload, fp, fetch);

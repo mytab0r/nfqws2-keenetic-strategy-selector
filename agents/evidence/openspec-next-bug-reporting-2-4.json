@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-bug-reporting-2-4",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_bug_report_worker.ValidationTest.test_secret_like_content_rejected scripts.agent.tests.test_bug_report_worker.PrivacyTest.test_subsystem_redacted_in_issue scripts.agent.tests.test_bug_report_worker.PrivacyTest.test_fingerprint_uses_redacted_subsystem scripts.agent.tests.test_task_packet.AllowedPaths.test_bug_reporting_24_allows_panel_code",
+  "base_rev": "5cd8e2641b425b10bc8b0be9256197f178e32b7a",
+  "head_rev": "5cd8e2641b425b10bc8b0be9256197f178e32b7a",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 4 tests in 0.154s\n\nFAILED (errors=3)\n",
+  "green_log_tail": "....\n----------------------------------------------------------------------\nRan 4 tests in 0.407s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-26T07:04:03Z",
+  "self_review": "дыра 2.4 закрыта в Worker и панели: subsystem редуцируется до fingerprint/отправки; секреты в любом поле отклоняются 400; редакция доменов/IP/URL, дедуп и лимиты покрыты тестами; legacy-Go не тронут, секреты/PAT/IP не логируются и не менялись, контракты API/awg.json не затронуты, fast/full гейты зелёные."
+}

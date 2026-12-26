@@ -238,7 +238,7 @@ fn validate_payload(input: SendInput, require_consent: bool) -> Result<BugReport
     }
 
     Ok(BugReportPayload {
-        subsystem,
+        subsystem: redact(&subsystem),
         signature: redact(&signature_raw),
         version: redact(&version),
         platform: redact(&platform),
@@ -746,7 +746,132 @@ mod tests {
             "v6 [ip] and [ip]"
         );
         assert_eq!(redact("comment example.test here"), "comment [domain] here");
+        // subsystem тоже редуцируется (дыра 2.4)
+        assert_eq!(
+            redact("awg at my.router.test peer 10.0.0.5"),
+            "awg at [domain] peer [ip]"
+        );
         // secrets not in redact scope — handled by contains_secret separately
+    }
+
+    #[tokio::test]
+    async fn secret_in_any_field_rejected() {
+        let pem = format!("{}{}", "-----BEGIN ", "PRIVATE KEY-----");
+        let gh = format!("{}{}", "ghp_", "abcdefghijklmnopqrstuvwxyz");
+        let base = json!({
+            "subsystem": "awg", "signature": "sig", "version": "1.0", "platform": "linux",
+            "severity": "major", "consent": true,
+        });
+        for (field, secret) in [
+            ("subsystem", pem.clone()),
+            ("signature", gh.clone()),
+            ("version", pem.clone()),
+            ("platform", gh.clone()),
+            ("comment", format!("Bearer {gh}")),
+        ] {
+            let (state, _dir) = make_state();
+            let app = crate::http::router(state.clone());
+            let mut body = base.clone();
+            body[field] = json!(secret);
+            if field == "comment" {
+                body["consent"] = json!(true);
+            }
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/system/bug-report/send")
+                        .header("content-type", "application/json")
+                        .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::BAD_REQUEST,
+                "поле {field} должен отклонять секрет"
+            );
+        }
+        // preview тоже отклоняет секрет
+        let (state, _dir) = make_state();
+        let app = crate::http::router(state.clone());
+        let mut body = base.clone();
+        body["subsystem"] = json!(pem);
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/system/bug-report/preview")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn send_redacts_subsystem_and_all_fields() {
+        let (state, _dir) = make_state();
+        let captured: Arc<Mutex<Option<BugReportPayload>>> = Arc::new(Mutex::new(None));
+        let cap2 = captured.clone();
+        state
+            .bug_report
+            .set_transport(Arc::new(move |_endpoint, payload| {
+                let c = cap2.clone();
+                let payload = payload.clone();
+                Box::pin(async move {
+                    *c.lock().unwrap_or_else(|e| e.into_inner()) = Some(payload);
+                    SendOutcome::Network("down".into())
+                })
+            }));
+        let app = crate::http::router(state.clone());
+        let cfg = json!({"endpoint": "https://collector.example.test/bug"});
+        let _ = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/system/bug-report/config")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&cfg).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = json!({
+            "subsystem": "awg at my.router.test peer 10.0.0.5",
+            "signature": "fail at https://example.test/x",
+            "version": "1.0 on hidden-host.example",
+            "platform": "linux 192.168.1.1",
+            "severity": "major",
+            "comment": "see https://example.test/x",
+            "consent": true,
+        });
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/system/bug-report/send")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let cap = captured.lock().unwrap_or_else(|e| e.into_inner());
+        let p = cap.as_ref().unwrap();
+        assert_eq!(p.subsystem, "awg at [domain] peer [ip]");
+        assert_eq!(p.signature, "fail at [url]");
+        assert_eq!(p.version, "1.0 on [domain]");
+        assert_eq!(p.platform, "linux [ip]");
+        assert_eq!(p.comment.as_deref(), Some("see [url]"));
     }
 
     fn make_state() -> (Shared, tempfile::TempDir) {

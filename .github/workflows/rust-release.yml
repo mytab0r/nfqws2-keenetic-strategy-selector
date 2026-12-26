@@ -106,7 +106,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           N2S_CHANNEL: ${{ steps.version.outputs.channel }}
           # Prebuilt awgtun-cli (commit ${{ env.AWGTUN_COMMIT }}) for mipsel feed.
-          N2S_AWGTUN_BIN: /mnt/data/awgtun-build/target/mipsel-unknown-linux-musl/release/awgtun-cli
+          N2S_AWGTUN_BIN: /mnt/data/awgtun-build/target/mipsel-unknown-linux-musl/release/awgtun-cli  # machine-scan: allow
         run: sh scripts/build-rust-compact.sh mipsel "$KEENETIC_ARCH" "$VERSION"
         shell: bash
 

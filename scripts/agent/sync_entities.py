@@ -217,7 +217,8 @@ class Gh:
                 args += ["--add-label", l]
         if milestone:
             args += ["--milestone", milestone]
-        self._run(args)
+        if title is not None or body is not None or labels is not None or milestone:
+            self._run(args)
         if close is True:
             self._run(["issue", "close", str(number), "--repo", self.repo, "--reason", "completed"])
         elif close is False:

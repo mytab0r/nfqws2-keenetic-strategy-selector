@@ -179,6 +179,11 @@ def audit_openspec() -> None:
             # в тот же issue (queue_issue.py дедуп по finding) и не берётся в работу.
             num = re.match(r"- \[ \]\s*([\w.]+)", line)
             tail = (num.group(1).replace(".", "-") if num else str(idx))
+            # Эскалированная задача не блокирует следующую задачу change
+            # (AGENTS.md §3.2: «эскалация конвейер не блокирует»).
+            esc = ROOT / "agents" / "escalations" / f"E-openspec-next-{d.name}-{tail}.md"
+            if esc.is_file() and has_open_status(esc.read_text(errors="ignore")):
+                continue
             add(f"openspec.next.{d.name}.{tail}", "plan", "warn",
                 f"openspec/changes/{d.name}/tasks.md:{idx}",
                 "Следующая задача change «" + d.name + "»: " + re.sub(r"\s+", " ", body)[:600],

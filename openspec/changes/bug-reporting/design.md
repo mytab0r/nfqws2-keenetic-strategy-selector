@@ -14,7 +14,7 @@
 (URL задаётся настройкой, пусто = выключено) → Worker: лимит по transient hash(IP)
 и глобальная квота, проверка полей allowlist, fingerprint sha256(subsystem+signature)
 → `listForRepo`/поиск открытых issue с marker → создано/комментарий → метки
-`type:bug`, `priority:P2`, `severity:*`.
+`type:bug`, `priority:<P>`, `severity:*` (`blocker→P1`, `major→P2`, `minor→P3`).
 
 ## Приватность и безопасность
 
@@ -39,7 +39,7 @@
   маркер `<!-- n2s-fingerprint: … -->`, что у `issue-triage.yml`/`ci_failure.py`.
 - Дедуп по всем состояниям: список issue не прочитан → 502 без создания;
   открытая дублирующая issue получает комментарий, закрытая — комментарий и reopen.
-  Issues создаются с метками `type:bug`, `priority:P2`, `severity:*`.
+  Issues создаются с метками `type:bug`, `priority:<P>`, `severity:*` (`blocker→P1`, `major→P2`, `minor→P3`).
 - Лимиты в KV (`RATE_KV`): per-IP 5/час по `sha256(salt\nIP\nокно)` (сырой IP и
   значения полей не хранятся) и общая квота 50/сутки; окна — по `Date.now()`,
   TTL у ключей; ошибка KV → 503 fail-closed. Ошибка GitHub → 502 без утечки PAT.

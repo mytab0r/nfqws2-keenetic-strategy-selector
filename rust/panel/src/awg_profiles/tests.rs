@@ -358,6 +358,29 @@ async fn local_import_status_export_peers_and_firmware_error_through_router() {
         api("GET", "/api/awg2", Value::Null).await["recovery_settings"],
         before_rejected_recovery
     );
+    let order = api(
+        "POST",
+        "/api/awg2/settings/engine-order",
+        json!({"engine_order":["awgtun","firmware"]}),
+    )
+    .await;
+    assert_eq!(order["engine_order"], json!(["awgtun", "firmware"]));
+    assert_eq!(
+        order["engine"]["engine_order"],
+        json!(["awgtun", "firmware"])
+    );
+    for invalid in [
+        json!({"engine_order": []}),
+        json!({"engine_order": ["firmware", "firmware"]}),
+        json!({"engine_order": ["unknown"]}),
+    ] {
+        let (head, _) = send("POST", "/api/awg2/settings/engine-order", invalid).await;
+        assert_eq!(head.status, 400);
+    }
+    assert_eq!(
+        api("GET", "/api/awg2", Value::Null).await["engine_order"],
+        json!(["awgtun", "firmware"])
+    );
     let dash = api("GET", "/api/dashboard", Value::Null).await;
     assert_eq!(dash["awg"][0]["label"], "imported");
     assert_eq!(dash["awg"][0]["address"], "10.0.0.7/32");

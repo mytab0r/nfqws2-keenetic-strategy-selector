@@ -40,11 +40,16 @@ pub use firmware::{
 mod deploy;
 pub mod doctor;
 mod endpoint;
+mod engine_order;
 pub mod kernel;
 pub use endpoint::resolve_endpoint_addresses;
 mod peers;
 mod recovery;
 mod remote;
+pub use engine_order::{
+    engine_order_value, engine_order_with_default, save_engine_order, validate_engine_order,
+    EngineOrderUpdate,
+};
 pub use peers::{add_peer, add_server, remove_peer, PeerInput};
 pub use recovery::{recovery_settings, save_recovery, RecoveryUpdate};
 pub mod runtime;
@@ -123,6 +128,7 @@ fn validate_profile(v: &Value) -> io::Result<()> {
     Ok(())
 }
 fn validate(doc: &Value) -> io::Result<()> {
+    validate_engine_order(doc)?;
     let Some(servers) = doc.get("servers") else {
         return validate_profile(doc);
     };

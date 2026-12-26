@@ -44,7 +44,7 @@ pub(crate) fn apply(
         conf.as_bytes(),
         deadline,
     ) {
-        Ok(Diagnostic { success: true, .. }) => Ok(true),
+        Ok(Diagnostic { success: true, .. }) => verify_parameters(run, iface, conf, deadline),
         Ok(Diagnostic {
             success: false,
             stderr,
@@ -58,6 +58,87 @@ pub(crate) fn apply(
             "инструмент awg не найден (пакет amneziawg-tools)",
         )),
         Err(error) => Err(error),
+    }
+}
+
+const AWG_PARAMETERS: [&str; 16] = [
+    "Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4", "I1", "I2", "I3", "I4",
+    "I5",
+];
+
+fn awg_parameters(conf: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut interface = false;
+    for line in conf.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            interface = line.eq_ignore_ascii_case("[Interface]");
+            continue;
+        }
+        if !interface {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        if AWG_PARAMETERS.contains(&key) {
+            out.push((key.to_owned(), value.trim().to_owned()));
+        }
+    }
+    out
+}
+
+fn parameter_signature(conf: &str) -> String {
+    let mut params = awg_parameters(conf);
+    params.sort();
+    params
+        .into_iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// Ключ кэша capability-пробы: платформа, версия ядра/модуля, набор параметров.
+pub(crate) fn probe_key(root: &Path, native: &serde_json::Value, conf: &str) -> String {
+    let platform = format!("{:?}", nfqws2_config::platform(root));
+    let release = native["kernel_release"].as_str().unwrap_or_default();
+    let vermagic = native["module_vermagic"].as_str().unwrap_or_default();
+    let loaded = native["amneziawg_loaded"].as_bool().unwrap_or(false);
+    let sysfs =
+        std::fs::read_to_string(root.join("sys/module/amneziawg/version")).unwrap_or_default();
+    format!(
+        "{platform}|{release}|{vermagic}|{loaded}|{}|{}",
+        sysfs.trim(),
+        parameter_signature(conf)
+    )
+}
+
+/// Прочитать назад параметры AWG после успешного `setconf`. Если ядро или
+/// `awg` молча проигнорировали параметр, путь прошивки не поддерживает профиль.
+fn verify_parameters(
+    run: &dyn Runner,
+    iface: &str,
+    conf: &str,
+    deadline: Instant,
+) -> io::Result<bool> {
+    let passed = awg_parameters(conf);
+    if passed.is_empty() {
+        return Ok(true);
+    }
+    match run.run("awg", &["showconf", iface], deadline) {
+        Ok(output) => {
+            let readback = awg_parameters(&output);
+            Ok(passed.iter().all(|(key, value)| {
+                readback
+                    .iter()
+                    .any(|(seen, got)| seen == key && got == value)
+            }))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(io::Error::other(
+            "инструмент awg не найден (пакет amneziawg-tools)",
+        )),
+        Err(_) => Ok(false),
     }
 }
 
@@ -425,5 +506,35 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(message.contains("amneziawg-tools"), "{message}");
+    }
+
+    fn success_with_readback(reply: io::Result<String>) -> Mock {
+        Mock {
+            run: Mutex::new(VecDeque::from([("awg", reply)])),
+            input: Mutex::new(VecDeque::from([Ok(Diagnostic {
+                stdout: String::new(),
+                stderr: String::new(),
+                success: true,
+            })])),
+        }
+    }
+
+    #[test]
+    fn kernel_readback_probe_accepts_matching_parameters() {
+        let conf = "[Interface]\nPrivateKey = secret\nJc = 5\nI1 = <b 0x1234>\n[Peer]\n";
+        let run = success_with_readback(Ok(
+            "[Interface]\nPrivateKey = secret\nJc = 5\nI1 = <b 0x1234>\n".into(),
+        ));
+        assert!(apply(&run, "awg3", conf, Duration::from_secs(1)).unwrap());
+    }
+
+    #[test]
+    fn kernel_readback_probe_rejects_missing_or_rejected_parameters() {
+        let conf = "[Interface]\nPrivateKey = secret\nJc = 5\nI1 = <b 0x1234>\n[Peer]\n";
+        let missing =
+            success_with_readback(Ok("[Interface]\nPrivateKey = secret\nJc = 5\n".into()));
+        assert!(!apply(&missing, "awg3", conf, Duration::from_secs(1)).unwrap());
+        let rejected = success_with_readback(Err(io::Error::other("Invalid argument")));
+        assert!(!apply(&rejected, "awg3", conf, Duration::from_secs(1)).unwrap());
     }
 }

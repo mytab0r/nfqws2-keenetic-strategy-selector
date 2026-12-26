@@ -121,6 +121,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/awg2/install", post(install::handle))
         .route("/api/awg2/speedtest", post(speedtest::handle))
         .route("/api/awg2/settings/recovery", post(save_recovery))
+        .route("/api/awg2/settings/engine-order", post(save_engine_order))
         .route("/api/awg2/status/refresh", post(refresh))
         .route("/api/awg2/client/up", post(up))
         .route("/api/awg2/client/down", post(down))
@@ -686,6 +687,16 @@ async fn save_recovery(
 ) -> Result<Json<Value>, ApiError> {
     blocking(move || {
         nfqws2_awg_profile::save_recovery(&s.store, v)?;
+        profile_status(&s).map(Json)
+    })
+    .await
+}
+async fn save_engine_order(
+    State(s): State<Shared>,
+    ApiJson(v): ApiJson<nfqws2_awg_profile::EngineOrderUpdate>,
+) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        nfqws2_awg_profile::save_engine_order(&s.store, v)?;
         profile_status(&s).map(Json)
     })
     .await

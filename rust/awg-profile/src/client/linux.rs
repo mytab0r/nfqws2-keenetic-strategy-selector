@@ -2159,19 +2159,47 @@ fn start_router(
     db: &Store,
 ) -> io::Result<Box<dyn Tunnel>> {
     let cfg = conf::parse(&spec.conf, 0)?;
-    let engine = runtime.engine();
+    let doc = crate::read(db).unwrap_or_else(|_| json!({}));
+    let order = runtime.engine_order(&doc);
+    let engine = runtime.engine_for(&doc);
     let reusable = crate::firmware::firmware_name(&spec.iface)
         && kernel_reusable(runtime, &spec, kernel_run.as_ref());
-    if reusable || kernel_mode_active(&runtime.root, &spec, require_direct_mark) {
+    let firmware_capable =
+        reusable || kernel_mode_active(&runtime.root, &spec, require_direct_mark);
+    let native = crate::kernel::native_awg(&runtime.root);
+    let probe_key = crate::kernel::probe_key(&runtime.root, &native, &spec.conf);
+    let probe_supported = runtime.probe_cached(&probe_key);
+    let firmware_ordered = order
+        .iter()
+        .any(|name| name == crate::engine_order::ENGINE_FIRMWARE);
+    let firmware_pos = order
+        .iter()
+        .position(|name| name == crate::engine_order::ENGINE_FIRMWARE)
+        .filter(|_| firmware_capable && probe_supported != Some(false));
+    let userspace_pos = order
+        .iter()
+        .position(|name| {
+            matches!(
+                name.as_str(),
+                crate::engine_order::ENGINE_AWGTUN | crate::engine_order::ENGINE_GO
+            )
+        })
+        .filter(|_| engine["installed"] == true);
+    if firmware_pos.is_some_and(|pos| userspace_pos.is_none_or(|userspace| pos < userspace)) {
         load_native_module(&runtime.root, kernel_run.as_ref())?;
         match start_kernel(runtime, &spec, &cfg, kernel_run)? {
-            Some(tunnel) => return Ok(tunnel),
+            Some(tunnel) => {
+                runtime.remember_probe(probe_key, true);
+                return Ok(tunnel);
+            }
             None if reusable => return Err(kernel_unsupported_error(&runtime.root, &System)),
-            None if engine["installed"] == true => {}
-            None => return Err(kernel_unsupported_error(&runtime.root, &System)),
+            None => runtime.remember_probe(probe_key, false),
         }
     }
-    if engine["installed"] != true {
+    if userspace_pos.is_none() {
+        if firmware_ordered && firmware_capable {
+            return Err(kernel_unsupported_error(&runtime.root, &System));
+        }
         return Err(invalid(&engine_unavailable_text()));
     }
     if engine["tun_ok"] != true {

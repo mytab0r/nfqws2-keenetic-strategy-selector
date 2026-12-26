@@ -68,6 +68,9 @@ SPEC = {
 ## Фаза 2 — вторая
 
 - [ ] 2.1 Ещё задача
+- [ ] 2.2.1 Подзадача атомарная
+      продолжение подзадачи
+- [ ] 2.3 Следующая
 """,
 }
 
@@ -98,6 +101,12 @@ class ParserTests(unittest.TestCase):
             self.assertIn("area:rust", t.labels)
             self.assertTrue(by_key["demo/1.2"].done)
             self.assertEqual(t.milestone, "2.1.0")
+            sub = by_key["demo/2.2.1"]
+            self.assertEqual(sub.kind, "task")
+            self.assertEqual(sub.parent, "demo/2")
+            self.assertIn("продолжение подзадачи", sub.title)
+            self.assertNotIn("2.2.1", by_key["demo/2.1"].title)
+            self.assertEqual(by_key["demo/2.3"].title, "[task] Следующая")
 
     def test_repo_changes_parse(self):
         ents = se.all_entities(ROOT)

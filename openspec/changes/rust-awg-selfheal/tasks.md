@@ -67,13 +67,14 @@ Keenetic — только по отдельной команде владель�
       `restore_clients_with_routing_endpoint_launch`
       (`panel/src/awg_profiles.rs:738`). Тест: панель стартует на «грязном»
       документе и поднимает туннели.
-- [ ] 1.7 Периодический детект (60 с, только чтение) — данные для дашборда;
-      тест на отсутствие побочных эффектов.
+- [ ] 1.7.1 Тимер 60 с, только чтение, в `panel/src/doctor.rs`; `detect(all)` не мутирует ФС.
+      Проверка: тест на отсутствие побочных эффектов (mtime/список файлов до/после).
+- [ ] 1.7.2 Запуск/остановка цикла со стартом панели (`panel/src/doctor.rs`, `panel/src/lib.rs`); тест жизненного цикла (вкл/выкл).
 - [x] 1.8 UI: карточка «Состояние» показывает находки doctor и кнопку
       «Исправить» для `auto`-проверок (`frontend`), `npm test -- --run`.
-- [ ] 1.9 Проверка на живом Keenetic (по команде владельца): панель сама
-      нормализует `awg.json` после искусственно испорченного состояния,
-      туннели поднимаются без ручных действий.
+- [ ] 1.9.1 Панель нормализует `awg.json` после порченого состояния,
+      туннели поднимаются без ручных действий; только по отдельной команде владельца.
+      Тест: сравнение `awg.json` до/после на живом KN-1010.
 
 ## Фаза 2 — перехват и удаление Go
 
@@ -84,51 +85,44 @@ Keenetic — только по отдельной команде владель�
 - [x] 2.2 `engine_order` в настройках + capability-проба для `firmware`/ядра
       (применить параметры, прочитать назад; `EINVAL`/`EOPNOTSUPP` → следующий).
       Тест: проба «не поддерживает» → выбран следующий движок.
-- [ ] 2.3 `awgtun-cli` движком по умолчанию в фиде (mipsel Entware + арх
-      OpenWrt), `amneziawg-go` не стартует без явного `engine_order`.
-      Проверка: `cargo test -p nfqws2-awg-profile`, e2e qemu-стенд OpenWrt.
-- [ ] 2.4 `packaging/install.sh`: удалить `amneziawg-go`, его сокеты и Go-хуки,
-      бэкап в `/opt/root/pre-rust-*`, пользовательские данные не трогать.
-      Тест: `sh -n packaging/install.sh` + прогон установки в chroot/каталог-стенд.
-- [ ] 2.5 Удалить ветки запуска `amneziawg-go` из
-      `awg-profile/src/client/linux/launcher.rs` (и `client/linux.rs`
-      сообщения про go); оставить read-only детектор foreign-движка.
-- [ ] 2.6 Документы: `docs/rust-native.md`, `CHANGELOG.md` — Go-движок больше
-      не поддерживается; порядок движков и миграция.
+- [ ] 2.3.1 `engine_order` по умолчанию не `amneziawg-go` (awgtun или пусто);
+      Go не стартует без явного `engine_order`. Тест: `cargo test -p nfqws2-awg-profile`.
+- [ ] 2.3.2 awgtun-cli в фиде под mipsel/arm: фиксированный commit `738ce7e`, SHA256, ELF-check;
+      файлы: `scripts/build-compact-feed.py`, `.github/workflows/rust-release.yml`, `packaging/compact/deps.sh`;
+      проверка: `python3 scripts/test-compact-feed.py` (команда из CI compact.yml) + проверка SHA256/ELF в скрипте сборки (`rust_release_elf.check_elf`).
+- [ ] 2.4.1 Удалить `amneziawg-go` из `packaging/install.sh` (сокеты и Go-хуки);
+      проверка: `sh -n packaging/install.sh`.
+- [ ] 2.4.2 Бэкап в `/opt/root/pre-rust-*` при удалении, пользовательские данные не трогать;
+      прогон установки в chroot/каталог-стенд.
+- [ ] 2.5.1 Удалить ветки запуска `amneziawg-go` из
+      `awg-profile/src/client/linux/launcher.rs` и сообщения про go из `client/linux.rs`.
+- [ ] 2.5.2 Оставить read-only детектор foreign-движка; тест на подставном раннере.
+- [ ] 2.6.1 `docs/rust-native.md`: Go-движок больше не поддерживается, порядок и миграция.
+- [ ] 2.6.2 `CHANGELOG.md`: запись об отказе от Go-движка.
 
 ## Фаза 3 — merge с прошивкой
 
-- [ ] 3.1 `firmware_link` в модели профиля (аддитивное поле), идентичность по
-      `public_key`, фолбэк endpoint; тесты на коде `firmware.rs`.
-- [ ] 3.2 Импорт `nwgN` → профиль: парсер блока `interface WireguardN` из
-      `ndmc show running-config` (включая `wireguard asc` параметры),
-      `iface_source = firmware`, `client_iface = nwgN`.
-      Тест: реальные конфиги из `router_root` фикстуры → профиль совпадает по
-      ключам/обфускации.
-- [ ] 3.3 Пул адресов: подсеть профиля `/24`, занятые из `ip -o addr show`,
-      `show running-config`, профилей; переаллокация дубликата.
-- [ ] 3.4 Экспорт профиля → `WireguardN`: выбор свободного слота, транзакция
-      `ndmc`, дифф `show running-config`, rollback при ошибке.
-      Тест: подставной раннер (слот занят → следующий; отказ на середине →
-      удаление созданного).
-- [ ] 3.5 API и UI: `GET /api/awg2/firmware/merge` (отчёт: linked/conflicts/
-      importable/exportable), `POST /api/awg2/firmware/import`,
-      `POST /api/awg2/firmware/export` — все с `confirm`. Матрица конфликтов
-      §2.4 design.md.
-- [ ] 3.6 Проверка на живом Keenetic (по команде владельца): импорт `nwg6`/`nwg9`
-      в панель, экспорт одного тестового профиля, дифф `show running-config`.
+- [ ] 3.1.1 Поле `firmware_link` в модели профиля (аддитивное); тесты на `firmware.rs`.
+- [ ] 3.1.2 Идентичность по `public_key`, фолбэк endpoint; тест.
+- [ ] 3.2.1 Парсер блока `interface WireguardN` из `ndmc show running-config` (включая `wireguard asc`).
+- [ ] 3.2.2 `iface_source = firmware`, `client_iface = nwgN`; тест на фикстуре `router_root` (ключи/обфускация совпадают).
+- [ ] 3.3.1 Пул адресов `/24`: занятые из `ip -o addr show`, `show running-config`, профилей.
+- [ ] 3.3.2 Переаллокация дубликата; тест.
+- [ ] 3.4.1 Экспорт профиля → `WireguardN`: выбор свободного слота.
+- [ ] 3.4.2 Транзакция `ndmc`, дифф `show running-config`, rollback при ошибке; тест на подставном раннере.
+- [ ] 3.5.1 `GET /api/awg2/firmware/merge` (отчёт linked/conflicts/importable/exportable), `confirm`.
+- [ ] 3.5.2 `POST /api/awg2/firmware/import` + `POST /api/awg2/firmware/export`, `confirm`; матрица конфликтов §2.4 design.md.
+- [ ] 3.6 (владельца) Проверка на живом Keenetic: импорт `nwg6`/`nwg9` в панель, экспорт тестового профиля, дифф `show running-config`.
 
 ## Фаза 4 — нативный приоритет и финал
 
-- [ ] 4.1 `iface_source`/выбор интерфейса по результату capability-пробы
-      (прошивка понимает профиль → `nwg*`; иначе `awgtun`/`awg*`).
-      Тест: профиль AWG 3.1 на прошивке без поддержки → Rust-движок.
-- [ ] 4.2 Убрать из кода последние упоминания Go как движка
-      (`grep -rn 'amneziawg-go' rust/` — только детектор и docs).
-- [ ] 4.3 Итоговый прогон: `cargo test` (workspace), `clippy -D warnings`,
-      `npm --prefix frontend test -- --run`, qemu-стенд OpenWrt.
-- [ ] 4.4 Обновить `openspec/changes/rust-awg-openwrt/` (ссылки на этот change),
-      `docs/rust-native.md`, `CHANGELOG.md`.
+- [ ] 4.1.1 `iface_source`/выбор интерфейса по результату capability-пробы (прошивка → `nwg*`, иначе `awgtun`/`awg*`).
+- [ ] 4.1.2 Тест: профиль AWG 3.1 на прошивке без поддержки → Rust-движок.
+- [ ] 4.2 Убрать из кода последние упоминания Go как движка (`grep -rn 'amneziawg-go' rust/` — только детектор и docs).
+- [ ] 4.3.1 Итоговый прогон: `cargo test` (workspace), `clippy -D warnings`, `npm --prefix frontend test -- --run`.
+- [ ] 4.3.2 qemu-стенд OpenWrt.
+- [ ] 4.4.1 Обновить `openspec/changes/rust-awg-openwrt/` (ссылки на этот change).
+- [ ] 4.4.2 Обновить `docs/rust-native.md`, `CHANGELOG.md`.
 
 ## Зависимости
 

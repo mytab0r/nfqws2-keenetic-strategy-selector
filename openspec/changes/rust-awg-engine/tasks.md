@@ -36,74 +36,82 @@
 
 ## 2. Rust-движок `rust/awg-engine` (userspace, UAPI)
 
-- [ ] 2.1 Каркас crate `rust/awg-engine`: CLI (`-f`, имя интерфейса,
-      конфиг/UAPI), TUN-устройство, UAPI-сокет в изолированном каталоге
-      движка (не общий с `amneziawg-go`), протокол `get`/`set`/`listen_port`/
-      `fwmark`, zeroize ключей в памяти и запрет их вывода в логи.
-      Проверка: unit-тесты парсера/сериализатора UAPI на фикстурах
-      `amneziawg-go` (peers, allowed-ips, preshared, obf-параметры),
-      тест «приватный ключ не попадает в stderr/журнал».
-- [ ] 2.2 Крипто и транспорт: handshake Noise IKpsk2 и data-транспорт на
-      проверенных крейтах, обфускация AWG (Jc/Jmin/Jmax/S1/S2/H1–H4),
-      таймеры (handshake/rekey/keepalive), переотправка. Без самописной
-      криптографии.
-      Проверка: unit-тесты KDF/обфускации на тестовых векторах и
-      loopback-тест двух экземпляров движка (handshake + ping-эхо через
-      TUN в netns/на хосте без роутера).
-- [ ] 2.3 Интеграция в панель: `Runtime::new` получает путь к
-      `n2s-awg-engine` из ресурсов сборки; `launcher`/install/archive
-      принимают Rust-движок и больше не требуют `amneziawg-go`
-      (`rust/panel/src/awg_profiles/install.rs:43`,
+- [ ] 2.1.1 Создать `rust/awg-engine/Cargo.toml` + `src/main.rs`: CLI с `-f`
+      (конфиг), имя интерфейса, UAPI-сокет в изолированном каталоге движка;
+      проверка: `cargo build -p n2s-awg-engine` и
+      `target/debug/n2s-awg-engine --help` с кодом 0.
+- [ ] 2.1.2 `src/tun.rs` + `src/uapi.rs`: TUN-устройство, UAPI-сокет в
+      изолированном каталоге, протокол `get`/`set`/`listen_port`/`fwmark`;
+      проверка: unit-тесты парсера/сериализатора UAPI на фикстурах
+      `amneziawg-go` (`rust/awg-engine/tests/uapi.rs`).
+- [ ] 2.1.3 Zeroize ключей в памяти и запрет вывода ключей в логи
+      (`src/zeroize.rs`, логирование без ключей); проверка: тест
+      «приватный ключ не попадает в stderr/журнал».
+- [ ] 2.2.1 Handshake Noise IKpsk2 + обфускация AWG (Jc/Jmin/Jmax/S1/S2/H1–H4)
+      на проверенных крейтах, без самописной криптографии; проверка:
+      unit-тесты KDF/обфускации на тестовых векторах
+      (`rust/awg-engine/tests/crypto.rs`).
+- [ ] 2.2.2 Data-транспорт, таймеры (handshake/rekey/keepalive),
+      переотправка; проверка: loopback-тест двух экземпляров движка
+      (handshake + ping-эхо через TUN в netns)
+      (`rust/awg-engine/tests/transport.rs`).
+- [ ] 2.3.1 `Runtime::new` получает путь к `n2s-awg-engine` из ресурсов
+      сборки; `launcher`/install/archive принимают Rust-движок и не требуют
+      `amneziawg-go` (`rust/panel/src/awg_profiles/install.rs:43`,
       `rust/awg-profile/src/client/linux/launcher.rs:79`,
       `rust/panel/src/http.rs:99`, `rust/panel/src/cli.rs:24`,
-      `rust/panel/src/dnsserver/http.rs:84`). Ошибка при отсутствии артефакта
-      — явная, со ссылкой на сборку под арку.
-      Проверка: unit на подставном `Runner` — launcher запускает
-      `n2s-awg-engine` с `-f`, не ищет `amneziawg-go`; старые пути и
-      сообщения покрыты тестами отказа.
-- [ ] 2.4 Изоляция интерфейсов: перед созданием `awgN` проверять
-      `/sys/class/net` (фикстура), занятость сокета и маркер владельца;
-      чужой (kernel/прошивочный/старый) интерфейс или сокет → явная
+      `rust/panel/src/dnsserver/http.rs:84`); проверка: unit на подставном
+      `Runner` — launcher запускает `n2s-awg-engine` с `-f`, не ищет
+      `amneziawg-go`.
+- [ ] 2.3.2 Ошибка при отсутствии артефакта — явная, со ссылкой на сборку
+      под арку; старые пути и сообщения покрыты тестами отказа; проверка:
+      unit-тесты отказа (mock `Runner`, отсутствующий бинарь → ошибка со
+      ссылкой на сборку).
+- [ ] 2.4.1 Перед созданием `awgN` проверять `/sys/class/net` (фикстура),
+      занятость сокета и маркер владельца; чужой/занятый интерфейс → явная
       ошибка, без удаления и без перепривязки; `nwg*` движок не трогает
-      никогда.
-      Проверка: unit-тесты `engine_refuses_foreign_interface`,
-      `engine_skips_occupied_name` на временном sysfs + mock `Runner`;
-      симметричный тест, что `NativeFirmware`-режим не вызывает запуск
-      движка.
-- [ ] 2.5 Кросс-сборка и упаковка `n2s-awg-engine` под
-      `aarch64`/`armv7`/`mipsel` (те же условия, что для `awgtun-cli` в
-      `rust-awg-openwrt` 2.4: фиксированный commit, SHA256, ELF-check),
-      включение в compact-сборку и preflight. `mips` — по факту сборки;
-      отсутствие артефакта — явная ошибка выбора движка.
-      Проверка: CI-шаг сборки + тест preflight с mock `Runner` на наличии/
-      отсутствии бинаря.
+      никогда; проверка: unit-тесты `engine_refuses_foreign_interface`,
+      `engine_skips_occupied_name` на временном sysfs + mock `Runner`
+      (`rust/awg-engine/tests/iface.rs`).
+- [ ] 2.4.2 Симметричный тест: `NativeFirmware`-режим не вызывает запуск
+      движка; проверка: unit-тест, launcher не вызван (mock Runner:
+      ожидаемый набор команд пуст).
+- [ ] 2.5.1 Кросс-сборка `n2s-awg-engine` под `aarch64`/`armv7`/`mipsel` с
+      фиксированным commit, SHA256, ELF-check; проверка: CI-шаг сборки +
+      тест preflight с mock `Runner` на наличии бинаря.
+- [ ] 2.5.2 Включение в compact-сборку и preflight; отсутствие артефакта —
+      явная ошибка выбора движка; проверка: тест preflight с mock `Runner`
+      на отсутствии бинаря → ошибка выбора движка.
 
 ## 3. Нативный путь Keenetic (первый в приоритете)
 
-- [ ] 3.1 В `select_engine` и `Runtime` закрепить: при пригодном нативном
-      пути панель использует `nwg*` прошивки, Rust-движок не стартует,
-      `awg*` не создаётся, конфликт имени с `nwg*`/kernel — ошибка выбора,
-      а не тихий fallback.
-      Проверка: unit «detected ndm+xt_WGOBFS → engine=native-firmware,
-      launcher не вызван (mock Runner: ожидаемый набор команд пуст)» +
-      тест `awg_profiles`, что API показывает выбранный движок.
-- [ ] 3.2 Совместимость с kernel-режимом `kmod-amneziawg` из
-      `rust-awg-openwrt` (2.2–2.3): если модуль есть и профиль поддержан —
-      `KernelModule`, без запуска userspace; при `EINVAL`/`EOPNOTSUPP` —
-      выбор `RustUserspace` (при наличии артефакта) или явная ошибка.
-      Проверка: unit на mock `Runner` с фикстурой `awg set` rc≠0 →
+- [ ] 3.1.1 В `select_engine` и `Runtime`: при пригодном нативном пути
+      панель использует `nwg*`, Rust-движок не стартует, `awg*` не
+      создаётся; проверка: unit «detected ndm+xt_WGOBFS →
+      engine=native-firmware, launcher не вызван (mock Runner: пустой набор
+      команд)» + тест `awg_profiles`, что API показывает выбранный движок.
+- [ ] 3.1.2 Конфликт имени с `nwg*`/kernel — ошибка выбора, а не тихий
+      fallback; проверка: unit-тест на mock `Runner` с конфликтом имени →
+      ошибка выбора движка.
+- [ ] 3.2.1 Совместимость с `kmod-amneziawg`: модуль есть и профиль
+      поддерживается → `KernelModule` без userspace; проверка: unit на
+      mock `Runner` с фикстурой `awg set` rc=0 → `KernelModule`.
+- [ ] 3.2.2 При `EINVAL`/`EOPNOTSUPP` — выбор `RustUserspace` (при
+      артефакте) или явная ошибка; без артефакта → `None` с причиной;
+      проверка: unit на mock `Runner` с фикстурой `awg set` rc≠0 →
       `RustUserspace`; без артефакта → `None` с причиной.
 
 ## 4. Стыковка с mihomo (после стабильного движка)
 
-- [ ] 4.1 Точка интеграции для `openspec/changes/mihomo-rust/`: маршрут
+- [ ] 4.1.1 Точка интеграции для `openspec/changes/mihomo-rust/`: маршрут
       target mihomo и `nwg*`/`awg*`/Rust-движок не занимают один интерфейс
-      и одну таблицу; конфликт — явная ошибка плана маршрутизации.
-      Проверка: unit-тест плана маршрутизации (mihomo + AWG одновременно,
-      конфликт имени) на mock `Runner`.
-- [ ] 4.2 Документация и UI: в статусе показать движок и причину выбора,
-      в `docs/contracts.md` зафиксировать матрицу «платформа/натив/ядро →
-      движок». Проверка: ревью контрактов + тест статуса роутера.
+      и одну таблицу; проверка: unit-тест плана маршрутизации (mihomo +
+      AWG одновременно) на mock `Runner`.
+- [ ] 4.1.2 Конфликт интерфейса/таблицы — явная ошибка плана маршрутизации;
+      проверка: unit-тест конфликта имени/таблицы → ошибка плана.
+- [ ] 4.2.1 Документация и UI: в статусе показать движок и причину выбора,
+      в `docs/contracts.md` матрица «платформа/натив/ядро → движок»;
+      проверка: ревью контрактов + тест статуса роутера.
 
 ## 5. WARP probe parity (Go → Rust)
 

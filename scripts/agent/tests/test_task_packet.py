@@ -42,7 +42,23 @@ class AllowedPaths(unittest.TestCase):
     def test_default_unchanged(self):
         p = tp.allowed_paths({"id": "openspec.next.rust-awg-engine.2-1",
                               "where": "openspec/changes/rust-awg-engine/tasks.md:39"})
-        self.assertEqual(p, "rust/, frontend/src/, openspec/changes/rust-awg-engine/, CHANGELOG.md")
+        self.assertEqual(p, "rust/, frontend/src/, openspec/changes/rust-awg-engine/, "
+                            "packaging/, scripts/, .github/workflows/, docs/, CHANGELOG.md")
+
+    def test_default_allows_packaging_scripts_ci_docs(self):
+        p = tp.allowed_paths({"id": "openspec.next.rust-awg-selfheal.2-4",
+                              "where": "openspec/changes/rust-awg-selfheal/tasks.md:91"})
+        self.assertIn("packaging/", p)
+        self.assertIn("scripts/", p)
+        self.assertIn(".github/workflows/", p)
+        self.assertIn("docs/", p)
+        self.assertIn("CHANGELOG.md", p)
+
+    def test_extra_paths_prefixed(self):
+        p = tp.allowed_paths({"id": "openspec.next.bug-reporting.2-3",
+                              "where": "openspec/changes/bug-reporting/tasks.md:7"})
+        self.assertTrue(p.startswith("rust/, frontend/, "))
+        self.assertIn(".github/workflows/", p)
 
     def test_non_openspec_uses_where(self):
         self.assertEqual(tp.allowed_paths({"id": "x", "where": "docs/a.md:1"}), "docs/a.md")

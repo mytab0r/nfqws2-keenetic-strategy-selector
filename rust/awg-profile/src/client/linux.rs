@@ -20,7 +20,7 @@ use std::{
 };
 
 /// Type alias for the complex pinned route type to reduce clippy::type_complexity
-type PinnedRoute = Arc<Mutex<Option<(IpAddr, Option<IpAddr>, String)>>>;
+type PinnedRoute = Arc<Mutex<Option<(IpAddr, Option<IpAddr>, String, bool)>>>;
 
 fn call(program: &str, args: &[&str]) -> io::Result<String> {
     System.run(program, args, Instant::now() + Duration::from_secs(4))
@@ -344,6 +344,14 @@ impl Tunnel for Owner {
     fn warp_endpoint(&self) -> Option<String> {
         self.warp_endpoint.clone()
     }
+    fn rotate_warp_endpoint(
+        &mut self,
+        db: &Store,
+        doc: &serde_json::Value,
+        spec: &Spec,
+    ) -> io::Result<Option<String>> {
+        rotate_warp_endpoint_live(self, db, doc, spec)
+    }
     fn detach(&mut self) -> io::Result<()> {
         if self.temporary.is_some() {
             return self.stop();
@@ -391,8 +399,10 @@ impl Tunnel for Owner {
             drop(self.temporary.take());
         }
         // Clean up pinned endpoint route on stop
-        if let Ok(Some((ip, gw, dev))) = self.pinned_route.lock().map(|mut g| g.take()) {
-            let _ = del_endpoint_route(ip, gw, &dev);
+        if let Ok(Some((ip, gw, dev, added))) = self.pinned_route.lock().map(|mut g| g.take()) {
+            if added {
+                let _ = del_endpoint_route(ip, gw, &dev);
+            }
         }
         terminate_receipt(&self.root, &self.socket, r)?;
         if let Some(n) = &self.nested {
@@ -1840,6 +1850,52 @@ impl EndpointRouteGuard {
     }
 }
 
+fn apply_warp_endpoint(socket: &Path, pid: u32, conf: &str, addr: SocketAddr) -> io::Result<()> {
+    let message = uapi_message(conf, addr)?;
+    let since = crate::now();
+    let response = request(
+        socket,
+        message.as_bytes(),
+        Duration::from_secs(3),
+        Some(pid),
+    )
+    .map_err(|e| invalid(&format!("{addr}: uapi: {e}")))?;
+    if response != b"errno=0\n\n" {
+        return Err(invalid(&format!(
+            "{addr}: reject {}",
+            String::from_utf8_lossy(&response).trim()
+        )));
+    }
+    let deadline = Instant::now() + Duration::from_millis(1800);
+    let mut observed = (None, 0u64);
+    loop {
+        thread::sleep(Duration::from_millis(180));
+        if let Ok(response) = request(socket, b"get=1\n\n", Duration::from_millis(700), Some(pid)) {
+            let text = String::from_utf8_lossy(&response);
+            let endpoint = text
+                .lines()
+                .find_map(|line| line.strip_prefix("endpoint="))
+                .and_then(|value| value.parse::<SocketAddr>().ok());
+            let handshake = text
+                .lines()
+                .find_map(|line| line.strip_prefix("last_handshake_time_sec="))
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            observed = (endpoint, handshake);
+            if endpoint == Some(addr) && handshake >= since && handshake > 0 {
+                return Ok(());
+            }
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+    }
+    Err(invalid(&format!(
+        "{addr}: no fresh handshake endpoint={:?} hs={} since={since}",
+        observed.0, observed.1
+    )))
+}
+
 pub(super) fn probe_warp_endpoint(
     spec: &Spec,
     socket: &Path,
@@ -1870,71 +1926,200 @@ pub(super) fn probe_warp_endpoint(
             }
         };
         attempts += 1;
-        let message = uapi_message(&spec.conf, addr)?;
-        let since = crate::now();
-        let response = match request(
-            socket,
-            message.as_bytes(),
-            Duration::from_secs(3),
-            Some(pid),
-        ) {
-            Ok(response) => response,
-            Err(e) => {
-                failures.push(format!("{addr}: uapi: {e}"));
-                continue; // RAII guard cleans up
-            }
-        };
-        if response != b"errno=0\n\n" {
-            failures.push(format!(
-                "{addr}: reject {}",
-                String::from_utf8_lossy(&response).trim()
-            ));
-            continue; // RAII guard cleans up
+        if let Err(e) = apply_warp_endpoint(socket, pid, &spec.conf, addr) {
+            failures.push(e.to_string());
+            continue;
         }
-        let deadline = Instant::now() + Duration::from_millis(1800);
-        let mut observed = (None, 0u64);
-        loop {
-            thread::sleep(Duration::from_millis(180));
-            if let Ok(response) =
-                request(socket, b"get=1\n\n", Duration::from_millis(700), Some(pid))
-            {
-                let text = String::from_utf8_lossy(&response);
-                let endpoint = text
-                    .lines()
-                    .find_map(|line| line.strip_prefix("endpoint="))
-                    .and_then(|value| value.parse::<SocketAddr>().ok());
-                let handshake = text
-                    .lines()
-                    .find_map(|line| line.strip_prefix("last_handshake_time_sec="))
-                    .and_then(|value| value.parse::<u64>().ok())
-                    .unwrap_or(0);
-                observed = (endpoint, handshake);
-                if endpoint == Some(addr) && handshake >= since && handshake > 0 {
-                    eprintln!("WARP endpoint selected: {addr}");
-                    if let Some(guard) = route_guard {
-                        // Store pinned route in Owner for cleanup on stop/endpoint change
-                        let mut pr = pinned_route.lock().unwrap();
-                        *pr = Some((addr.ip(), guard.gw, guard.dev.clone()));
-                        guard.keep_pinned(); // keep /32 route for tunnel lifetime
-                    }
-                    return Ok(addr.to_string());
-                }
-            }
-            if Instant::now() >= deadline {
-                break;
-            }
+        eprintln!("WARP endpoint selected: {addr}");
+        if let Some(guard) = route_guard {
+            let added = guard.added_by_us;
+            let (ip, gw, dev) = (guard.ip, guard.gw, guard.dev.clone());
+            guard.keep_pinned(); // keep /32 route for tunnel lifetime
+            let mut pr = pinned_route.lock().unwrap();
+            *pr = Some((ip, gw, dev, added));
         }
-        // RAII guard cleans up on timeout
-        failures.push(format!(
-            "{addr}: no handshake endpoint={:?} hs={} since={since}",
-            observed.0, observed.1
-        ));
+        return Ok(addr.to_string());
     }
     let detail = failures.join("; ");
     Err(invalid(&format!(
         "WARP endpoint: no fresh handshake after {attempts} probes: {detail}"
     )))
 }
+
+fn canonical_warp_endpoint(endpoint: &str) -> Option<String> {
+    super::normalize_warp_endpoint(endpoint)
+        .map(|(host, port)| super::join_warp_endpoint(&host, port))
+}
+
+fn restore_warp_endpoint(
+    owner: &Owner,
+    spec: &Spec,
+    old: Option<SocketAddr>,
+    route_guard: &mut Option<EndpointRouteGuard>,
+) -> io::Result<()> {
+    let old =
+        old.ok_or_else(|| invalid("не удалось определить прежний WARP endpoint для возврата"))?;
+    match apply_warp_endpoint(&owner.socket, owner.pid, &spec.conf, old) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            if let Some(guard) = route_guard.take() {
+                let added = guard.added_by_us;
+                let (ip, gw, dev) = (guard.ip, guard.gw, guard.dev.clone());
+                guard.keep_pinned();
+                *owner.pinned_route.lock().unwrap() = Some((ip, gw, dev, added));
+            }
+            Err(error)
+        }
+    }
+}
+
+fn rotate_warp_endpoint_live(
+    owner: &mut Owner,
+    db: &Store,
+    doc: &serde_json::Value,
+    spec: &Spec,
+) -> io::Result<Option<String>> {
+    if owner.temporary.is_some() || owner.nested.is_some() || spec.outer.is_some() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let current = owner
+        .warp_endpoint
+        .as_deref()
+        .unwrap_or(spec.endpoint.as_str())
+        .trim()
+        .to_owned();
+    let current_key = canonical_warp_endpoint(&current);
+    let old_port = super::normalize_warp_endpoint(&current)
+        .map(|(_, port)| port)
+        .unwrap_or(2408);
+    let old_route = owner.pinned_route.lock().unwrap().clone();
+    let old_addr = resolve_endpoint(&current).ok();
+    let old_endpoint = old_route
+        .as_ref()
+        .map(|(ip, _, _, _)| {
+            SocketAddr::new(*ip, old_addr.map(|addr| addr.port()).unwrap_or(old_port))
+        })
+        .or(old_addr);
+    let mut failures = Vec::new();
+    let mut attempts = 0usize;
+    let candidates =
+        super::prioritize_warp_endpoints(&current, super::known_warp_endpoints(doc), Vec::new());
+    for candidate in candidates {
+        if attempts >= 4 {
+            break;
+        }
+        if canonical_warp_endpoint(&candidate).as_deref() == current_key.as_deref() {
+            continue;
+        }
+        let addr = match resolve_endpoint(&candidate) {
+            Ok(addr) => addr,
+            Err(e) => {
+                failures.push(format!("{candidate}: resolve: {e}"));
+                continue;
+            }
+        };
+        if old_addr == Some(addr) || old_endpoint == Some(addr) {
+            continue;
+        }
+        let mut route_guard = match add_endpoint_route(addr.ip(), &spec.iface) {
+            Ok(Some((gw, dev, added_by_us))) => {
+                Some(EndpointRouteGuard::new(addr.ip(), gw, dev, added_by_us))
+            }
+            Ok(None) => None,
+            Err(e) => {
+                failures.push(format!("{addr}: route pin: {e}"));
+                continue;
+            }
+        };
+        attempts += 1;
+        if let Err(e) = apply_warp_endpoint(&owner.socket, owner.pid, &spec.conf, addr) {
+            failures.push(e.to_string());
+            continue;
+        }
+        let selected = addr.to_string();
+        let new_conf = match super::set_conf_endpoint(&spec.conf, &selected) {
+            Ok(conf) => conf,
+            Err(e) => {
+                let rollback = restore_warp_endpoint(owner, spec, old_endpoint, &mut route_guard);
+                return Err(match rollback {
+                    Ok(()) => e,
+                    Err(rollback) => {
+                        io::Error::other(format!("{e}. Возврат прежнего WARP endpoint: {rollback}"))
+                    }
+                });
+            }
+        };
+        if let Err(e) = super::persist_warp_endpoint(db, &spec.id, &spec.endpoint, &selected) {
+            let rollback = restore_warp_endpoint(owner, spec, old_endpoint, &mut route_guard);
+            return Err(match rollback {
+                Ok(()) => e,
+                Err(rollback) => {
+                    io::Error::other(format!("{e}. Возврат прежнего WARP endpoint: {rollback}"))
+                }
+            });
+        }
+        if let Some(proof) = owner.proof.as_mut() {
+            if let Err(e) = proof.update_config(&owner.socket, &new_conf) {
+                let db_rollback =
+                    super::persist_warp_endpoint(db, &spec.id, &selected, &spec.endpoint);
+                let rollback = restore_warp_endpoint(owner, spec, old_endpoint, &mut route_guard);
+                return Err(io::Error::other(format!(
+                    "{e}; откат конфига: {:?}; откат endpoint: {rollback:?}",
+                    db_rollback.err()
+                )));
+            }
+        }
+        let same_ip = old_route
+            .as_ref()
+            .is_some_and(|(ip, _, _, _)| *ip == addr.ip());
+        if let Some(guard) = route_guard {
+            let added = guard.added_by_us;
+            let (ip, gw, dev) = (guard.ip, guard.gw, guard.dev.clone());
+            let keep_added = if same_ip {
+                old_route.as_ref().is_some_and(|r| r.3) || added
+            } else {
+                added
+            };
+            guard.keep_pinned();
+            if !same_ip {
+                if let Some((old_ip, old_gw, old_dev, old_added)) = old_route {
+                    if old_added {
+                        let _ = del_endpoint_route(old_ip, old_gw, &old_dev);
+                    }
+                }
+            }
+            *owner.pinned_route.lock().unwrap() = Some((ip, gw, dev, keep_added));
+        } else if !same_ip {
+            if let Some((old_ip, old_gw, old_dev, old_added)) = old_route {
+                if old_added {
+                    let _ = del_endpoint_route(old_ip, old_gw, &old_dev);
+                }
+            }
+            *owner.pinned_route.lock().unwrap() = None;
+        }
+        owner.warp_endpoint = Some(selected.clone());
+        return Ok(Some(selected));
+    }
+    let rollback = if attempts == 0 {
+        Ok(())
+    } else if let Some(old) = old_endpoint {
+        apply_warp_endpoint(&owner.socket, owner.pid, &spec.conf, old)
+    } else {
+        Err(invalid(
+            "не удалось определить прежний WARP endpoint для возврата",
+        ))
+    };
+    let detail = failures.join("; ");
+    Err(match rollback {
+        Ok(()) => invalid(&format!(
+            "WARP endpoint не заменён после {attempts} попыток: {detail}"
+        )),
+        Err(rollback) => invalid(&format!(
+            "WARP endpoint не заменён после {attempts} попыток: {detail}; возврат прежнего endpoint: {rollback}"
+        )),
+    })
+}
+
 pub(super) fn start(
     runtime: &Runtime,
     spec: Spec,

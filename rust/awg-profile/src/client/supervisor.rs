@@ -420,6 +420,16 @@ impl PeerTiming {
         }
     }
 }
+const SERVICE_COUNT: usize = connection_check::SERVICE_TARGETS.len();
+const SERVICE_PROBE_INTERVAL: u64 = 15;
+const SERVICE_FAILURE_THRESHOLD: u8 = 2;
+const SERVICE_RETRY_AFTER_ERROR: u64 = 60;
+
+struct ServiceJob {
+    index: usize,
+    result: std::sync::mpsc::Receiver<io::Result<()>>,
+}
+
 #[derive(Default)]
 pub(super) struct Recovery {
     pub(super) nested: nested_policy::State,
@@ -445,7 +455,208 @@ pub(super) struct Recovery {
     error: String,
     named_ticket: Option<std::sync::Arc<()>>,
     named_hint: Option<named_reconnect::NamedLookupHint>,
+    service_at: u64,
+    service_index: usize,
+    service_failures: [u8; SERVICE_COUNT],
+    service_job: Option<ServiceJob>,
 }
+fn warp_service_enabled(row: &Value) -> bool {
+    let client = &row["config"]["client"];
+    let backups = &client["endpoint_backups"];
+    crate::view::warp(&row["config"])
+        && (backups.is_null() || backups.as_array().is_some_and(Vec::is_empty))
+        && client["double_tunnel_mode"] != "permanent"
+        && s(client, "double_tunnel_id").is_empty()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn warp_service_health(
+    db: &Store,
+    doc: &Value,
+    row: &Value,
+    iface: &str,
+    tunnel: &mut dyn Tunnel,
+    r: &mut Recovery,
+    fingerprint: &mut [u8; 32],
+    now: u64,
+) -> Option<String> {
+    if let Some(job) = r.service_job.as_ref() {
+        use std::sync::mpsc::TryRecvError;
+        let index = job.index;
+        let result = match job.result.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Err(io::Error::other(
+                "поток проверки сервиса WARP завершился без результата",
+            )),
+        };
+        r.service_job = None;
+        return warp_service_result(
+            db,
+            doc,
+            row,
+            iface,
+            tunnel,
+            r,
+            fingerprint,
+            now,
+            index,
+            result,
+        );
+    }
+    if now < r.service_at {
+        return None;
+    }
+    let index = r.service_index % SERVICE_COUNT;
+    r.service_index = (index + 1) % SERVICE_COUNT;
+    r.service_at = now + SERVICE_PROBE_INTERVAL;
+    let iface_owned = iface.to_owned();
+    let target = connection_check::SERVICE_TARGETS[index];
+    let (tx, result) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("n2s-warp-probe".into())
+        .spawn(move || {
+            let _ = tx.send(connection_check::probe_service(&iface_owned, &target, None));
+        });
+    if let Err(e) = spawned {
+        return warp_service_result(
+            db,
+            doc,
+            row,
+            iface,
+            tunnel,
+            r,
+            fingerprint,
+            now,
+            index,
+            Err(io::Error::other(format!(
+                "не удалось запустить проверку сервиса WARP: {e}"
+            ))),
+        );
+    }
+    r.service_job = Some(ServiceJob { index, result });
+    None
+}
+
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+fn warp_service_health_with(
+    db: &Store,
+    doc: &Value,
+    row: &Value,
+    iface: &str,
+    tunnel: &mut dyn Tunnel,
+    r: &mut Recovery,
+    fingerprint: &mut [u8; 32],
+    now: u64,
+    probe: impl FnOnce(&connection_check::Service) -> io::Result<()>,
+) -> Option<String> {
+    if now < r.service_at {
+        return None;
+    }
+    let index = r.service_index % SERVICE_COUNT;
+    let target = &connection_check::SERVICE_TARGETS[index];
+    let result = probe(target);
+    r.service_index = (index + 1) % SERVICE_COUNT;
+    warp_service_result(
+        db,
+        doc,
+        row,
+        iface,
+        tunnel,
+        r,
+        fingerprint,
+        now,
+        index,
+        result,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn warp_service_result(
+    db: &Store,
+    doc: &Value,
+    row: &Value,
+    iface: &str,
+    tunnel: &mut dyn Tunnel,
+    r: &mut Recovery,
+    fingerprint: &mut [u8; 32],
+    now: u64,
+    index: usize,
+    result: io::Result<()>,
+) -> Option<String> {
+    let target = &connection_check::SERVICE_TARGETS[index];
+    if result.is_ok() {
+        r.service_failures[index] = 0;
+        r.service_at = now + SERVICE_PROBE_INTERVAL;
+        return None;
+    }
+    let error = result.unwrap_err();
+    r.service_failures[index] = r.service_failures[index].saturating_add(1);
+    if r.service_failures[index] < SERVICE_FAILURE_THRESHOLD {
+        r.service_at = now + SERVICE_PROBE_INTERVAL;
+        return None;
+    }
+    let spec = match specification(doc, row) {
+        Ok(spec) => spec,
+        Err(e) => {
+            r.service_failures[index] = 0;
+            r.service_at = now + SERVICE_PROBE_INTERVAL;
+            return Some(format!(
+                "{iface}: не удалось подготовить профиль WARP для замены endpoint: {e}"
+            ));
+        }
+    };
+    if spec.iface != iface
+        || Sha256::digest(spec.conf.as_bytes()).as_slice() != *fingerprint
+        || !spec.warp_probe
+    {
+        r.service_failures[index] = 0;
+        r.service_at = now + SERVICE_PROBE_INTERVAL;
+        return None;
+    }
+    match tunnel.rotate_warp_endpoint(db, doc, &spec) {
+        Ok(Some(selected)) => {
+            match set_conf_endpoint(&spec.conf, &selected) {
+                Ok(conf) => *fingerprint = Sha256::digest(conf.as_bytes()).into(),
+                Err(e) => {
+                    r.service_failures[index] = 0;
+                    r.service_at = now + SERVICE_RETRY_AFTER_ERROR;
+                    r.error = e.to_string();
+                    return Some(format!(
+                        "{iface}: endpoint заменён на {selected}, но конфигурация не обновлена: {e}"
+                    ));
+                }
+            }
+            r.candidate = selected.clone();
+            r.service_failures = [0; SERVICE_COUNT];
+            r.service_at = now + SERVICE_PROBE_INTERVAL;
+            r.error.clear();
+            Some(format!(
+                "{iface}: сбой сервиса {} через WARP ({error}); endpoint заменён на {selected}",
+                target.name
+            ))
+        }
+        Ok(None) => {
+            r.service_failures[index] = 0;
+            r.service_at = now + SERVICE_PROBE_INTERVAL;
+            Some(format!(
+                "{iface}: сбой сервиса {} через WARP ({error}); замена endpoint не потребовалась",
+                target.name
+            ))
+        }
+        Err(e) => {
+            r.service_failures[index] = 0;
+            r.service_at = now + SERVICE_RETRY_AFTER_ERROR;
+            r.error = e.to_string();
+            Some(format!(
+                "{iface}: сбой сервиса {} через WARP ({error}); замена endpoint не удалась: {e}",
+                target.name
+            ))
+        }
+    }
+}
+
 #[derive(PartialEq, Eq, Debug)]
 enum Action {
     Wait,
@@ -566,6 +777,14 @@ impl Recovery {
                     .saturating_sub(expected.saturating_sub(*timestamp))
                     .max(1);
             }
+        }
+        if self.service_at > 0 {
+            self.service_at = if now >= expected {
+                self.service_at.saturating_add(now - expected)
+            } else {
+                self.service_at.saturating_sub(expected - now)
+            }
+            .max(1);
         }
     }
     // Returns true while the TUN has sustained outbound demand without
@@ -1271,7 +1490,30 @@ impl Runtime {
                 events.push(format!("{}: начата проверка соединения", m.iface));
             }
             match action {
-                Action::Wait => continue,
+                Action::Wait => {
+                    if alive
+                        && r.since == 0
+                        && r.recent(now)
+                        && !r.probe_sent
+                        && row["config"]["enabled"] == true
+                        && row["config"]["client"]["enabled"] == true
+                        && warp_service_enabled(row)
+                    {
+                        if let Some(event) = warp_service_health(
+                            db,
+                            &doc,
+                            row,
+                            &m.iface,
+                            m.tunnel.as_mut(),
+                            r,
+                            &mut m.fingerprint,
+                            now,
+                        ) {
+                            events.push(event);
+                        }
+                    }
+                    continue;
+                }
                 Action::Probe => {
                     let result = match transport {
                         Some((refresh, inherited)) => inherited.prepare_probe(
@@ -2312,15 +2554,19 @@ mod tests {
             timing,
             ..Default::default()
         };
+        r.service_at = 1000;
         let tick = Instant::now();
         let live = sample(1000, 50, 10);
         r.adjust_clock(1000, tick);
         assert_eq!(r.observe(1000, true, Some(&live), &settings), Action::Wait);
+        r.service_at = 1015;
         let wall = 7000;
         r.adjust_clock(wall, tick + std::time::Duration::from_secs(5));
+        assert_eq!(r.service_at, 7010);
         assert_eq!(r.observe(wall, true, Some(&live), &settings), Action::Wait);
         assert_eq!(r.healthy_at, wall - 5);
         r.adjust_clock(200, tick + std::time::Duration::from_secs(10));
+        assert_eq!(r.service_at, 205);
         assert_eq!(r.observe(200, true, Some(&live), &settings), Action::Wait);
         let mut received = sample(1000, 55, 12);
         assert_eq!(
@@ -2699,5 +2945,84 @@ mod tests {
         assert_eq!(r.candidate, pool[0]);
         r.attempted(4200, &Err(invalid("unavailable")));
         assert_eq!(r.retry_at(&settings), 4290);
+    }
+
+    #[test]
+    fn warp_service_failures_trigger_endpoint_rotation_after_threshold() {
+        struct RotatingTunnel {
+            rotations: usize,
+        }
+        impl Tunnel for RotatingTunnel {
+            fn alive(&mut self) -> bool {
+                true
+            }
+            fn stop(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn probe(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn snapshot(&self) -> io::Result<Value> {
+                Ok(json!({"running":true}))
+            }
+            fn rotate_warp_endpoint(
+                &mut self,
+                _: &Store,
+                _: &Value,
+                _: &Spec,
+            ) -> io::Result<Option<String>> {
+                self.rotations += 1;
+                Ok(Some("162.159.193.11:2408".into()))
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let db = Store::open(dir.path()).unwrap();
+        crate::import(&db, &crate::tests::input(), "warp").unwrap();
+        edit_document(&db, |doc| {
+            for server in doc["servers"].as_array_mut().unwrap() {
+                for key in ["config", "applied_config"] {
+                    if server[key].is_object() {
+                        server[key]["endpoint"] = json!("162.159.193.10:2408");
+                        server[key]["warp_standard"] = json!(true);
+                        server[key]["client"]["endpoint_backups"] = json!([]);
+                    }
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        let doc = read(&db).unwrap();
+        let id = doc["active_id"].as_str().unwrap().to_owned();
+        let row = find(&doc, &id).unwrap().clone();
+        assert!(warp_service_enabled(&row));
+        let spec = specification(&doc, &row).unwrap();
+        let iface = spec.iface.clone();
+        let mut fingerprint: [u8; 32] = Sha256::digest(spec.conf.as_bytes()).into();
+        let mut recovery = Recovery::default();
+        let mut tunnel = RotatingTunnel { rotations: 0 };
+        let mut event = None;
+        for step in 0..=(SERVICE_COUNT as u64) {
+            let observed = warp_service_health_with(
+                &db,
+                &doc,
+                &row,
+                &iface,
+                &mut tunnel,
+                &mut recovery,
+                &mut fingerprint,
+                10 + SERVICE_PROBE_INTERVAL * step,
+                |_| Err(io::Error::other("blocked")),
+            );
+            if step < SERVICE_COUNT as u64 {
+                assert!(observed.is_none());
+            } else {
+                event = observed;
+            }
+        }
+        let event = event.unwrap();
+        assert!(event.contains("endpoint заменён"), "{event}");
+        assert_eq!(tunnel.rotations, 1);
+        assert_eq!(recovery.candidate, "162.159.193.11:2408");
+        assert_eq!(recovery.service_failures, [0; SERVICE_COUNT]);
     }
 }

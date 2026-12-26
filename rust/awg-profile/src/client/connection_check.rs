@@ -9,6 +9,36 @@ mod probe;
 
 const PERMANENT_WAIT: &str = "постоянный двойной туннель ожидает внешнее подключение";
 
+#[derive(Clone, Copy)]
+pub(super) struct Service {
+    pub(super) name: &'static str,
+    host: &'static str,
+    path: &'static str,
+}
+
+pub(super) const SERVICE_TARGETS: [Service; 4] = [
+    Service {
+        name: "youtube",
+        host: "www.youtube.com",
+        path: "/",
+    },
+    Service {
+        name: "telegram",
+        host: "api.telegram.org",
+        path: "/",
+    },
+    Service {
+        name: "discord",
+        host: "discord.com",
+        path: "/",
+    },
+    Service {
+        name: "instagram",
+        host: "www.instagram.com",
+        path: "/",
+    },
+];
+
 fn checked(before: &Value, after: &Value, nested_verified: bool) -> bool {
     let num = |v: &Value, k: &str| v[k].as_u64().unwrap_or(0);
     let connected =
@@ -67,6 +97,21 @@ pub(super) fn outgoing_ip(iface: &str) -> io::Result<IpAddr> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = iface;
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+pub(super) fn probe_service(
+    iface: &str,
+    service: &Service,
+    cancel: Option<&AtomicBool>,
+) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        probe::service(iface, service, cancel)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (iface, service, cancel);
         Err(io::ErrorKind::Unsupported.into())
     }
 }

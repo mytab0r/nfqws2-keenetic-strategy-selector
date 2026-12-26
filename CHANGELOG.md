@@ -123,6 +123,14 @@
 
 ### AWG-профиль
 
+- **Автозамена WARP endpoint при сбоях сервисов** (`warp-service-autorotate`):
+  супервизор раз в 15 с проверяет через WARP HTTPS-доступность YouTube, Telegram,
+  Discord и Instagram (TLS с SNI, временный `/32` в table 997, mark
+  `0x60000000`). После двух провалов одной цели endpoint меняется живьём через
+  UAPI с проверкой свежего handshake, сохранением в `awg.json`, обновлением
+  fingerprint receipt и откатом при ошибке; только для WARP standard
+  single-tunnel без `endpoint_backups`/`permanent`/`double_tunnel_id`.
+  Тест: `warp_service_failures_trigger_endpoint_rotation_after_threshold`.
 - Статус `engine` (`GET /api/awg2`, диагностика) отдаёт рядом с `native` выбранный движок
   (`engine`: `native-firmware` / `rust-userspace` / `kernel` / `none`) и `reason`; при
   `native-firmware` явно указано, что собственный движок не запущен. Существующие поля не

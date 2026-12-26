@@ -2,10 +2,9 @@ use crate::{
     client::linux::{check_ip_names, lock_marker, nested_ip as ip},
     invalid,
 };
-use std::{fs, io, path::Path};
+use std::{fs, io, net::Ipv4Addr, path::Path};
 
 const TABLE: &str = "997";
-const PREFIX: &str = "1.1.1.1/32";
 const MARK: &str = "0x60000000";
 const MASKED_MARK: &str = "0x60000000/0xe0000000";
 const PROTO: &str = "99";
@@ -17,6 +16,14 @@ enum Entry {
     Rule,
 }
 const ENTRIES: [Entry; 3] = [Entry::Blackhole, Entry::Host, Entry::Rule];
+
+fn prefix(host: Ipv4Addr) -> String {
+    format!("{host}/32")
+}
+
+fn host_dest(dest: &str, host: Ipv4Addr, host_prefix: &str) -> bool {
+    dest == host.to_string() || dest == host_prefix
+}
 
 fn after<'a>(words: &'a [&str], label: &str) -> Option<&'a str> {
     words.windows(2).find(|w| w[0] == label).map(|w| w[1])
@@ -48,7 +55,8 @@ impl Scope {
     }
 }
 
-fn observe(iface: &str) -> io::Result<Scope> {
+fn observe(iface: &str, host: Ipv4Addr) -> io::Result<Scope> {
+    let prefix = prefix(host);
     let mut found = Scope::default();
     for line in ip(&["-o", "-4", "rule", "show"])?.lines() {
         let w: Vec<_> = line.split_ascii_whitespace().collect();
@@ -86,8 +94,10 @@ fn observe(iface: &str) -> io::Result<Scope> {
             {
                 Some((Entry::Blackhole, fields))
             }
-            ["1.1.1.1" | PREFIX, fields @ ..]
-                if after(fields, "dev") == Some(iface) && after(fields, "metric") == Some("1") =>
+            [dest, fields @ ..]
+                if host_dest(dest, host, &prefix)
+                    && after(fields, "dev") == Some(iface)
+                    && after(fields, "metric") == Some("1") =>
             {
                 Some((Entry::Host, fields))
             }
@@ -126,7 +136,7 @@ fn observe(iface: &str) -> io::Result<Scope> {
     Ok(found)
 }
 
-fn update(entry: Entry, verb: &str, iface: &str) -> io::Result<()> {
+fn update(entry: Entry, verb: &str, iface: &str, host_prefix: &str) -> io::Result<()> {
     match entry {
         Entry::Blackhole => ip(&[
             "-4",
@@ -142,7 +152,17 @@ fn update(entry: Entry, verb: &str, iface: &str) -> io::Result<()> {
             "1000",
         ]),
         Entry::Host => ip(&[
-            "-4", "route", verb, PREFIX, "dev", iface, "table", TABLE, "proto", PROTO, "metric",
+            "-4",
+            "route",
+            verb,
+            host_prefix,
+            "dev",
+            iface,
+            "table",
+            TABLE,
+            "proto",
+            PROTO,
+            "metric",
             "1",
         ]),
         Entry::Rule => ip(&[
@@ -162,12 +182,13 @@ fn update(entry: Entry, verb: &str, iface: &str) -> io::Result<()> {
 
 pub(super) struct Lease<'a> {
     iface: &'a str,
+    host: Ipv4Addr,
     _lock: fs::File,
     installed: [bool; 3],
 }
 
 impl<'a> Lease<'a> {
-    pub(super) fn install(iface: &'a str) -> io::Result<Self> {
+    pub(super) fn install(iface: &'a str, host: Ipv4Addr) -> io::Result<Self> {
         if iface.len() > 15
             || !iface
                 .strip_prefix("awg")
@@ -175,26 +196,37 @@ impl<'a> Lease<'a> {
         {
             return Err(invalid("некорректный интерфейс проверки AWG"));
         }
+        if host.is_unspecified()
+            || host.is_loopback()
+            || host.is_multicast()
+            || host.is_broadcast()
+            || host.is_link_local()
+        {
+            return Err(invalid("некорректный адрес HTTPS-проверки AWG"));
+        }
+        let host_prefix = prefix(host);
         let run = Path::new("/var/run/amneziawg");
         fs::create_dir_all(run)?;
         let _lock = lock_marker(&run.join("n2s-connection-probe.lock"))?;
         check_ip_names(997, 99)?;
-        if !observe(iface)?.matches([false; 3]) {
+        if !observe(iface, host)?.matches([false; 3]) {
             return Err(conflict());
         }
         let mut lease = Self {
             iface,
+            host,
             _lock,
             installed: [false; 3],
         };
         for entry in ENTRIES {
-            update(entry, "add", iface)?;
+            update(entry, "add", iface, &host_prefix)?;
             lease.installed[entry as usize] = true;
         }
-        if !observe(iface)?.matches(lease.installed) {
+        if !observe(iface, host)?.matches(lease.installed) {
             return Err(conflict());
         }
-        let route = ip(&["-o", "-4", "route", "get", "1.1.1.1", "mark", MARK])?;
+        let host_text = host.to_string();
+        let route = ip(&["-o", "-4", "route", "get", &host_text, "mark", MARK])?;
         let words: Vec<_> = route.split_ascii_whitespace().collect();
         if after(&words, "dev") != Some(iface) || after(&words, "table") != Some(TABLE) {
             return Err(invalid(
@@ -208,7 +240,8 @@ impl<'a> Lease<'a> {
         if self.installed == [false; 3] {
             return Ok(());
         }
-        let observed = observe(self.iface)?;
+        let observed = observe(self.iface, self.host)?;
+        let host_prefix = prefix(self.host);
         let mut failure = None;
         for entry in ENTRIES.into_iter().rev() {
             let slot = &mut self.installed[entry as usize];
@@ -220,7 +253,7 @@ impl<'a> Lease<'a> {
                 continue;
             }
             if observed.exact[entry as usize] {
-                if let Err(error) = update(entry, "del", self.iface) {
+                if let Err(error) = update(entry, "del", self.iface, &host_prefix) {
                     failure.get_or_insert(error);
                     continue;
                 }
@@ -234,5 +267,20 @@ impl<'a> Lease<'a> {
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
         let _ = self.release();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn observe_accepts_kernel_host_and_slash32_destinations() {
+        let host = Ipv4Addr::new(162, 159, 193, 10);
+        let prefix = prefix(host);
+        assert!(host_dest("162.159.193.10", host, &prefix));
+        assert!(host_dest("162.159.193.10/32", host, &prefix));
+        assert!(!host_dest("162.159.193.11", host, &prefix));
+        assert!(!host_dest("162.159.193.10/31", host, &prefix));
     }
 }

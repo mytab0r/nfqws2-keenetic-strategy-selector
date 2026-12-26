@@ -23,6 +23,7 @@ libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nfqws2-tls-roots = { path = "../tls-roots" }
+nfqws2-dns = { path = "../dns" }
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }

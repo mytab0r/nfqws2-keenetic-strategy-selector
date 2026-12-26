@@ -628,6 +628,14 @@ trait Tunnel: Send {
     fn warp_endpoint(&self) -> Option<String> {
         None
     }
+    fn rotate_warp_endpoint(
+        &mut self,
+        _: &Store,
+        _: &Value,
+        _: &Spec,
+    ) -> io::Result<Option<String>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     fn verified_routed_mtu(
         &self,
         _: &Spec,

@@ -6,6 +6,12 @@
 - **Severity:** warn
 - **Оценка:** S
 
+## Контекст (проверено аудитом)
+
+| Файл | Строки | Почему важно |
+|---|---|---|
+| `scripts/agent/task_packet.py` | 120-140 | `allowed_paths` по change, без учёта задач вне CI |
+
 ## Что сделать (Definition of Done)
 
 - [x] Тест на allowed_paths для `openspec.next.bug-reporting.2-3` падает на базе

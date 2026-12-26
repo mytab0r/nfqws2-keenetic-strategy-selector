@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-2-2",
+  "cmd": "set -o pipefail; cargo test -p nfqws2-awg-profile unsupported_firmware_probe_selects_next_engine 2>&1 | tee /dev/stderr | grep 'unsupported_firmware_probe_selects_next_engine ... ok'",
+  "base_rev": "ef55157f04440e1b4cd277050f84fdefdc92b421",
+  "head_rev": "2f497a43d5a25205a0a83b11c7593e95ad76dfdd",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 360 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "running 1 test\ntest runtime::tests::unsupported_firmware_probe_selects_next_engine ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 366 filtered out; finished in 0.08s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-26T11:50:23Z",
+  "self_review": "перепроверены порядок engine_order, readback AWG-параметров, кэш пробы, проводка start_router/статуса/API и тесты; полный scripts/agent/check.sh зелёный"
+}

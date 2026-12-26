@@ -37,15 +37,15 @@ pub fn engine_order_value(raw: &Value) -> Option<Vec<String>> {
     valid_order(&values).then_some(values)
 }
 
-/// Порядок движков для документа с учётом default по установленному движку.
-pub fn engine_order_with_default(raw: &Value, legacy_go: bool) -> Vec<String> {
+/// Порядок движков для документа. `amneziawg-go` не входит в default:
+/// стартует только при явном `engine_order` пользователя.
+pub fn engine_order_with_default(raw: &Value) -> Vec<String> {
     let raw = raw.get("engine_order").unwrap_or(raw);
     engine_order_value(raw).unwrap_or_else(|| {
-        let mut order = vec![ENGINE_FIRMWARE.to_string(), ENGINE_AWGTUN.to_string()];
-        if legacy_go {
-            order.push(ENGINE_GO.to_string());
-        }
-        order
+        vec![
+            ENGINE_FIRMWARE.to_string(),
+            ENGINE_AWGTUN.to_string(),
+        ]
     })
 }
 
@@ -78,15 +78,11 @@ mod tests {
     #[test]
     fn order_defaults_and_validation() {
         assert_eq!(
-            engine_order_with_default(&json!({}), false),
+            engine_order_with_default(&json!({})),
             vec!["firmware", "awgtun"]
         );
         assert_eq!(
-            engine_order_with_default(&json!({}), true),
-            vec!["firmware", "awgtun", "amneziawg-go"]
-        );
-        assert_eq!(
-            engine_order_with_default(&json!({"engine_order": ["awgtun", "firmware"]}), true),
+            engine_order_with_default(&json!({"engine_order": ["awgtun", "firmware"]})),
             vec!["awgtun", "firmware"]
         );
         assert!(validate_engine_order(&json!({"engine_order": ["firmware", "firmware"]})).is_err());

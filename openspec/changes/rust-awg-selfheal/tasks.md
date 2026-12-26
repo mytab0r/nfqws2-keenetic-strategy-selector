@@ -85,7 +85,7 @@ Keenetic — только по отдельной команде владель�
 - [x] 2.2 `engine_order` в настройках + capability-проба для `firmware`/ядра
       (применить параметры, прочитать назад; `EINVAL`/`EOPNOTSUPP` → следующий).
       Тест: проба «не поддерживает» → выбран следующий движок.
-- [ ] 2.3.1 `engine_order` по умолчанию не `amneziawg-go` (awgtun или пусто);
+- [x] 2.3.1 `engine_order` по умолчанию не `amneziawg-go` (awgtun или пусто);
       Go не стартует без явного `engine_order`. Тест: `cargo test -p nfqws2-awg-profile`.
 - [ ] 2.3.2 awgtun-cli в фиде под mipsel/arm: фиксированный commit `738ce7e`, SHA256, ELF-check;
       файлы: `scripts/build-compact-feed.py`, `.github/workflows/rust-release.yml`, `packaging/compact/deps.sh`;

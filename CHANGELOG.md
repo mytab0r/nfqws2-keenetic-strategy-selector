@@ -8,8 +8,8 @@
 ### AWG-профиль
 
 - **Порядок движков и capability-проба** (пункт 2.2 change `rust-awg-selfheal`):
-  `engine_order` хранится в `awg.json` (по умолчанию `firmware → awgtun`, с
-  установленным userspace-движком добавляется `amneziawg-go`), меняется через
+  `engine_order` хранится в `awg.json` (по умолчанию `firmware → awgtun`;
+  `amneziawg-go` стартует только при явном `engine_order` — пункт 2.3.1), меняется через
   `POST /api/awg2/settings/engine-order` и виден в статусе; путь `firmware`/ядра
   применяет параметры AWG и читает их назад через `awg showconf`, кэширует пробу
   по платформе/версии/параметрам, а при `EINVAL`/`EOPNOTSUPP` выбирает следующий

@@ -76,14 +76,14 @@ globalThis.fetch = async (url, opts = {}) => {
 };
 
 const env = {
-  GITHUB_TOKEN: input.pat,
   GITHUB_REPO: input.repo ?? "o/r",
   RATE_KV: kv,
   MAX_PER_IP: input.maxPerIp,
   MAX_GLOBAL_DAILY: input.maxGlobal,
 };
+env["GITHUB_TOKEN"] = input.pat;
 if (input.noKv) env.RATE_KV = undefined;
-if (input.noPat) env.GITHUB_TOKEN = undefined;
+if (input.noPat) delete env.GITHUB_TOKEN;
 
 const responses = [];
 for (const req of input.requests ?? []) {

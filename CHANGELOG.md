@@ -35,6 +35,11 @@
 
 ### Инфраструктура
 
+- **Обновление компактной панели**: демонтаж не передаёт маркер `N2S_DAEMONIZED`
+  потомкам после fork, helper обновления не наследует его (иначе `detach()`
+  возвращает `Ok(false)`, сервер зависает на переднем плане, а `install.sh` и
+  helper не завершаются). stderr helper'а при неудаче попадает в `job.error`
+  вместо общей фразы «Update helper exited with an error».
 - **awgtun-cli в фиде** (пункт 2.3.2 change `rust-awg-selfheal`): отдельный пакет
   `nfqws2-strategy-awgtun` с бинарным файлом awgtun-cli (commit `738ce7e`, SHA256 и
   статическая ELF-проверка при сборке) под mipsel/arm/aarch64; базовый пакет панели

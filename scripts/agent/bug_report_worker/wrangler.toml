@@ -1,0 +1,17 @@
+name = "n2s-bug-report"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Секреты только через secret (в файле их нет):
+#   wrangler secret put GITHUB_TOKEN   # fine-grained PAT: issues: write только этот репо
+#   wrangler secret put RATE_SALT      # опционально; иначе соль = GITHUB_TOKEN
+#
+# KV для лимитов (только хеши, не IP):
+#   wrangler kv namespace create RATE_KV
+#   затем добавить:
+#   [[kv_namespaces]]
+#   binding = "RATE_KV"
+#   id = "<id из вывода команды>"
+
+[vars]
+GITHUB_REPO = "mytab0r/nfqws2-keenetic-strategy-selector"

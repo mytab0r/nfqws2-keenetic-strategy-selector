@@ -7,7 +7,7 @@ use axum::{
 use nfqws2_router_command::System;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::io;
+use std::{io, sync::Arc, time::Duration};
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -143,6 +143,26 @@ pub(crate) fn startup(s: &Shared) {
         }
         Err(e) => s.logs.append("doctor", "warn", &format!("heal: {e}")),
     }
+    // 60 с, только чтение: détect所有 находки и пишем их в лог, никогда не мутируем ФС.
+    // Лечение выполняется только startup (auto && Blocking) или POST /api/system/doctor/apply с confirm.
+    start_timer(s);
+}
+
+/// 60-с read-only цикл: detect(all) каждый такт, пишет находки в лог.
+/// Никогда не вызывает heal — только observe. Панель не блокируется (слабая ссылка
+/// на состояние, вывод при исчезновении процесса).
+fn start_timer(state: &Shared) {
+    let weak = Arc::downgrade(state);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let Some(s) = weak.upgrade() else { break };
+            if let Err(e) = nfqws2_awg_profile::doctor::detect(&s.router_root, &s.store, &System) {
+                s.logs.append("doctor", "warn", &format!("detect(timer): {e}"));
+                continue;
+            }
+        }
+    });
 }
 
 /// Allowlisted view of doctor checks for `/api/diagnostics/report`.
@@ -193,6 +213,71 @@ mod tests {
         let code = response.status().as_u16();
         let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
         (code, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn doctor_detect_does_not_mutate_filesystem() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = crate::http::AppState::open(
+            nfqws2_config::Config {
+                data_dir: tmp.path().join("db").display().to_string(),
+                ..Default::default()
+            },
+            tmp.path(),
+            true,
+        )
+        .unwrap();
+        let doc = json!({
+            "active_id": "warp",
+            "routing": {"mode": "zones", "domain_source": "resolve"},
+            "rust_static_routing": {
+                "revision": 1, "committed_revision": 1, "pending_commit": false,
+                "targets": ["target"], "committed_targets": ["target"]
+            },
+            "servers": [{
+                "id": "warp",
+                "config": {
+                    "endpoint": "162.159.195.5:2408",
+                    "peers": [{"address": "10.13.13.1/24"}],
+                    "enabled": true,
+                    "client": {"enabled": true, "rust_managed": true, "standby": false},
+                    "routing": {"mode": "zones", "domain_source": "resolve", "active": true,
+                        "zones": [{"enabled": true, "domains": ["example.test"]}]}
+                }
+            }]
+        });
+        std::fs::write(
+            state.store.root().join("awg.json"),
+            serde_json::to_vec(&doc).unwrap(),
+        )
+        .unwrap();
+
+        let before = snapshot(state.store.root());
+        nfqws2_awg_profile::doctor::detect(&state.router_root, &state.store, &System)
+            .unwrap();
+        let after = snapshot(state.store.root());
+        assert_eq!(before, after, "detect(all) не должен мутировать ФС");
+    }
+
+    fn snapshot(root: &std::path::Path) -> Vec<(std::path::PathBuf, std::time::SystemTime)> {
+        let mut out = Vec::new();
+        fn walk(dir: &std::path::Path, out: &mut Vec<(std::path::PathBuf, std::time::SystemTime)>) {
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if let Ok(meta) = entry.metadata() {
+                        if meta.is_dir() {
+                            walk(&path, out);
+                        } else if let Ok(mtime) = meta.modified() {
+                            out.push((path, mtime));
+                        }
+                    }
+                }
+            }
+            out.sort();
+        }
+        walk(root, &mut out);
+        out
     }
 
     #[tokio::test]

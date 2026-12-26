@@ -7,6 +7,8 @@
 
 ### AWG-профиль
 
+- **Doctor: цикл 60 с, только чтение** (пункт 1.7.1 change `rust-awg-selfheal`): `detect(all)` каждые 60 секунд пишет находки в лог панели, никогда не мутируя ФС; лечение только startup (auto && Blocking) или `POST /api/system/doctor/apply` с `confirm=true`.
+
 - **Порядок движков и capability-проба** (пункт 2.2 change `rust-awg-selfheal`):
   `engine_order` хранится в `awg.json` (по умолчанию `firmware → awgtun`;
   `amneziawg-go` стартует только при явном `engine_order` — пункт 2.3.1), меняется через

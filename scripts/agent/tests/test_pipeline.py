@@ -225,6 +225,15 @@ class StatusAuditTest(unittest.TestCase):
         self.assertIn("--max-budget-usd", cmd)
         self.assertIn("2.50", cmd)
 
+    def test_has_agent_changes_detects_committed_work(self):
+        def fake_sh(cmd, **k):
+            out = "" if cmd[:2] == ["git", "status"] else "newsha\n"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+
+        with mock.patch.object(runner, "sh", fake_sh):
+            self.assertTrue(runner.has_agent_changes("oldsha"))
+            self.assertFalse(runner.has_agent_changes("newsha"))
+
     def test_runner_escalation_text_seen_by_audit(self):
         txt = runner.escalation_text("demo-slug", "task/demo-slug", ["гейт красный"])
         self.assertTrue(audit.has_open_status(txt), txt)

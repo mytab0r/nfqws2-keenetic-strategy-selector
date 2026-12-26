@@ -36,6 +36,13 @@ def sh(cmd: list[str], cwd: Path | None = None, timeout: int = 600, check: bool 
     return r
 
 
+def has_agent_changes(base_head: str) -> bool:
+    """Агент мог закоммитить работу — тогда рабочее дерево уже чистое."""
+    status = sh(["git", "status", "--porcelain"]).stdout.strip()
+    head = sh(["git", "rev-parse", "HEAD"]).stdout.strip()
+    return bool(status) or head != base_head
+
+
 def issues(label: str = LABEL) -> list[dict]:
     r = sh(["gh", "issue", "list", "--label", label, "--state", "open",
             "--json", "number,title,body,labels,createdAt", "--limit", "50"])
@@ -347,6 +354,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     r = sh(["git", "switch", "-c", branch], check=True)
     print(r.stdout.strip())
+    base_head = sh(["git", "rev-parse", "HEAD"]).stdout.strip()
 
     try:
         res = sh(claude_cmd(prompt, args.model), timeout=args.timeout)
@@ -380,8 +388,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                          [f"`scripts/agent/check.sh --fast` красный; лог `agents/evidence/{slug}.agent-log.json`"],
                          cost=cost, commit_first=True)
 
-    changed = [l for l in sh(["git", "status", "--porcelain"]).stdout.splitlines() if l.strip()]
-    if not changed:
+    if not has_agent_changes(base_head):
         sh(["gh", "issue", "comment", str(issue["number"]), "--body", "Раннер: агент не изменил ни одного файла."])
         return fail_task(issue["number"], slug, branch, "no_changes",
                          ["агент не изменил ни одного файла"], cost=cost)

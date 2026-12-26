@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-2-1",
+  "cmd": "export CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=/mnt/data/caches/n2s-rg/$(printf %s \"$PWD\" | md5sum | cut -c1-6); cargo test --offline -p nfqws2-awg-profile --lib adopt_foreign_go 2>&1 | grep -q \"2 passed\"",
+  "base_rev": "c5a85239f09ce7250ac2c45a83da207accfe5ce3",
+  "head_rev": "c5a85239f09ce7250ac2c45a83da207accfe5ce3",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 358 filtered out",
+  "green_log_tail": "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 358 filtered out",
+  "weak": null,
+  "generated_at": "2026-12-26T09:07:45Z",
+  "self_review": "Проверил: heal_foreign_go_adopt идёт через Host::run (kill → ip link del → rm socket → launch-awg-client), dry-run ничего не исполняет, панельные pid исключены по receipt-маркерам, журнал пишется; применяется через POST /api/system/doctor/apply с confirm=true (auto:false по матрице design.md); red→green подтверждён временным возвратом heal_manual; fmt, fast-гейт зелёные; секретов и legacy-Go в диффе нет."
+}

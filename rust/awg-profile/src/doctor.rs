@@ -293,7 +293,7 @@ const CHECKS: &[Check] = &[
         severity: Severity::Warn,
         auto: false,
         detect: detect_foreign_go,
-        heal: heal_manual,
+        heal: heal_foreign_go_adopt,
         severity_for: None,
     },
     Check {
@@ -1363,6 +1363,185 @@ fn detect_foreign_go(host: &Host<'_>) -> io::Result<Finding> {
         ),
         json!({ "pids": foreign }),
     ))
+}
+
+/// awg.engine.foreign_go — adopt: stop the foreign `amneziawg-go`, delete its
+/// interface, remove its socket, then start the panel's own engine.
+/// Steps go through `Host::run` so the test runs on a stub runner.
+fn heal_foreign_go_adopt(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let finding = detect_foreign_go(host)?;
+    if !finding.found {
+        return Ok(Outcome::noop());
+    }
+    let pids: Vec<u32> = finding
+        .details
+        .as_ref()
+        .and_then(|d| d["pids"].as_array())
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|v| v.as_u64().map(|p| p as u32))
+        .collect();
+    let summary = format!("удалён чужой amneziawg-go: {}", pids.len());
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
+    }
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let foreign_ifaces = foreign_go_with_iface(host)?;
+    let mut killed = Vec::new();
+    let mut removed = Vec::new();
+    let mut started = Vec::new();
+    for (pid, iface_opt) in &foreign_ifaces {
+        if !pids.contains(pid) {
+            continue;
+        }
+        match host.run.run("kill", &[&pid.to_string()], deadline) {
+            Ok(_) => killed.push(*pid),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let iface = iface_opt.clone().unwrap_or_default();
+        if iface.is_empty() {
+            continue;
+        }
+        // ip link del <iface>
+        match host.run.run("ip", &["link", "del", &iface], deadline) {
+            Ok(_) => {}
+            Err(e) if !host.root.join("sys/class/net").join(&iface).exists() => {
+                let _ = e;
+            }
+            Err(e) => return Err(e),
+        }
+        // rm socket
+        let socket = host
+            .root
+            .join("var/run/amneziawg")
+            .join(format!("{iface}.sock"));
+        match fs::remove_file(&socket) {
+            Ok(()) => removed.push(iface.clone()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        if iface.starts_with("awg")
+            && host
+                .run
+                .run(
+                    "/proc/self/exe",
+                    &[
+                        "launch-awg-client",
+                        &engine_path(host).to_string_lossy(),
+                        &iface,
+                    ],
+                    deadline,
+                )
+                .is_ok()
+        {
+            started.push(iface);
+        }
+    }
+    host.journal(
+        "awg.engine.foreign_go",
+        "adopt",
+        json!({ "pids": pids }),
+        json!({ "killed": killed, "removed_sockets": removed, "started": started }),
+        None,
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: true,
+        summary: format!(
+            "запущен свой движок на {} интерфейс(ах) после adoption",
+            started.len()
+        ),
+        backup: None,
+    })
+}
+
+/// Path to the panel's own userspace engine binary (fallback to the Go binary
+/// location until `awgtun-cli` ships; overridden by `engine_order` in phase 2.2).
+fn engine_path(host: &Host<'_>) -> PathBuf {
+    host.root.join("opt/usr/bin/amneziawg-go")
+}
+
+/// Foreign `amneziawg-go` processes with their `-f <iface>` argument (parsed
+/// from /proc/<pid>/cmdline). Mirrors `detect_foreign_go` supervision check.
+fn foreign_go_with_iface(host: &Host<'_>) -> io::Result<Vec<(u32, Option<String>)>> {
+    let mut panel_pids: HashSet<u32> = HashSet::new();
+    let current_boot = fs::read_to_string(host.root.join("proc/sys/kernel/random/boot_id"))
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| v.len() == 36);
+    let run_dir = host.root.join("var/run/amneziawg");
+    if run_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&run_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.ends_with(".n2s-native.json") {
+                    let path = entry.path();
+                    if let Ok(content) = fs::read_to_string(&path) {
+                        if let Ok(receipt) = serde_json::from_str::<Value>(&content) {
+                            if let (Some(boot), Some(pid), Some(iface)) = (
+                                receipt["boot"].as_str(),
+                                receipt["pid"].as_u64(),
+                                receipt["iface"].as_str(),
+                            ) {
+                                if let Some(ref current_boot) = current_boot {
+                                    if boot != current_boot {
+                                        continue;
+                                    }
+                                }
+                                let expected_iface =
+                                    name.strip_suffix(".n2s-native.json").unwrap_or("");
+                                if iface == expected_iface {
+                                    panel_pids.insert(pid as u32);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    let proc_dir = host.root.join("proc");
+    if proc_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&proc_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if let Ok(pid) = name.parse::<u32>() {
+                    if panel_pids.contains(&pid) {
+                        continue;
+                    }
+                    let cmdline_path = proc_dir.join(&name).join("cmdline");
+                    if let Ok(cmdline_bytes) = fs::read(&cmdline_path) {
+                        let cmdline = String::from_utf8_lossy(&cmdline_bytes);
+                        let argv0 = cmdline.split('\0').next().unwrap_or("");
+                        let basename = Path::new(argv0)
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("");
+                        if basename == "amneziawg-go" {
+                            let iface = cmdline
+                                .split('\0')
+                                .collect::<Vec<_>>()
+                                .windows(2)
+                                .find_map(|w| {
+                                    if w[0] == "-f" {
+                                        Some(w[1].to_owned())
+                                    } else {
+                                        None
+                                    }
+                                });
+                            out.push((pid, iface));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by_key(|(pid, _)| *pid);
+    Ok(out)
 }
 
 /// awg.rules.orphan_route — fwmark-правила/таблицы, которых нет в receipt и в текущей политике
@@ -4248,5 +4427,129 @@ mod tests {
             fs::read_to_string(store.root().join("awg.json")).unwrap(),
             original
         );
+    }
+
+    #[test]
+    fn adopt_foreign_go_kills_deletes_socket_starts_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let doc = minimal_doc();
+        fs::write(store.root().join("awg.json"), doc.to_string()).unwrap();
+        fs::create_dir_all(root.join("proc/sys/kernel/random")).unwrap();
+        let boot = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        fs::write(
+            root.join("proc/sys/kernel/random/boot_id"),
+            format!("{}\n", boot),
+        )
+        .unwrap();
+        // Foreign amneziawg-go pid 5678 on interface awg2, no panel receipt.
+        fs::create_dir_all(root.join("proc/5678")).unwrap();
+        fs::write(
+            root.join("proc/5678/cmdline"),
+            "/usr/bin/amneziawg-go\0-f\0awg2\0",
+        )
+        .unwrap();
+        // Fake sys/class/net so `ip link del awg2` "succeeds" and interface exists.
+        fs::create_dir_all(root.join("sys/class/net/awg2")).unwrap();
+
+        let dry = heal_checks(
+            root,
+            &store,
+            &run,
+            false,
+            &["awg.engine.foreign_go".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(
+            heal_entry(&dry, "awg.engine.foreign_go").action,
+            "would_heal"
+        );
+        // Nothing executed on dry run.
+        assert!(run.calls().is_empty());
+
+        let applied = heal_checks(
+            root,
+            &store,
+            &run,
+            true,
+            &["awg.engine.foreign_go".to_owned()],
+        )
+        .unwrap();
+        let entry = heal_entry(&applied, "awg.engine.foreign_go");
+        assert_eq!(entry.action, "healed");
+        assert!(entry.summary.contains("движок"));
+
+        let calls = run.calls();
+        assert!(calls
+            .iter()
+            .any(|(program, args)| { program == "kill" && args == &["5678".to_owned()] }));
+        assert!(calls.iter().any(|(program, args)| {
+            program == "ip" && args == &["link".to_owned(), "del".to_owned(), "awg2".to_owned()]
+        }));
+        let engine = root.join("opt/usr/bin/amneziawg-go");
+        assert!(calls.iter().any(|(program, args)| {
+            program == "/proc/self/exe"
+                && args
+                    == &[
+                        "launch-awg-client".to_owned(),
+                        engine.to_string_lossy().to_string(),
+                        "awg2".to_owned(),
+                    ]
+        }));
+
+        // Journal recorded.
+        let journal = fs::read_to_string(store.root().join("var/doctor/journal.jsonl")).unwrap();
+        assert!(journal.contains("awg.engine.foreign_go"), "{journal}");
+
+        // Idempotent: second run still detects the foreign process (stub kill
+        // doesn't remove /proc), so it heals again without error — no crash.
+        let again = heal_checks(
+            root,
+            &store,
+            &run,
+            true,
+            &["awg.engine.foreign_go".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(heal_entry(&again, "awg.engine.foreign_go").action, "healed");
+    }
+
+    #[test]
+    fn adopt_foreign_go_dry_run_does_not_mutate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let doc = minimal_doc();
+        fs::write(store.root().join("awg.json"), doc.to_string()).unwrap();
+        fs::create_dir_all(root.join("proc/sys/kernel/random")).unwrap();
+        fs::write(
+            root.join("proc/sys/kernel/random/boot_id"),
+            "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n",
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("proc/5678")).unwrap();
+        fs::write(
+            root.join("proc/5678/cmdline"),
+            "/usr/bin/amneziawg-go\0-f\0awg2\0",
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("sys/class/net/awg2")).unwrap();
+
+        let dry = heal_checks(
+            root,
+            &store,
+            &run,
+            false,
+            &["awg.engine.foreign_go".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(
+            heal_entry(&dry, "awg.engine.foreign_go").action,
+            "would_heal"
+        );
+        assert!(run.calls().is_empty());
     }
 }

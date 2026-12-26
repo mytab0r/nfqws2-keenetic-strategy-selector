@@ -1,5 +1,5 @@
 {
-  "task": "agent-budget-policy",
+  "task": "agent-quota-policy",
   "cmd": "python3 -m unittest scripts.agent.tests.test_pipeline.StatusAuditTest.test_claude_cmd_omits_invented_budget_by_default -q",
   "base_rev": "32a7ce0f8954eb140bedc23890274d9ca2b1db28",
   "head_rev": "7e83eb1b37656ae80a583af425498d818b9b5eec",
@@ -10,5 +10,6 @@
   "red_log_tail": "\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
   "green_log_tail": "----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK\n",
   "weak": null,
-  "generated_at": "2026-12-26T14:55:34Z"
+  "generated_at": "2026-12-26T14:55:34Z",
+  "self_review": "проверены границы изменений, отсутствие секретов, тест red→green и полный гейт"
 }

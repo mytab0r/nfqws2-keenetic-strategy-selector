@@ -20,5 +20,5 @@
 
 ## Границы
 
-- **allowed_paths:** `scripts/agent/, agents/evidence/, agents/tasks/, CHANGELOG.md`
+- **allowed_paths:** `scripts/agent/`
 - **запрещено:** `cmd/`, `internal/`, `*.go`, `dist/`, `target/`, `*.ipk`, данные роутера

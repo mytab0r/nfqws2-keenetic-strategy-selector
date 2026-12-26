@@ -342,6 +342,7 @@ pub(super) async fn update(s: Shared) {
 mod tests {
     use super::*;
     use crate::constants::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn test_feed_base_url_stable() {
@@ -419,5 +420,30 @@ mod tests {
             fs::read_to_string(out).unwrap(),
             format!("update|{}", config.data_dir)
         );
+    }
+
+    #[tokio::test]
+    async fn update_helper_does_not_inherit_daemonized_env() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = test_config(dir.path(), "2.0.0-ea-1+rust49");
+        let env_out = dir.path().join("env");
+        let script = dir.path().join("helper.sh");
+        fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nif [ -n \"$N2S_DAEMONIZED\" ]; then printf 'leak' > '{}'; else printf 'clean' > '{}'; fi\n",
+                env_out.display(),
+                env_out.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+        // Панель считается démонизированной: маркер установлен в текущем процессе.
+        std::env::set_var("N2S_DAEMONIZED", "1");
+        let mut child = spawn_update(&config, &script).unwrap();
+        assert!(child.wait().await.unwrap().success());
+        std::env::remove_var("N2S_DAEMONIZED");
+        assert_eq!(fs::read_to_string(env_out).unwrap(), "clean");
     }
 }

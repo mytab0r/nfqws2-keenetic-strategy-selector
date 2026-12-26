@@ -89,7 +89,7 @@ function validate(raw) {
   }
   return {
     payload: {
-      subsystem,
+      subsystem: redact(subsystem),
       signature: redact(signatureRaw),
       version: redact(version),
       platform: redact(platform),

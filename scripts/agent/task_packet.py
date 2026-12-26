@@ -125,6 +125,7 @@ CHANGE_ALLOWED_PATHS = {
 # Задачи change, которые правят не только CI/скрипты, но и код панели.
 TASK_EXTRA_PATHS = {
     "openspec.next.bug-reporting.2-3": "rust/, frontend/, ",
+    "openspec.next.bug-reporting.2-4": "rust/, frontend/, ",
 }
 
 def allowed_paths(finding: dict) -> str:

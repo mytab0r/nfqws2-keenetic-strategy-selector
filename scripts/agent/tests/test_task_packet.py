@@ -27,6 +27,13 @@ class AllowedPaths(unittest.TestCase):
         self.assertIn("frontend/", p)
         self.assertIn("scripts/agent/", p)
 
+    def test_bug_reporting_24_allows_panel_code(self):
+        p = tp.allowed_paths({"id": "openspec.next.bug-reporting.2-4",
+                              "where": "openspec/changes/bug-reporting/tasks.md:8"})
+        self.assertIn("rust/", p)
+        self.assertIn("frontend/", p)
+        self.assertIn("scripts/agent/", p)
+
     def test_process_entities_covers_agent_scripts(self):
         p = tp.allowed_paths({"id": "openspec.next.process-entities.2-1",
                               "where": "openspec/changes/process-entities/tasks.md:9"})

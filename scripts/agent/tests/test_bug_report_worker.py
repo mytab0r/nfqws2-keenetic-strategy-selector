@@ -186,6 +186,10 @@ class ValidationTest(unittest.TestCase):
         _, r2 = post({**PAYLOAD, "signature": "auth " + gh_like})
         self.assertEqual(r2["status"], 400)
         self.assertEqual(r2["calls"], [])
+        # subsystem тоже проверяется на секреты
+        _, r3 = post({**PAYLOAD, "subsystem": pem, "signature": "sig"})
+        self.assertEqual(r3["status"], 400)
+        self.assertEqual(r3["calls"], [])
 
 
 class PrivacyTest(unittest.TestCase):
@@ -210,6 +214,32 @@ class PrivacyTest(unittest.TestCase):
         self.assertNotIn(PAT_VALUE, resp["text"])
         for call in resp["calls"]:
             self.assertEqual(call["headers"]["Authorization"], "Bearer " + PAT_VALUE)
+
+    def test_subsystem_redacted_in_issue(self):
+        out, resp = post({**PAYLOAD, "subsystem": "panel at hidden-host.example and 198.51.100.23"})
+        self.assertEqual(resp["status"], 201)
+        create = [c for c in resp["calls"] if c["method"] == "POST"][0]
+        body = create["body"]["body"]
+        self.assertNotIn("hidden-host.example", body)
+        self.assertNotIn("198.51.100.23", body)
+        self.assertIn("[domain]", body)
+        self.assertIn("[ip]", body)
+        joined = "\n".join(out["kvKeys"] + out["kvValues"])
+        self.assertNotIn(IP, joined)
+        self.assertNotIn("198.51.100.23", joined)
+
+    def test_fingerprint_uses_redacted_subsystem(self):
+        # fingerprint считается по редуцированному subsystem, а не сырому
+        import hashlib as _hashlib
+        sub_redacted = "panel at [domain]"
+        sig_norm = "crash on start #"
+        expected = _hashlib.sha256(
+            (sub_redacted + "\n" + sig_norm).encode()
+        ).hexdigest()
+        _, resp = post({**PAYLOAD, "subsystem": "panel at hidden-host.example"})
+        self.assertEqual(resp["status"], 201)
+        create = [c for c in resp["calls"] if c["method"] == "POST"][0]
+        self.assertIn(f"<!-- n2s-fingerprint: {expected} -->", create["body"]["body"])
 
 
 class FingerprintDedupTest(unittest.TestCase):

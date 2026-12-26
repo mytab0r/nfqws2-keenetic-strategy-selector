@@ -45,6 +45,7 @@ pub struct AppState {
     pub socks5: crate::socks5::Service,
     pub tgws: crate::tgws::Service,
     pub proxy_fallback: crate::tgws::fallback::Cache,
+    pub bug_report: crate::bug_report::Service,
     pub active_test: Arc<std::sync::atomic::AtomicBool>,
     pub router_root: std::path::PathBuf,
 }
@@ -145,6 +146,7 @@ impl AppState {
             socks5,
             tgws,
             proxy_fallback: Default::default(),
+            bug_report: crate::bug_report::Service::new(),
             active_test: Default::default(),
             router_root: router_root.to_path_buf(),
         }))
@@ -224,6 +226,7 @@ pub fn router(state: Shared) -> Router {
             post(analyze_paths).layer(DefaultBodyLimit::max(2 << 20)),
         )
         .merge(crate::trace::routes())
+        .merge(crate::bug_report::routes())
         .merge(crate::socks5::routes())
         .merge(crate::tgws::routes())
         .merge(crate::arpblock::routes())

@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/Switch";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/form";
-import type { SystemPorts, SystemSettings } from "@/types/api";
+import type { SystemPorts, SystemSettings, BugReportSettings, BugReportPayload } from "@/types/api";
 
 const Row = ({ title, desc, children }: { title: string; desc: string; children: ReactNode }) => (
   <div className="flex items-center justify-between gap-4 border-t border-line-soft py-3.5 first:border-t-0">
@@ -277,6 +277,165 @@ export default function System() {
           <p className="mt-2 text-muted">Включить обратно можно здесь же, на вкладке «Система».</p>
         </Modal>
       )}
+
+      <BugReport />
     </>
+  );
+}
+
+export function BugReport() {
+  const [cfg, setCfg] = useState<BugReportSettings | null>(null);
+  const [endpoint, setEndpoint] = useState("");
+  const [subsystem, setSubsystem] = useState("");
+  const [signature, setSignature] = useState("");
+  const [severity, setSeverity] = useState<"blocker" | "major" | "minor">("major");
+  const [comment, setComment] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [ok, setOk] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const next = await api<BugReportSettings>("GET", "/api/system/bug-report");
+      setCfg(next);
+      setEndpoint(next.endpoint);
+      setError("");
+    } catch (e) { setError((e as Error).message); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const saveEndpoint = async (value = endpoint) => {
+    try {
+      setBusy(true); setError(""); setOk("");
+      const next = await api<BugReportSettings>("POST", "/api/system/bug-report/config", { endpoint: value });
+      setCfg(next);
+      setEndpoint(next.endpoint);
+      toast("Настройка сохранена", "ok");
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  const formBody = (withConsent: boolean) => ({
+    subsystem, signature,
+    version: cfg?.version ?? "", platform: cfg?.platform ?? "",
+    severity,
+    comment: comment || undefined,
+    consent: withConsent ? consent : false,
+  });
+
+  const previewPayload = async () => {
+    try {
+      setBusy(true); setError("");
+      const p = await api<BugReportPayload>("POST", "/api/system/bug-report/preview", formBody(true));
+      setPreview(JSON.stringify(p, null, 2));
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  const send = async () => {
+    if (!consent) return;
+    try {
+      setBusy(true); setError(""); setOk("");
+      const res = await api<{ ok?: boolean; queued?: boolean }>("POST", "/api/system/bug-report/send", formBody(true));
+      if (res.ok) setOk("Отправлено");
+      else if (res.queued) setOk("В очереди (отправка позже)");
+      void load();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  const flushQueue = async () => {
+    try {
+      setBusy(true); setError(""); setOk("");
+      const r = await api<{ sent: number; left: number }>("POST", "/api/system/bug-report/flush", {});
+      setOk(`Отправлено ${r.sent}, осталось ${r.left}`);
+      void load();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  const disabled = !cfg?.endpoint;
+  const ready = !disabled && Boolean(subsystem && signature && consent);
+  const queued = cfg?.queue.length ?? 0;
+
+  return (
+    <Card title="Отчёты об ошибках" sub="Автоматическая отправка отчёта в репозиторий (требуется endpoint и согласие)">
+      {!cfg ? <>
+        <p role={error ? "alert" : undefined} className="text-xs text-muted">{error || "Загрузка…"}</p>
+        {error && <Button mini className="mt-3" onClick={load}>Повторить</Button>}
+      </> : <>
+        <Field label="Endpoint отчётов (пусто = выключено)">
+          <Input
+            type="url"
+            value={endpoint}
+            onChange={(e) => setEndpoint(e.target.value)}
+            placeholder="https://collector.example.test/bug"
+          />
+          <span className="mt-1.5 block text-xs font-normal text-muted">
+            URL для отправки отчётов. Если пусто — отчёты выключены.
+          </span>
+        </Field>
+        <div className="mt-3 flex gap-2">
+          <Button variant="primary" disabled={busy} onClick={() => { void saveEndpoint(); }}>
+            {busy ? "Сохранение…" : "Сохранить"}
+          </Button>
+          {cfg.endpoint && <Button variant="ghost" disabled={busy} onClick={() => { void saveEndpoint(""); }}>Выключить</Button>}
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          Очередь: <b>{queued}</b> записей ожидают отправки.
+          {cfg.endpoint && <Button mini className="ml-2" onClick={flushQueue} disabled={busy || queued === 0}>Отправить очередь</Button>}
+        </p>
+        <hr className="my-4" />
+        <form onSubmit={(e) => { e.preventDefault(); void send(); }}>
+          <Field label="Подсистема">
+            <Input required value={subsystem} onChange={(e) => setSubsystem(e.target.value)} placeholder="awg" />
+          </Field>
+          <Field label="Сигнатура ошибки">
+            <Input required value={signature} onChange={(e) => setSignature(e.target.value)} />
+          </Field>
+          <Field label="Серьёзность">
+            <Select required value={severity} onChange={(e) => setSeverity(e.target.value as "blocker" | "major" | "minor")}>
+              <option value="blocker">Критическая (blocker)</option>
+              <option value="major">Мажорная (major)</option>
+              <option value="minor">Минорная (minor)</option>
+            </Select>
+          </Field>
+          <Field label="Комментарий (только с consent)">
+            <textarea
+              className="block w-full min-h-[6rem] text-[13px] leading-relaxed border border-line rounded px-2 py-1.5 focus:border-accent focus:outline-none disabled:bg-panel disabled:text-muted"
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Что произошло… (не указывайте ключи, IP, домены)"
+            />
+          </Field>
+          <div className="mt-3 flex items-center gap-2">
+            <input
+              id="bug-consent"
+              type="checkbox"
+              checked={consent}
+              onChange={() => setConsent(!consent)}
+              disabled={disabled}
+            />
+            <label htmlFor="bug-consent" className="text-[13px]">
+              Я даю согласие на отправку этого отчёта (предпросмотр покажет точный текст).
+            </label>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button type="button" variant="default" onClick={previewPayload} disabled={busy || !subsystem || !signature}>
+              Предпросмотр
+            </Button>
+            <Button type="submit" variant="primary" disabled={busy || !ready}>
+              {busy ? "Отправка…" : disabled ? "Настройте endpoint" : !consent ? "Требуется consent" : "Отправить"}
+            </Button>
+          </div>
+          {error && <p role="alert" className="mt-3 text-xs text-bad [overflow-wrap:anywhere]">{error}</p>}
+          {ok && <p role="status" className="mt-3 text-xs text-muted">{ok}</p>}
+          {preview && (
+            <div className="mt-4">
+              <p className="text-[11px] text-muted mb-1">JSON, который уйдёт на сервер (после санитизации):</p>
+              <pre className="bg-panel border border-line rounded p-2 text-[11px] [overflow-wrap:anywhere] max-h-[12rem] overflow-auto">{preview}</pre>
+            </div>
+          )}
+        </form>
+      </>}
+    </Card>
   );
 }

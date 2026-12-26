@@ -6,6 +6,7 @@ mod backup;
 mod blobs;
 mod blockcheck;
 mod bridge_mac;
+mod bug_report;
 mod changelog;
 mod cli;
 mod data;

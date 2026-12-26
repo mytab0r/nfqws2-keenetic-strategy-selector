@@ -1,0 +1,15 @@
+{
+  "task": "local-model-decomposition",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_pipeline.AuditBodyContinuationTest.test_hint_23_excludes_24_text -q",
+  "base_rev": "7ed2c453c0ea9edcd4d17c3082bbba78901dc110",
+  "head_rev": "525b9d8d834d306d9bc58a1d7b4d033601fb1c30",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": "----------------------------------------------------------------------\nRan 1 test in 0.002s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-26T15:19:59Z",
+  "self_review": "проверены границы изменений (только docs/openspec/scripts/agent), отсутствие секретов, формат подзадач X.Y.Z и тесты"
+}

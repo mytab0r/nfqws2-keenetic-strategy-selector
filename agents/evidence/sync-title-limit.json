@@ -1,0 +1,15 @@
+{
+  "task": "sync-title-limit",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_sync_entities.ParserTests.test_title_clipped_to_github_limit -q",
+  "base_rev": "5f05cb0edac1928cae6da3b872548513848eefcd",
+  "head_rev": "f19ff62fcd35a0b67855678c128c4c1e1c0a2441",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": "----------------------------------------------------------------------\nRan 1 test in 0.003s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-26T16:14:15Z",
+  "self_review": "Заголовок задачи >256 символов обрезается с … после нормализации; тест падает до фикса и проходит после. Fast gate зелёный."
+}

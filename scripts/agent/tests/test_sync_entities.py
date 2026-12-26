@@ -109,6 +109,17 @@ class ParserTests(unittest.TestCase):
             self.assertNotIn("2.2.1", by_key["demo/2.1"].title)
             self.assertEqual(by_key["demo/2.3"].title, "[task] Следующая")
 
+    def test_title_clipped_to_github_limit(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_spec(root)
+            (root / "openspec/changes/demo/tasks.md").write_text(
+                "# Tasks\n\n## 1. Ф\n\n- [ ] 1.1 " + "длинно " * 60 + "\n", encoding="utf-8")
+            t = [e for e in se.parse_change(root, "demo") if e.kind == "task"][0]
+            self.assertLessEqual(len(t.title), 256)
+            self.assertTrue(t.title.endswith("…"))
+
     def test_repo_changes_parse(self):
         ents = se.all_entities(ROOT)
         keys = {e.key for e in ents}

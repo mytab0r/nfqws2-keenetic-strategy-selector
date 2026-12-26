@@ -111,6 +111,8 @@ def parse_change(root: Path, slug: str) -> list[Entity]:
     # убираем story-заголовки без задач? нет: story остаётся даже без task (план)
     for e in entities:
         e.title = " ".join(e.title.split())
+        if len(e.title) > 256:  # GitHub: максимум 256 символов
+            e.title = e.title[:255].rstrip() + "…"
     return entities
 
 

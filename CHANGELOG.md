@@ -7,6 +7,8 @@
 
 ### AWG-профиль
 
+- **UI doctor: карточка «Состояние» в разделе «Система»** (пункт 1.8 change `rust-awg-selfheal`): показывает находки `GET /api/system/doctor` с severity/outcome, кнопку «Исправить» только для `auto`-проверок, подтверждение перед лечением (`POST /api/system/doctor/apply`), состояния загрузки, пустого и ошибки. Ручные проверки отображаются без кнопки.
+
 - **Doctor: ручные лечения с отчётом** (пункт 1.5 change `rust-awg-selfheal`):
   `awg.rules.orphan_route` удаляет осиротевшие fwmark-правила/таблицы;
   `nfqws.go_hooks` переносит Go-хуки в `var/quarantine/`; `awg.address.foreign_owner`,

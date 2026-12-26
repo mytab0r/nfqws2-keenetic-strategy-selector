@@ -1,0 +1,14 @@
+{
+  "task": "rust-awg-selfheal",
+  "cmd": "npm --prefix frontend test -- --run",
+  "base_rev": "8c0c3ef79b3dc67ca8986844a2de96c0f71fb715",
+  "head_rev": "8c0c3ef79b3dc67ca8986844a2de96c0f71fb715",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    at ModuleJob._link (node:internal/modules/esm/module_job:182:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.23.5\n",
+  "green_log_tail": "# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1580.837017\n",
+  "weak": null,
+  "generated_at": "2026-12-26T07:53:47Z"
+}

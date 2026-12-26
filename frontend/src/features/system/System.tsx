@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/form";
 import type { SystemPorts, SystemSettings, BugReportSettings, BugReportPayload } from "@/types/api";
+import { DoctorStatus } from "@/features/system/DoctorStatus";
 
 const Row = ({ title, desc, children }: { title: string; desc: string; children: ReactNode }) => (
   <div className="flex items-center justify-between gap-4 border-t border-line-soft py-3.5 first:border-t-0">
@@ -279,6 +280,7 @@ export default function System() {
       )}
 
       <BugReport />
+      <DoctorStatus />
     </>
   );
 }

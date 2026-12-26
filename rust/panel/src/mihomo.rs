@@ -7,7 +7,7 @@ use axum::{
 use nfqws2_mihomo::{
     is_process_running, Binary, ControlClient, MihomoState, Subscription, Subscriptions,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     io,
@@ -80,10 +80,38 @@ async fn apply(
     .map(Json)
 }
 
+#[derive(Serialize)]
+struct SubscriptionView {
+    id: String,
+    url: String,
+    interval_hours: i64,
+    enabled: bool,
+    last_fetched_at: i64,
+    last_len: u64,
+    last_error: String,
+}
+
 async fn list_subscriptions(
     State(s): State<Shared>,
-) -> Result<Json<Subscriptions>, ApiError> {
-    blocking(move || Subscriptions::load(FsPath::new(&s.config.data_dir)).map(Json)).await
+) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let subs = Subscriptions::load(FsPath::new(&s.config.data_dir))?;
+        let items: Vec<SubscriptionView> = subs
+            .items
+            .iter()
+            .map(|s| SubscriptionView {
+                id: s.id.clone(),
+                url: s.masked_url(),
+                interval_hours: s.interval_hours,
+                enabled: s.enabled,
+                last_fetched_at: s.last_fetched_at,
+                last_len: s.last_len,
+                last_error: s.last_error.clone(),
+            })
+            .collect();
+        Ok(Json(json!({"items": items})))
+    })
+    .await
 }
 
 async fn save_subscriptions(
@@ -101,7 +129,7 @@ async fn save_subscriptions(
             .get("url")
             .and_then(|v| v.as_str())
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing url"))?;
-        let mut sub = Subscription {
+        let sub = Subscription {
             id: id.to_string(),
             url: url.to_string(),
             interval_hours: req
@@ -555,5 +583,34 @@ mod tests {
             body["error"].as_str().unwrap().contains("controller"),
             "{body}"
         );
+    }
+
+    #[tokio::test]
+    async fn mihomo_subscriptions_ui_hides_secret_url() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let (app, _) = setup(tmp.path(), None);
+
+        let (code, body) = post_json(
+            &app,
+            "/api/mihomo/subscriptions",
+            json!({
+                "id": "sub-1",
+                "url": "https://sub.example.com/api/v1/subscribe?token=SECRET",
+                "interval_hours": 24,
+                "enabled": true,
+            }),
+        )
+        .await;
+        assert_eq!(code, 200, "{body}");
+
+        let (code, body) = get(&app, "/api/mihomo/subscriptions").await;
+        assert_eq!(code, 200, "{body}");
+        let items = body["items"].as_array().expect("items array");
+        assert_eq!(items.len(), 1);
+        let url = items[0]["url"].as_str().expect("url string");
+        assert_eq!(url, "https://sub.example.com/***");
+        assert!(!url.contains("SECRET"));
+        assert!(!url.contains("/api/v1/subscribe"));
     }
 }

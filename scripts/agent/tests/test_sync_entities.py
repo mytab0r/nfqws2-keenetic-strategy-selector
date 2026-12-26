@@ -168,6 +168,19 @@ class SyncTests(unittest.TestCase):
             ops3, _ = se.plan_ops(ents, gh.issues)
             self.assertEqual(ops3, [])
 
+    def test_done_task_created_closed(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_spec(root)
+            ents = se.all_entities(root)
+            gh = FakeGh()
+            se.apply_ops(se.plan_ops(ents, gh.issues)[0], gh, apply=True)
+            states = {se.marker_of(i["body"]).split("key=")[-1].removesuffix(" -->"): i["state"]
+                      for i in gh.issues if se.marker_of(i["body"])}
+            self.assertEqual(states["demo/1.2"], "CLOSED")
+            self.assertEqual(states["demo/1.1"], "OPEN")
+
     def test_close_on_checkbox_and_reopen(self):
         import tempfile
         with tempfile.TemporaryDirectory() as td:

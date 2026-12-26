@@ -1,0 +1,15 @@
+{
+  "task": "sync-create-done-closed",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_sync_entities.SyncTests.test_done_task_created_closed -q",
+  "base_rev": "018aa9a9e5b2ec51349e6b6557812886bd37bce0",
+  "head_rev": "c39b3f5d17342f83080ed8ea040415f88ad95ca3",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": "----------------------------------------------------------------------\nRan 1 test in 0.005s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-26T16:23:30Z",
+  "self_review": "apply_ops после create для ent.done закрывает issue; тест проверяет, что [x] создан CLOSED, а [ ] остаётся OPEN. Fast gate зелёный."
+}

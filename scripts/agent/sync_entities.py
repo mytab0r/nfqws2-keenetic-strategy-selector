@@ -320,6 +320,9 @@ def apply_ops(ops: list[dict], gh: Gh, apply: bool, project: str = "") -> dict:
             timeline({"issue": n, "entity": ent.key, "event": "created"}, apply=apply)
             if project and gh.add_to_project(project, n, {}):
                 summary["project"] += 1
+            if ent.done:
+                gh.update_issue(n, None, None, None, None, True)
+                timeline({"issue": n, "entity": ent.key, "event": "close"}, apply=apply)
         elif o["op"] == "update":
             if o["field"] == "title":
                 gh.update_issue(o["number"], title=o["title"], body=None, labels=None, milestone=None, close=None)

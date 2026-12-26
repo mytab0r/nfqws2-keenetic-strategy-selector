@@ -1,21 +1,26 @@
 use crate::http::{blocking, ApiError, ApiJson, Shared};
 use axum::{
-    extract::State,
-    routing::{get, post},
+    extract::{Path as AxumPath, State},
+    routing::{delete, get, post},
     Json, Router,
 };
-use nfqws2_mihomo::{is_process_running, Binary, ControlClient, MihomoState};
-use serde::Serialize;
+use nfqws2_mihomo::{
+    is_process_running, Binary, ControlClient, MihomoState, Subscription, Subscriptions,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     io,
-    path::{Path, PathBuf},
+    path::{Path as FsPath, PathBuf},
 };
 
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/mihomo/status", get(status))
         .route("/api/mihomo/apply", post(apply))
+        .route("/api/mihomo/subscriptions", get(list_subscriptions).post(save_subscriptions))
+        .route("/api/mihomo/subscriptions/{id}", delete(delete_subscription))
+        .route("/api/mihomo/subscriptions/fetch-now", post(fetch_now))
 }
 
 #[derive(Serialize)]
@@ -75,9 +80,91 @@ async fn apply(
     .map(Json)
 }
 
+async fn list_subscriptions(
+    State(s): State<Shared>,
+) -> Result<Json<Subscriptions>, ApiError> {
+    blocking(move || Subscriptions::load(FsPath::new(&s.config.data_dir)).map(Json)).await
+}
+
+async fn save_subscriptions(
+    State(s): State<Shared>,
+    ApiJson(req): ApiJson<Value>,
+) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let data_dir = FsPath::new(&s.config.data_dir);
+        let mut subs = Subscriptions::load(data_dir)?;
+        let id = req
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing id"))?;
+        let url = req
+            .get("url")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing url"))?;
+        let mut sub = Subscription {
+            id: id.to_string(),
+            url: url.to_string(),
+            interval_hours: req
+                .get("interval_hours")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(nfqws2_mihomo::subscription::DEFAULT_INTERVAL_HOURS),
+            enabled: req
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
+            ..Default::default()
+        };
+        if let Some(pos) = subs.items.iter().position(|s| s.id == id) {
+            subs.items[pos] = sub;
+        } else {
+            subs.items.push(sub);
+        }
+        subs.save(data_dir)?;
+        Ok(Json(json!({"ok": true, "items": subs.items.len()})))
+    })
+    .await
+}
+
+async fn delete_subscription(
+    State(s): State<Shared>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let data_dir = FsPath::new(&s.config.data_dir);
+        let mut subs = Subscriptions::load(data_dir)?;
+        subs.items.retain(|s| s.id != id);
+        subs.save(data_dir)?;
+        Ok(Json(json!({"ok": true})))
+    })
+    .await
+}
+
+async fn fetch_now(
+    State(s): State<Shared>,
+) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let data_dir = FsPath::new(&s.config.data_dir);
+        let subs = Subscriptions::load(data_dir)?;
+        let updated = nfqws2_mihomo::subscription::fetch_all(
+            data_dir,
+            &subs.items,
+            nfqws2_mihomo::subscription::now(),
+            |url| {
+                nfqws2_mihomo::fetch_response(url)
+            },
+        )?;
+        let mut out = subs;
+        out.items = updated;
+        out.save(data_dir)?;
+        let masked: Vec<String> = out.items.iter().map(|s| s.masked_url()).collect();
+        Ok(Json(json!({"ok": true, "masked_urls": masked})))
+    })
+    .await
+}
+
 fn mihomo_status(
     _store: &nfqws2_store::Store,
-    _router_root: &Path,
+    _router_root: &FsPath,
     data_dir: &str,
 ) -> io::Result<MihomoStatus> {
     // Try to discover mihomo binary
@@ -98,7 +185,7 @@ fn mihomo_status(
     let mut controller = None;
     let mut error = None;
 
-    let receipt: Option<Value> = std::fs::read(Path::new(data_dir).join("mihomo/receipt.json"))
+    let receipt: Option<Value> = std::fs::read(FsPath::new(data_dir).join("mihomo/receipt.json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok());
     if let Some(receipt) = receipt {
@@ -155,7 +242,7 @@ mod tests {
     struct PathGuard(Option<std::ffi::OsString>);
 
     impl PathGuard {
-        fn with(dir: &Path) -> Self {
+        fn with(dir: &FsPath) -> Self {
             let old = std::env::var_os("PATH");
             let mut path = std::ffi::OsString::from(dir);
             if let Some(old) = &old {
@@ -176,7 +263,7 @@ mod tests {
         }
     }
 
-    fn fake_mihomo(dir: &Path) -> PathBuf {
+    fn fake_mihomo(dir: &FsPath) -> PathBuf {
         let path = dir.join("mihomo");
         fs::write(
             &path,

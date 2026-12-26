@@ -1,6 +1,6 @@
 //! Foreground mihomo supervisor: restart with backoff, file log, receipt.
 
-use crate::{config, deploy, is_process_running};
+use crate::{config, deploy, is_process_running, secrets::mask_urls};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -115,49 +115,6 @@ pub fn write_receipt(path: &Path, receipt: &Receipt) -> io::Result<()> {
 /// Mask subscription URLs and secret-looking key/value lines before logging.
 pub fn mask_line(line: &str) -> String {
     deploy::redact_secrets(&mask_urls(line))
-}
-
-fn mask_urls(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(pos) = find_url_start(rest) {
-        out.push_str(&rest[..pos]);
-        let tail = &rest[pos..];
-        let end = tail
-            .find(|c: char| {
-                c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']' | ',' | ';' | '}')
-            })
-            .unwrap_or(tail.len());
-        out.push_str(&mask_url(&tail[..end]));
-        rest = &tail[end..];
-    }
-    out.push_str(rest);
-    out
-}
-
-fn find_url_start(s: &str) -> Option<usize> {
-    let a = s.find("https://");
-    let b = s.find("http://");
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
-}
-
-fn mask_url(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return url.to_string();
-    };
-    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..auth_end];
-    let host = authority.rsplit('@').next().unwrap_or(authority);
-    if auth_end < rest.len() {
-        format!("{scheme}://{host}/***")
-    } else if authority.contains('@') {
-        format!("{scheme}://{host}")
-    } else {
-        url.to_string()
-    }
 }
 
 #[derive(Clone)]

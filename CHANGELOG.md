@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Mihomo
+
+- **Подписки mihomo** (пункт 4.1.1 change `mihomo-rust`): URL провайдера +
+  расписание обновления хранятся в `<data>/mihomo/subscriptions.json` (0600),
+  ответ сохраняется в `<data>/mihomo/subscriptions/<id>.response` (0600).
+  Секретные части URL маскируются (`secrets::mask_url`) перед записью в
+  логи/трейс/UI. Сетевой запрос через curl мокируется в тестах.
+  `GET/POST /api/mihomo/subscriptions`, `DELETE /api/mihomo/subscriptions/{id}`,
+  `POST /api/mihomo/subscriptions/fetch-now`.
+
 ### AWG-профиль
 
 - **Порядок движков и capability-проба** (пункт 2.2 change `rust-awg-selfheal`):

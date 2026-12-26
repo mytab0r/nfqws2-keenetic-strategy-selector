@@ -117,6 +117,7 @@ ensure_awg_engine() {
   fi
   [ -d /sys/module/amneziawg ] && return 0
   [ -x "$AWG_DIR/amneziawg-go" ] && return 0
+  [ -x "$AWG_DIR/awgtun-cli" ] && return 0
   case "$(uname -m)" in
     x86_64) arch=amd64 ;;
     aarch64|arm64) arch=arm64 ;;

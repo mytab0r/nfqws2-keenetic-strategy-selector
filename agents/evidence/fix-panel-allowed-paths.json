@@ -1,0 +1,15 @@
+{
+  "task": "fix-panel-allowed-paths",
+  "cmd": "python3 -c \"import sys; sys.path.insert(0,'scripts/agent'); import task_packet as t; p=t.allowed_paths({'id':'openspec.next.bug-reporting.2-3','where':'openspec/changes/bug-reporting/tasks.md:7'}); assert 'rust/' in p and 'frontend/' in p, p\"",
+  "base_rev": "45278bde1ddf447e6890f203042995bcb156c07e",
+  "head_rev": "1177f756a222e9721aa0af606b46a784da5fbe93",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nAssertionError: .github/workflows/, scripts/agent/, openspec/changes/bug-reporting/, CHANGELOG.md\n",
+  "green_log_tail": "",
+  "weak": null,
+  "generated_at": "2026-12-26T03:32:19Z",
+  "self_review": "Перепроверил: TASK_EXTRA_PATHS влияет только на openspec.next.bug-reporting.2-3, остальные findings сохраняют прежние границы; check.sh --fast зелёный; red→green подтверждён red_green.sh."
+}

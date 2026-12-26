@@ -122,6 +122,11 @@ CHANGE_ALLOWED_PATHS = {
     "process-entities": "scripts/agent/, .github/workflows/, openspec/changes/process-entities/, CHANGELOG.md",
 }
 
+# Задачи change, которые правят не только CI/скрипты, но и код панели.
+TASK_EXTRA_PATHS = {
+    "openspec.next.bug-reporting.2-3": "rust/, frontend/, ",
+}
+
 def allowed_paths(finding: dict) -> str:
     """Задача из openspec — это код по плану, а не правка плана.
 
@@ -132,7 +137,8 @@ def allowed_paths(finding: dict) -> str:
     w = finding.get("where", "").split(":")[0]
     if finding["id"].startswith("openspec.next."):
         change = Path(w).parent.name
-        return CHANGE_ALLOWED_PATHS.get(
+        extra = TASK_EXTRA_PATHS.get(finding["id"], "")
+        return extra + CHANGE_ALLOWED_PATHS.get(
             change,
             "rust/, frontend/src/, openspec/changes/" + change + "/, CHANGELOG.md",
         )

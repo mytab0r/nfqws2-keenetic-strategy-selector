@@ -18,6 +18,8 @@ concurrency:
 env:
   REPO: mytab0r/nfqws2-keenetic-strategy-selector
   KEENETIC_ARCH: mipsel-3.4_kn
+  # awgtun-cli userspace WireGuard engine, pinned upstream commit.
+  AWGTUN_COMMIT: 738ce7e26b520dd621571e913a53bdc9795fc2f5
   # MIPS soft-float toolchain
   CC_mipsel_unknown_linux_musl: /mnt/data/n2s-lab/mipsel-linux-muslsf-cross/bin/mipsel-linux-muslsf-gcc
   AR_mipsel_unknown_linux_musl: /mnt/data/n2s-lab/mipsel-linux-muslsf-cross/bin/mipsel-linux-muslsf-ar
@@ -103,6 +105,8 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           N2S_CHANNEL: ${{ steps.version.outputs.channel }}
+          # Prebuilt awgtun-cli (commit ${{ env.AWGTUN_COMMIT }}) for mipsel feed.
+          N2S_AWGTUN_BIN: /mnt/data/awgtun-build/target/mipsel-unknown-linux-musl/release/awgtun-cli  # machine-scan: allow
         run: sh scripts/build-rust-compact.sh mipsel "$KEENETIC_ARCH" "$VERSION"
         shell: bash
 
@@ -116,6 +120,7 @@ jobs:
           test -f "$FEED_DIR/Packages"
           test -f "$FEED_DIR/Packages.gz"
           ls "$FEED_DIR"/nfqws2-strategy-compact_*_"$KEENETIC_ARCH".ipk
+          ls "$FEED_DIR"/nfqws2-strategy-awgtun_*_"$KEENETIC_ARCH".ipk
           for mod in runs blockcheck strategies geo trace tgws; do
             ls "$FEED_DIR"/nfqws2-strategy-${mod}_*_"$KEENETIC_ARCH".ipk
           done

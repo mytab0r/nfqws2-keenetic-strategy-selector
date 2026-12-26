@@ -87,7 +87,7 @@ Keenetic — только по отдельной команде владель�
       Тест: проба «не поддерживает» → выбран следующий движок.
 - [x] 2.3.1 `engine_order` по умолчанию не `amneziawg-go` (awgtun или пусто);
       Go не стартует без явного `engine_order`. Тест: `cargo test -p nfqws2-awg-profile`.
-- [ ] 2.3.2 awgtun-cli в фиде под mipsel/arm: фиксированный commit `738ce7e`, SHA256, ELF-check;
+- [x] 2.3.2 awgtun-cli в фиде под mipsel/arm: фиксированный commit `738ce7e`, SHA256, ELF-check;
       файлы: `scripts/build-compact-feed.py`, `.github/workflows/rust-release.yml`, `packaging/compact/deps.sh`;
       проверка: `python3 scripts/test-compact-feed.py` (команда из CI compact.yml) + проверка SHA256/ELF в скрипте сборки (`rust_release_elf.check_elf`).
 - [ ] 2.4.1 Удалить `amneziawg-go` из `packaging/install.sh` (сокеты и Go-хуки);

@@ -35,6 +35,12 @@
 
 ### Инфраструктура
 
+- **awgtun-cli в фиде** (пункт 2.3.2 change `rust-awg-selfheal`): отдельный пакет
+  `nfqws2-strategy-awgtun` с бинарным файлом awgtun-cli (commit `738ce7e`, SHA256 и
+  статическая ELF-проверка при сборке) под mipsel/arm/aarch64; базовый пакет панели
+  заранее pinned на него. `deps.sh` считает `$AWG_DIR/awgtun-cli` установленным
+  userspace AWG-движком.
+
 - **`sync_entities`: выполненная задача сразу создаётся закрытой**: после `create` для `[x]` вызывается close; раньше issue оставался открытым до следующего sync.
 - **`sync_entities`: длинный заголовок обрезается до 256 символов**: GitHub отклонял `issue create` с `Title is too long`; хвост заменяется на `…`.
 - **`sync_entities`: закрытие issue без лишнего `gh issue edit`**: `update_issue` вызывает edit только когда есть поля для правки; иначе падал на `field to edit flag required`.

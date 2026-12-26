@@ -25,6 +25,27 @@ TOOLS = "nfqws2-strategy-tools"
 TOOL_LINK = "../tools/nfqws2-tools"
 CATALOG = ROOT / "internal/services/strategy/core/catalog/builtin.json"
 
+# awgtun-cli userspace WireGuard engine, pinned to upstream commit 738ce7e.
+# SHA256 pins are keyed by the normalized router arch (aarch64/armv7/mipsel).
+AWGTUN = "nfqws2-strategy-awgtun"
+AWGTUN_COMMIT = "738ce7e26b520dd621571e913a53bdc9795fc2f5"
+AWGTUN_SHA256 = {
+    "aarch64": "59555940c867b749ef95b1d3c7f5f3c753cabae654662ba38be335dbabb4d23d",
+    "armv7": "b15c16114136a27fa1df5c87e88e4a577d5c39080543a8ae59c0ee30a816f75b",
+    "mipsel": "95e63862b948737f7a903ae450d918c237e7d6832150bf13dbbd9fc4c5002597",
+}
+
+
+def awgtun_arch(arch):
+    """Normalize an opkg arch string to the awgtun pin key, or None if unsupported."""
+    if "aarch64" in arch or "arm64" in arch:
+        return "aarch64"
+    if "armv7" in arch or "armv8" in arch:
+        return "armv7"
+    if "mipsel" in arch or "mipsle" in arch:
+        return "mipsel"
+    return None
+
 
 def pack(files, *, directories=False):
     """Entware's gzip/tar IPK format, with reproducible metadata."""
@@ -172,8 +193,11 @@ def build(args):
                      ROOT / "internal/services/nfqws2/scripts/nfqueue-bypass.sh", 0o755))
         base_hooks = ("preinst", "postinst", "prerm") if native and not sdk_arch else ("postinst", "prerm")
         base_modules = [f"nfqws2-strategy-{module}" for module in chunks]
+        awgtun = getattr(args, "awgtun", None)
         if native:
             base_modules += ["nfqws2-strategy-trace", "nfqws2-strategy-tgws"]
+        if awgtun:
+            base_modules.append(AWGTUN)
         records = [package(stage, BASE, args.version, args.arch, "Compact router panel",
                                 base, hooks=base_hooks, pinned=base_modules)]
         if shared:
@@ -217,6 +241,21 @@ def build(args):
                                   ROOT / "internal/services/tgws/LICENSE.upstream", 0o644))
                 records.append(package(stage, f"nfqws2-strategy-{module}", args.version,
                                             args.arch, description, files, requires=[dependency]))
+        awgtun = getattr(args, "awgtun", None)
+        if awgtun:
+            awgtun_key = awgtun_arch(args.arch)
+            if awgtun_key is None:
+                raise ValueError(f"unsupported awgtun architecture {args.arch}")
+            want = AWGTUN_SHA256[awgtun_key]
+            have = hashlib.sha256(awgtun.read_bytes()).hexdigest()
+            if have != want:
+                raise ValueError(
+                    f"awgtun-cli ({AWGTUN_COMMIT[:7]}) SHA256 {have} != expected {want} "
+                    f"for arch {awgtun_key}")
+            check_elf(awgtun, args.arch, static=True)
+            records.append(package(stage, AWGTUN, args.version, args.arch,
+                                        "awgtun-cli userspace WireGuard engine",
+                                        [("opt/usr/bin/awgtun-cli", awgtun, 0o755)]))
         if sdk_arch:
             recipe.finish(stage)
         else:
@@ -250,6 +289,7 @@ if __name__ == "__main__":
     parser.add_argument("--strategies", type=Path, help="native Rust service strategy compiler")
     parser.add_argument("--tgws", type=Path, help="native Rust Telegram WebSocket proxy")
     parser.add_argument("--geo", type=Path, help="include the Geo package with this target's nfqws2-geo")
+    parser.add_argument("--awgtun", type=Path, help="awgtun-cli binary (pinned commit) to package as nfqws2-strategy-awgtun")
     parser.add_argument("--ui", type=Path, default=ROOT / "dist/compact-ui/modules")
     parser.add_argument("--out", type=Path, required=True, help="new or empty feed directory")
     try:

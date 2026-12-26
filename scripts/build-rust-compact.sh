@@ -83,6 +83,9 @@ if [ -n "${N2S_OPENWRT_ARCH:-}" ]; then
     out=${N2S_OPENWRT_RECIPE:?missing OpenWrt SDK recipe output directory}
     set -- "$@" --openwrt-arch "$N2S_OPENWRT_ARCH"
 fi
+if [ -n "${N2S_AWGTUN_BIN:-}" ]; then
+    set -- "$@" --awgtun "$N2S_AWGTUN_BIN"
+fi
 python3 scripts/build-compact-feed.py "$@" --native-rust --panel "$bin/nfqws2-strategy" \
     --trace "$bin/nfqws2-trace" --tgws "$bin/nfqws2-tgws" \
     --version "$version" --arch "$arch" --out "$out"

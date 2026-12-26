@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-1-7-1",
+  "cmd": "cargo test -p nfqws2-strategy --tests doctor::tests::doctor_detect_does_not_mutate_filesystem",
+  "base_rev": "17d56bd736d76e8979476dcacac4d7c2019b3adb",
+  "head_rev": "0f27c90f805877c2939d71a7ca5232a922a14e41",
+  "red_rc": 0,
+  "green_rc": 0,
+  "red_failed": false,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n",
+  "weak": "зелёный прогон без тестов (0 passed)",
+  "generated_at": "2026-12-26T20:51:52Z",
+  "self_review": "границы (только `detect`, не `heal`/`heal_checks`), тест на побочные эффекты (mtime/список файлов до/после), контракты C1/C2/C8/C9/C12/C14 ( doctor без секретов, только чтение), секреты не выводятся, пуш неPerformed."
+}

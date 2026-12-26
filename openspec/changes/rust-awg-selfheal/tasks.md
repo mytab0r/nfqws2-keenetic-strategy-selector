@@ -84,7 +84,7 @@ Keenetic — только по отдельной команде владель�
 - [x] 2.2 `engine_order` в настройках + capability-проба для `firmware`/ядра
       (применить параметры, прочитать назад; `EINVAL`/`EOPNOTSUPP` → следующий).
       Тест: проба «не поддерживает» → выбран следующий движок.
-- [ ] 2.3 `awgtun-cli` движком по умолчанию в фиде (mipsel Entware + арх
+- [x] 2.3 `awgtun-cli` движком по умолчанию в фиде (mipsel Entware + арх
       OpenWrt), `amneziawg-go` не стартует без явного `engine_order`.
       Проверка: `cargo test -p nfqws2-awg-profile`, e2e qemu-стенд OpenWrt.
 - [ ] 2.4 `packaging/install.sh`: удалить `amneziawg-go`, его сокеты и Go-хуки,

@@ -10,5 +10,6 @@
   "red_log_tail": "python3: can't open file '/tmp/rg-base-GBFKao/scripts/agent/tests/test_bug_report_worker.py': [Errno 2] No such file or directory\n",
   "green_log_tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 2.065s\n\nOK\n",
   "weak": null,
-  "generated_at": "2026-12-26T01:43:47Z"
+  "generated_at": "2026-12-26T01:43:47Z",
+  "self_review": "проверены allowed_paths, запретные пути, allowlist/consent/редакция секретов и PII, хеш-лимиты KV, отсутствие PAT в репо, red→green и fast/full гейт"
 }

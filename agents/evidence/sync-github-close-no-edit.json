@@ -1,0 +1,15 @@
+{
+  "task": "sync-github-close-no-edit",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_sync_entities.GhCommandTest -q",
+  "base_rev": "09c602c7d292f7f5ff485b7d4e6947c9e91c7c40",
+  "head_rev": "66b2d59345f380608a106f2c20f54a41f954557f",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": "----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-26T16:08:38Z",
+  "self_review": "Исправлен close-only update_issue: gh issue edit не вызывается без полей; тест реального Gh._run через mock. Fast gate зелёный."
+}

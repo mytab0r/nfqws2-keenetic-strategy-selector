@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location("sync_entities", ROOT / "scripts/agent/sync_entities.py")
 import sys
+from unittest import mock
 se = importlib.util.module_from_spec(spec)
 sys.modules["sync_entities"] = se
 spec.loader.exec_module(se)
@@ -211,6 +212,15 @@ class SyncTests(unittest.TestCase):
 
     def test_require_project_without_env(self):
         self.assertNotEqual(se.main(["--require-project", "--project", ""]), 0)
+
+
+class GhCommandTest(unittest.TestCase):
+    def test_close_only_does_not_call_edit_without_fields(self):
+        gh = se.Gh("o/r")
+        calls = []
+        with mock.patch.object(gh, "_run", lambda args, check=True: calls.append(args) or ""):
+            gh.update_issue(5, None, None, None, None, True)
+        self.assertEqual(calls, [["issue", "close", "5", "--repo", "o/r", "--reason", "completed"]])
 
 
 if __name__ == "__main__":

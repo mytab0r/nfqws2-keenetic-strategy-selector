@@ -1,18 +1,18 @@
 Package: nfqws2-strategy-compact
-Version: 2.1.17
+Version: 2.1.18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 17512323
 Description: Compact router panel
-Depends: nfqws2-strategy-runs (= 2.1.17), nfqws2-strategy-blockcheck (= 2.1.17), nfqws2-strategy-strategies (= 2.1.17), nfqws2-strategy-geo (= 2.1.17), nfqws2-strategy-trace (= 2.1.17), nfqws2-strategy-tgws (= 2.1.17)
-Filename: nfqws2-strategy-compact_2.1.17_mipsel-3.4_kn.ipk
-Size: 7596331
-SHA256sum: 6096976af4018d30885709d9f9db14935bc65cf83c71334ccfa4bb9e57861fc8
+Depends: nfqws2-strategy-runs (= 2.1.18), nfqws2-strategy-blockcheck (= 2.1.18), nfqws2-strategy-strategies (= 2.1.18), nfqws2-strategy-geo (= 2.1.18), nfqws2-strategy-trace (= 2.1.18), nfqws2-strategy-tgws (= 2.1.18)
+Filename: nfqws2-strategy-compact_2.1.18_mipsel-3.4_kn.ipk
+Size: 7597394
+SHA256sum: 00ec1dd9816bff96f4880047be9b68989d96afe7e634fd453c88a13ba565e625
 
 Package: nfqws2-strategy-runs
-Version: 2.1.17
+Version: 2.1.18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
@@ -20,12 +20,12 @@ Priority: optional
 Installed-Size: 2859143
 Description: HTTPS checks through the current router configuration and saved run reports
 Depends: curl, ca-certificates
-Filename: nfqws2-strategy-runs_2.1.17_mipsel-3.4_kn.ipk
-Size: 1311984
-SHA256sum: 38a805048972e31c716acde69fe927d4ad20275f49474713cc11f6ca97058106
+Filename: nfqws2-strategy-runs_2.1.18_mipsel-3.4_kn.ipk
+Size: 1311985
+SHA256sum: fc2ffe3b3c188e05e42e8277d0460385b6312fd0b4fd55480a1a3dff5c15e1e6
 
 Package: nfqws2-strategy-blockcheck
-Version: 2.1.17
+Version: 2.1.18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
@@ -33,24 +33,24 @@ Priority: optional
 Installed-Size: 703286
 Description: BlockCheck (requires firmware ip and iptables commands)
 Depends: curl
-Filename: nfqws2-strategy-blockcheck_2.1.17_mipsel-3.4_kn.ipk
-Size: 337833
-SHA256sum: e7623d7ab1c37cf035b1f335a36a298bbf31c52848e7051c647b386374d0b87e
+Filename: nfqws2-strategy-blockcheck_2.1.18_mipsel-3.4_kn.ipk
+Size: 337830
+SHA256sum: 2ee78d415819754a1bb467ac2b052e49161a2190167d88fb3426f9d09fa165b3
 
 Package: nfqws2-strategy-strategies
-Version: 2.1.17
+Version: 2.1.18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 829040
 Description: Compact router panel strategies module
-Filename: nfqws2-strategy-strategies_2.1.17_mipsel-3.4_kn.ipk
-Size: 401978
-SHA256sum: eecb93a62fa7244867daad3f5dfa395e0b8396d8e86c22be68b6c0213161ece0
+Filename: nfqws2-strategy-strategies_2.1.18_mipsel-3.4_kn.ipk
+Size: 401976
+SHA256sum: 63a413d3c5570739446e23472d87644a9d0bc794e857c8958ce45c5440ecfa0f
 
 Package: nfqws2-strategy-geo
-Version: 2.1.17
+Version: 2.1.18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
@@ -58,12 +58,12 @@ Priority: optional
 Installed-Size: 441877
 Description: Compact router panel geo module
 Depends: curl
-Filename: nfqws2-strategy-geo_2.1.17_mipsel-3.4_kn.ipk
-Size: 217013
-SHA256sum: c8d8cfe0afda6bd6f28729c1b5545ef94ccb43d531c8ba1019ad2bf67c7589ed
+Filename: nfqws2-strategy-geo_2.1.18_mipsel-3.4_kn.ipk
+Size: 217014
+SHA256sum: 48746445be448a293831d217078b397291c4ce6adcc8ebe53f52f82671bc511d
 
 Package: nfqws2-strategy-trace
-Version: 2.1.17
+Version: 2.1.18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
@@ -71,12 +71,12 @@ Priority: optional
 Installed-Size: 716784
 Description: Connection tracing and packet capture
 Depends: tcpdump
-Filename: nfqws2-strategy-trace_2.1.17_mipsel-3.4_kn.ipk
+Filename: nfqws2-strategy-trace_2.1.18_mipsel-3.4_kn.ipk
 Size: 347232
-SHA256sum: db076d2ecf23a095752f8d5b3a512bef933a6db95374c0b5d9296e418905660f
+SHA256sum: 3cba9a95a703d07080aa07c37729db3adbda6e05f7ded623fc244adbf51294e1
 
 Package: nfqws2-strategy-tgws
-Version: 2.1.17
+Version: 2.1.18
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
@@ -84,6 +84,6 @@ Priority: optional
 Installed-Size: 2577805
 Description: Telegram MTProto over TLS WebSocket
 Depends: ca-certificates
-Filename: nfqws2-strategy-tgws_2.1.17_mipsel-3.4_kn.ipk
-Size: 1178935
-SHA256sum: eee7dcfa41573153d63f8ce3817343ec8ee22a7bd5b2a616d44913af50e302fe
+Filename: nfqws2-strategy-tgws_2.1.18_mipsel-3.4_kn.ipk
+Size: 1178939
+SHA256sum: a653be37bc6e8854fc25684a2bb24e5d6bcf41568bb52089fd3205673c087990

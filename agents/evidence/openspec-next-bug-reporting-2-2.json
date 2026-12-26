@@ -10,5 +10,6 @@
   "red_log_tail": "python3: can't open file '/tmp/rg-base-2ODGoI/scripts/agent/tests/test_bug_report_triage.py': [Errno 2] No such file or directory\n",
   "green_log_tail": "....\n----------------------------------------------------------------------\nRan 4 tests in 0.539s\n\nOK\n",
   "weak": null,
-  "generated_at": "2026-12-26T02:37:34Z"
+  "generated_at": "2026-12-26T02:37:34Z",
+  "self_review": "allowed_paths соблюдены (agents/evidence — как в 2.1), legacy-Go не тронут, секреты/PAT/IP не логируются и не менялись, контракты API/awg.json не затронуты, red→green и fast/full гейты зелёные."
 }

@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-2-3-1",
+  "cmd": "set -o pipefail; cargo test -p nfqws2-awg-profile default_order_never_includes_go_engine 2>&1 | tee /dev/stderr | grep 'default_order_never_includes_go_engine ... ok'",
+  "base_rev": "8fe770e8757f9387eb030e15ae90413a792619cc",
+  "head_rev": "b50d1ae738e85f5fd4e06f2f1cfc0a7136c5385d",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 367 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "running 1 test\ntest runtime::tests::default_order_never_includes_go_engine ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 368 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-26T16:17:29Z",
+  "self_review": "default_order/engine_order_with_default больше не включают amneziawg-go; Go только из явного engine_order. Обновлены тесты engine_order/runtime, tasks 2.3.1, CHANGELOG. cargo test -p nfqws2-awg-profile: 365 passed."
+}

@@ -26,11 +26,11 @@ pub(crate) enum EngineChoice {
 }
 
 /// Порядок движков по умолчанию для чистой функции выбора без документа.
+/// `amneziawg-go` не входит в default — стартует только при явном `engine_order`.
 fn default_order() -> Vec<String> {
     vec![
         crate::engine_order::ENGINE_FIRMWARE.into(),
         crate::engine_order::ENGINE_AWGTUN.into(),
-        crate::engine_order::ENGINE_GO.into(),
     ]
 }
 
@@ -519,7 +519,7 @@ impl Runtime {
         &self.engine
     }
     pub(crate) fn engine_order(&self, doc: &Value) -> Vec<String> {
-        crate::engine_order_with_default(&doc["engine_order"], self.engine.exists())
+        crate::engine_order_with_default(&doc["engine_order"])
     }
     pub(crate) fn probe_cached(&self, key: &str) -> Option<bool> {
         self.probe_cache.lock().unwrap().get(key).copied()
@@ -990,6 +990,7 @@ pub(crate) fn uapi(buf: &[u8], now: u64, v: &mut Value) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine_order::engine_order_with_default;
     struct Dump(std::sync::Mutex<std::vec::IntoIter<io::Result<String>>>);
 
     impl Dump {
@@ -1679,5 +1680,30 @@ mod tests {
         let rt = Runtime::new(dir.path(), dir.path().join("missing-engine"));
         let status = rt.engine_for(&json!({"engine_order": ["awgtun", "firmware"]}));
         assert_eq!(status["engine_order"], json!(["awgtun", "firmware"]));
+    }
+
+    #[test]
+    fn default_order_never_includes_go_engine() {
+        let order = default_order();
+        assert_eq!(
+            order,
+            vec![String::from("firmware"), String::from("awgtun")]
+        );
+        assert!(!order.iter().any(|n| n == "amneziawg-go"));
+    }
+
+    #[test]
+    fn go_engine_starts_only_when_explicitly_ordered() {
+        // Пустой документ → Go не в порядке, даже если бинарник есть на диске.
+        assert_eq!(
+            engine_order_with_default(&json!({})),
+            vec!["firmware", "awgtun"]
+        );
+        // Явный engine_order с amneziawg-go хранится как есть.
+        let doc = json!({"engine_order": ["firmware", "awgtun", "amneziawg-go"]});
+        assert_eq!(
+            engine_order_with_default(&doc),
+            vec!["firmware", "awgtun", "amneziawg-go"]
+        );
     }
 }

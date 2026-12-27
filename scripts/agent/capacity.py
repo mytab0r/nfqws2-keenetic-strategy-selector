@@ -32,8 +32,12 @@ RESTRICTED_RE = re.compile(
     r"\bpasswd\b|\bcredential\w*|\bapi[ -]?key\w*|\bprivate[ -]?key\w*|"
     r"\bmoney\b|\bpayment\w*|\bbilling\b|\baccess\b)")
 HEAVY_LABELS = ("delegate:g1zm0", "heavy-build")
-# Hygiene: remove "секреты не ..." phrases so they don't trigger restricted
-HYGIENE_RE = re.compile(r"(?i)\bсекрет\w*\s+не\s+(?:пиш\w*|в\b|попада\w*|выводи\w*|логир\w*|печат\w*|храни\w*|уход\w*)")
+# Hygiene: remove "секреты не ..." и другие гигиенические обороты про секреты
+# ("без секретов", "маскирование секретов", "отсутствие секретов", "утечка секретов")
+# так, чтобы они не triggering restricted.
+HYGIENE_RE = re.compile(
+    r"(?i)(?:\bсекрет\w*\s+не\s+(?:пиш\w*|в\b|попада\w*|выводи\w*|логир\w*|печат\w*|храни\w*|уход\w*)|"
+    r"\b(?:без|маскирован\w*|отсутстви\w*|утеч\w*)\s+секрет\w*)")
 
 def state_dir() -> Path:
     return Path(os.environ.get("N2S_STATE", "/mnt/data/n2s-lab/agent-state"))

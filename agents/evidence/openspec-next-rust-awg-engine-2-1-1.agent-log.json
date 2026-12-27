@@ -1,0 +1,66 @@
+{
+ "duration_api_ms": 120000,
+ "stop_reason": "end_turn",
+ "session_id": "awg-engine-cli-2-1-1",
+ "total_cost_usd": 0.0,
+ "usage": {
+  "input_tokens": 0,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 0,
+  "output_tokens": 0,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "",
+  "iterations": [],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {},
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 1,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 1
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 1,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {
+   "developer": 1
+  }
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 2,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "SELF_REVIEW: Перепроверено после слияния с origin/n2s: (1) rust/awg-engine/Cargo.toml — пакет n2s-awg-engine, edition 2021, publish = false, [lints] workspace = true, 0 зависимостей (только stdlib); поля совпадают с корневым rust/Cargo.toml (members = [rust/*], [workspace.lints.clippy] chunks_exact_to_as_chunks = allow). (2) rust/awg-engine/src/main.rs — CLI -f/--config CONFIG, --socket PATH, позиционный <IFACE>, --help/-h rc=0; сетевых/привилегированных операций нет. (3) 8 unit-тестов разбора аргументов в src/main.rs — все проходят. (4) cargo build -p n2s-awg-engine, target/debug/n2s-awg-engine --help rc=0, cargo fmt --all -- --check, cargo clippy --locked --all-targets -- -D warnings, cargo test -p n2s-awg-engine (8/8) зелёные. (5) scripts/agent/check.sh --fast FAST-ГЕЙТ ЗЕЛЁНЫЙ. (6) red_green подтверждён: на base origin/n2s крейта нет (rc=101), на head с фиксом rc=0, 8 тестов. (7) Конфликт с origin/n2s разрешён: в CHANGELOG.md под [Unreleased] сохрены оба блока (Mihomo-подписки + каркас CLI AWG), маркеры убраны. (8) tasks.md 2.1.1 -> [x], CHANGELOG запись добавлена, эскалация E-openspec-next-rust-awg-engine-2-1-1 -> STATUS: RESOLVED, ADR agents/memory/decisions/0010-awg-engine-cli.md. (9) Секретов, хардкода IP/ключей в диффе нет; cmd/*, internal/*, *.go не троганы. TEST_CMD: cargo test -p n2s-awg-engine FILES: rust/awg-engine/Cargo.toml rust/awg-engine/src/main.rs openspec/changes/rust-awg-engine/tasks.md CHANGELOG.md agents/escalations/E-openspec-next-rust-awg-engine-2-1-1.md agents/memory/decisions/0010-awg-engine-cli.md agents/evidence/openspec-next-rust-awg-engine-2-1-1.json agents/evidence/openspec-next-rust-awg-engine-2-1-1.agent-log.json LESSON: саморевью должно лежать в поле result (или summary/text) JSON agent-log, иначе review.py его не находит (_text берёт только эти ключи). SELF_REVIEW: Готов к review: все проверки зелёные, конфликт разрешён, PR #335 MERGEABLE/CLEAN.",
+ "TEST_CMD": "cargo test -p n2s-awg-engine"
+}

@@ -13,6 +13,10 @@
 - **Таймаут install.sh** (пункт 4): `install_cli()` оборачивает выполнение install.sh в 15-минутный таймаут; при превышении — `kill` процесса, receipt → `error`, блокировка освобождается.
 - **Самолечение зависшего helper/lock** (пункт 5): `status()` и `install_cli()` освобождают блокировку и переписывают receipt как `error`/`interrupted`, если запись `running` старше 15 мин или holder lock — наш helper `n2s-compact update` (PID через `/proc/locks`, проверка cmdline, `SIGTERM` → `SIGKILL`). Никогда не трогает чужие процессы.
 
+### Universal proxy config
+
+- **Canonical document** (пункт 1.1.1 change `universal-proxy-config`): канонический документ `MihomoState` хранится в `<data>/mihomo/config.yaml` (0600), атомарная запись через `.tmp`, валидация через `mihomo -t -f`; secret-поля маскируются в логах ошибок; `GET /api/mihomo/config` читает состояние; `POST /api/mihomo/apply` применяет/reload с откатом.
+
 ### Mihomo
 
 - **Подписки mihomo** (пункт 4.1.1 change `mihomo-rust`): URL провайдера +
@@ -23,7 +27,20 @@
   `GET/POST /api/mihomo/subscriptions`, `DELETE /api/mihomo/subscriptions/{id}`,
   `POST /api/mihomo/subscriptions/fetch-now`.
 
+### AWG-движок (Rust)
+
+- **Каркас CLI `n2s-awg-engine`** (пункт 2.1.1 change `rust-awg-engine`): новый
+  userspace- crate `rust/awg-engine` с бинарником `n2s-awg-engine`, `-f/--config`,
+  `--socket PATH` и позиционный аргумент имени интерфейса AmneziaWG; 0 зависимостей,
+  только stdlib; `--help` rc=0; unit-тесты на разбор аргументов в `src/main.rs`.
+
+### Инфраструктура
+
+- **Раннер: защита от блокировки ветки другим worktree** (fix `scripts/agent/runner.py`): `pick_branch` выбирает свободное имя (`task/<slug>` или `task/<slug>-r<ts>`), а после прогона claude в worktree-режиме ветка отцепляется (`git switch --detach origin/n2s`), чтобы другой слот мог удалить/пересоздать её без `fatal: a branch named ... already exists`.
+
 ### AWG-профиль
+
+- **Doctor: цикл 60 с, только чтение** (пункт 1.7.1 change `rust-awg-selfheal`): `detect(all)` каждые 60 секунд пишет находки в лог панели, никогда не мутируя ФС; лечение только startup (auto && Blocking) или `POST /api/system/doctor/apply` с `confirm=true`.
 
 - **Порядок движков и capability-проба** (пункт 2.2 change `rust-awg-selfheal`):
   `engine_order` хранится в `awg.json` (по умолчанию `firmware → awgtun`;
@@ -125,7 +142,6 @@
   экспертиза, бесплатная инфраструктура), ссылка из `AGENTS.md`.
 - **Change-планы**: `process-entities`, `bug-reporting` (клиентский авто-репорт
   без секретов, дедуп через существующий fingerprint).
->>>>>>> a4bcbb1 (process: сущности из спек → GitHub, принципы PROJECT.md, bug-reporting план)
 
 ### mihomo
 

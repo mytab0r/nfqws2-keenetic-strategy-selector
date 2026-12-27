@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-1-1",
+  "cmd": "export CARGO_TARGET_DIR=/mnt/data/caches/n2s-target; export CARGO_PROFILE_DEV_DEBUG=0; cd rust && cargo clean -p nfqws2-strategy && cargo test --locked -p nfqws2-strategy -- mihomo_apply_error_redacts_private_key 2>&1 | grep -q \"test result: ok\\. 1 passed\"",
+  "base_rev": "17d56bd736d76e8979476dcacac4d7c2019b3adb",
+  "head_rev": "41763df81520dfc5a162c52b5d796e06081ad167",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "     Removed 2490 files, 10.3GiB total\n",
+  "green_log_tail": "     Removed 615 files, 1.4GiB total\n",
+  "weak": null,
+  "generated_at": "2026-12-27T00:51:26Z"
+}

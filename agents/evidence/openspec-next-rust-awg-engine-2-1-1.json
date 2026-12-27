@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-rust-awg-engine-2-1-1",
+  "cmd": "cargo test -p n2s-awg-engine",
+  "base_rev": "17d56bd736d76e8979476dcacac4d7c2019b3adb",
+  "head_rev": "a84f234596020ca87f0516bdce38ad96084eeb2f",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "error: package ID specification `n2s-awg-engine` did not match any packages\n",
+  "green_log_tail": "test tests::socket_flag_captures_value ... ok\ntest tests::unknown_flag_errors ... ok\n\ntest result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-27T02:16:49Z"
+}

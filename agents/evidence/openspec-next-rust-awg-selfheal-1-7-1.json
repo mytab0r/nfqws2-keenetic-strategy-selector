@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-1-7-1",
+  "cmd": "cargo test -p nfqws2-strategy doctor::tests::doctor_detect_does_not_mutate_filesystem | grep -q \"test result: ok. 1 passed\"",
+  "base_rev": "17d56bd736d76e8979476dcacac4d7c2019b3adb",
+  "head_rev": "86ca84795d7f64ff4bbe676bb755964d16a760fa",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "   Compiling rcgen v0.14.10\n   Compiling nfqws2-awg-rules v0.1.0 (/tmp/rg-base-qo4dau/rust/awg-rules)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 29s\n     Running unittests src/main.rs (target/debug/build/nfqws2-strategy/e623cd740dd7acbf/out/nfqws2_strategy-e623cd740dd7acbf)\n     Running tests/cli.rs (target/debug/build/nfqws2-strategy/20ef83d763833ee1/out/cli-20ef83d7638",
+  "green_log_tail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 27s\n     Running unittests src/main.rs (target/debug/build/nfqws2-strategy/e623cd740dd7acbf/out/nfqws2_strategy-e623cd740dd7acbf)\n     Running tests/cli.rs (target/debug/build/nfqws2-strategy/20ef83d763833ee1/out/cli-20ef83d763833ee1)\nerror: io error when listing tests: Os { code: 32, kind: BrokenPipe, message: \"Broken pipe\" }\ne",
+  "weak": null,
+  "generated_at": "2026-12-27T02:28:55Z"
+}

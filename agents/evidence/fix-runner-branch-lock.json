@@ -1,0 +1,14 @@
+{
+  "task": "fix-runner-branch-lock",
+  "cmd": "python3 -m unittest scripts/agent/tests/test_runner_branch.py 2>&1",
+  "base_rev": "377ffd081e6098c7b827cf0b91cd8f6a3e81fb49",
+  "head_rev": "ed8e45b1ffbe336590303da12b5378cfb2bc8b46",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n........\n",
+  "green_log_tail": ".\n.\n.\n.\nok\n",
+  "weak": null,
+  "generated_at": "2026-12-27T03:15:00Z"
+}

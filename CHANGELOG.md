@@ -22,6 +22,10 @@
   `--socket PATH` и позиционный аргумент имени интерфейса AmneziaWG; 0 зависимостей,
   только stdlib; `--help` rc=0; unit-тесты на разбор аргументов в `src/main.rs`.
 
+### Инфраструктура
+
+- **Раннер: защита от блокировки ветки другим worktree** (fix `scripts/agent/runner.py`): `pick_branch` выбирает свободное имя (`task/<slug>` или `task/<slug>-r<ts>`), а после прогона claude в worktree-режиме ветка отцепляется (`git switch --detach origin/n2s`), чтобы другой слот мог удалить/пересоздать её без `fatal: a branch named ... already exists`.
+
 ### AWG-профиль
 
 - **Порядок движков и capability-проба** (пункт 2.2 change `rust-awg-selfheal`):

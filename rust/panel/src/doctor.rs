@@ -158,7 +158,8 @@ fn start_timer(state: &Shared) {
             tokio::time::sleep(Duration::from_secs(60)).await;
             let Some(s) = weak.upgrade() else { break };
             if let Err(e) = nfqws2_awg_profile::doctor::detect(&s.router_root, &s.store, &System) {
-                s.logs.append("doctor", "warn", &format!("detect(timer): {e}"));
+                s.logs
+                    .append("doctor", "warn", &format!("detect(timer): {e}"));
                 continue;
             }
         }
@@ -253,8 +254,7 @@ mod tests {
         .unwrap();
 
         let before = snapshot(state.store.root());
-        nfqws2_awg_profile::doctor::detect(&state.router_root, &state.store, &System)
-            .unwrap();
+        nfqws2_awg_profile::doctor::detect(&state.router_root, &state.store, &System).unwrap();
         let after = snapshot(state.store.root());
         assert_eq!(before, after, "detect(all) не должен мутировать ФС");
     }

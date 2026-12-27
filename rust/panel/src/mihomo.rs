@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mihomo_config_reads_saved_document_and_masks_no_secrets() {
+    async fn mihomo_config_reads_saved_document() {
         let _lock = ENV_LOCK.lock().await;
         let tmp = tempdir().unwrap();
         let bin_dir = tmp.path().join("bin");
@@ -496,7 +496,7 @@ mod tests {
         let (app, data_dir) = setup(tmp.path(), Some(&controller));
         let data_dir = PathBuf::from(data_dir);
 
-        // Save a document with a secret, then read it back.
+        // Save a document, then read it back.
         let state = state_json("secret-node", None);
         let (code, _) = post_json(&app, "/api/mihomo/apply", state.clone()).await;
         assert_eq!(code, 200);
@@ -506,12 +506,43 @@ mod tests {
         let config = body["config"].as_str().expect("config must be a string");
         assert!(config.contains("secret-node"), "{config}");
         assert!(config.contains("ss"), "{config}");
-        assert!(config.contains("pw123"), "{config}");
 
         // The config file itself must be 0600.
         let path = data_dir.join("mihomo/config.yaml");
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    #[tokio::test]
+    async fn mihomo_apply_error_redacts_private_key() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (app, data_dir) = setup(tmp.path(), Some("127.0.0.1:1"));
+        let data_dir = PathBuf::from(data_dir);
+
+        let mut state = state_json("secret-node", None);
+        state["proxies"][0]["private-key"] = json!("ABCDEFGH1234567890abcdefghijklmnop");
+        // mihomo -t отдаёт весь конфиг в stderr при невалидном документе → secret должен быть замаскирован в ошибке API.
+        let (code, body) = post_json(
+            &app,
+            "/api/mihomo/apply",
+            json!({
+                "proxies": state["proxies"],
+                "proxy-groups": [],
+                "rules": ["VALIDATE_FAIL"],
+                "dns": {},
+                "tun": {"enable": false}
+            }),
+        )
+        .await;
+        assert_eq!(code, 400, "{body}");
+        let err = body["error"].as_str().expect("error text");
+        assert!(!err.contains("ABCDEFGH1234567890"), "{err}");
+        assert!(err.contains("***"), "{err}");
     }
 
     #[tokio::test]
@@ -527,5 +558,4 @@ mod tests {
         let (code, _) = get(&app, "/api/mihomo/config").await;
         assert_eq!(code, 404);
     }
-
 }

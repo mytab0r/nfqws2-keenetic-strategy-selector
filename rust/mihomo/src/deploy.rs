@@ -3,6 +3,8 @@
 use crate::{config, ControlClient, MihomoState};
 use std::{
     fs, io,
+    io::Write,
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -51,7 +53,17 @@ pub fn apply_config(
     let path = dir.join("config.yaml");
     let prev = dir.join("config.yaml.prev");
     let tmp = dir.join("config.yaml.tmp");
-    config::write_private(&tmp, &crate::generate_yaml(state))?;
+    // Пишем tmp напрямую (без config::write_private, иначе получится .tmp.tmp),
+    // права 0600 — как у целевого файла.
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    file.write_all(crate::generate_yaml(state).as_bytes())?;
+    drop(file);
+    fs::set_permissions(&tmp, PermissionsExt::from_mode(0o600))?;
 
     let output = match Command::new(binary).arg("-t").arg("-f").arg(&tmp).output() {
         Ok(output) => output,

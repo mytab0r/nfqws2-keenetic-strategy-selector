@@ -59,15 +59,26 @@ pub(crate) fn ensure_dir(dir: &Path) -> io::Result<()> {
     fs::set_permissions(dir, PermissionsExt::from_mode(0o700))
 }
 
+/// Атомарная запись: пишем в скрытый `.tmp` рядом с целевым файлом, fsync,
+/// права 0600, затем `rename` (атомарно на одном разделе). `.tmp` не остаётся
+/// после успеха. apply_config использует свой отдельный tmp (`config.yaml.tmp`),
+/// поэтому не коллизирует с ним.
 pub(crate) fn write_private(path: &Path, content: &str) -> io::Result<()> {
+    let tmp = path.with_file_name(format!(
+        ".{}.tmp",
+        path.file_name().unwrap().to_string_lossy()
+    ));
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
-        .open(path)?;
+        .open(&tmp)?;
     file.write_all(content.as_bytes())?;
-    fs::set_permissions(path, PermissionsExt::from_mode(0o600))
+    drop(file);
+    fs::set_permissions(&tmp, PermissionsExt::from_mode(0o600))?;
+    fs::rename(&tmp, path)?;
+    Ok(())
 }
 
 fn emit_value(out: &mut String, indent: usize, value: &Value, inline_first: bool) {

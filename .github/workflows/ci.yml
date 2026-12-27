@@ -36,7 +36,8 @@ jobs:
       # Единый target хоста (check.sh, release, nightly): переиспользует артефакты.  # machine-scan: allow
       CARGO_TARGET_DIR: /mnt/data/caches/n2s-target  # machine-scan: allow
       # rust-тесты пишут временные файлы; / маленький (disk-guard убивает rustc >88%)
-      TMPDIR: ${{ runner.temp }}
+      # TMPDIR не задаём явно: self-hosted раннер сам выставляет TMPDIR=$RUNNER_TEMP
+      # (/opt/actions-runner/_work/_temp, ext4) — контекст runner недоступен в job env.
     steps:
       - uses: actions/checkout@v4
         with:

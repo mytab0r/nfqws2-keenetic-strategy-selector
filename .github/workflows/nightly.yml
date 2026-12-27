@@ -27,6 +27,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run full workspace test suite (includes ignored)
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: cargo test --workspace --locked -- --include-ignored
         continue-on-error: true
       - name: Upload test log

@@ -7,9 +7,9 @@
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
-  "red_log_tail": "TMPDIR=/mnt/data/caches/tmp на XFS — тесты Rust застывали в D-state на xlog_wait_on_iclog; без фикса CI нестабилен",
-  "green_log_tail": "Заменён на ${{ runner.temp }} в ci.yml, nightly.yml, rust-release.yml; на self-hosted раннере — /opt/actions-runner/_work/_temp на ext4; mkdir -p уже есть в rust-release.yml; check.sh --fast зелёный; комментарии machine-scan: allow убраны (путь хоста исчез); CHANGELOG.md обновлён",
+  "red_log_tail": "PR #339 run 52057551077: без TMPDIR на шагах тесты падают 271 шт. PermissionDenied на /tmp/.tmpXXXX (/tmp 0700 root); ранее — 'workflow file issue' от TMPDIR: ${{ runner.temp }} в jobs.<id>.env",
+  "green_log_tail": "TMPDIR: ${{ runner.temp }} добавлен в env шагов с cargo (fmt, clippy, test, cargo check — ci.yml; full test — nightly.yml; Prepare build dirs, Build MIPS feed, Build AWG engine — rust-release.yml); контекст runner доступен на уровне шага; YAML валиден; check.sh --fast зелёный",
   "generated_at": "2026-12-27T00:00:00Z",
-  "result": "SELF_REVIEW: Исправлен провал PR #339: контекст runner недоступен в jobs.<id>.env, поэтому строка TMPDIR: ${{ runner.temp }} убрана из env всех трёх workflow — self-hosted раннер сам выставляет TMPDIR=$RUNNER_TEMP (/opt/actions-runner/_work/_temp, ext4), что и требовалось. В rust-release.yml оставлен mkdir -p $CARGO_TARGET_DIR без TMPDIR. YAML всех трёх workflow валиден (python yaml.safe_load). CHANGELOG.md обновлён (C12). Diff только .github/workflows/*.yml и CHANGELOG.md — нет секретов, нет legacy-Go, нет generated-путей. check.sh --fast зелёный.",
+  "result": "SELF_REVIEW: Исправлен второй провал PR #339: без TMPDIR на шагах тесты падали 271 шт. PermissionDenied на /tmp (run 52057551077). Т.к. контекст runner недоступен в jobs.<id>.env, TMPDIR: ${{ runner.temp }} добавлен в env шагов с cargo (fmt, clippy, test, cargo check — ci.yml; full test — nightly.yml; Prepare build dirs, Build MIPS feed, Build AWG engine — rust-release.yml). В rust-release.yml mkdir -p \"$CARGO_TARGET_DIR\" \"$TMPDIR\" оставлен (TMPDIR задан в env шага). YAML всех трёх workflow валиден. CHANGELOG.md обновлён. Diff только .github/workflows/*.yml, CHANGELOG.md, evidence — нет секретов, legacy-Go, generated-путей. check.sh --fast зелёный.",
   "TEST_CMD": "python3 scripts/agent/check.sh --fast"
 }

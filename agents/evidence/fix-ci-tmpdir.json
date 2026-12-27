@@ -7,8 +7,8 @@
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
-  "red_log_tail": "CI падал с 'workflow file issue': контекст runner недоступен в jobs.<id>.env (TMPDIR: ${{ runner.temp }}); PR #339 красный на всех трёх workflow",
-  "green_log_tail": "Убрана строка TMPDIR из env трёх workflow (ci.yml, nightly.yml, rust-release.yml); self-hosted раннер сам выставляет TMPDIR=$RUNNER_TEMP (/opt/actions-runner/_work/_temp, ext4); в rust-release.yml оставлен mkdir -p $CARGO_TARGET_DIR без TMPDIR; YAML валиден; check.sh --fast зелёный",
+  "red_log_tail": "PR #339 run 52057551077: без TMPDIR на шагах тесты падают 271 шт. PermissionDenied на /tmp/.tmpXXXX (/tmp 0700 root); раньш — 'workflow file issue' от TMPDIR: ${{ runner.temp }} в jobs.<id>.env",
+  "green_log_tail": "TMPDIR: ${{ runner.temp }} добавлен в env шагов с cargo (fmt, clippy, test, cargo check в ci.yml; тест в nightly.yml; Prepare build directories, Build MIPS feed, Build AWG engine в rust-release.yml); контекст runner доступен на уровне шага; YAML валиден; check.sh --fast зелёный",
   "weak": null,
   "generated_at": "2026-12-27T00:00:00Z"
 }

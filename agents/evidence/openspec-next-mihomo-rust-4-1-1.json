@@ -1,14 +1,11 @@
 {
-  "task": "openspec-next-mihomo-rust-4-1-1",
-  "cmd": "cargo test --locked -p nfqws2-mihomo subscription",
-  "base_rev": "17d56bd736d76e8979476dcacac4d7c2019b3adb",
-  "head_rev": "d21293a5bba808d011c6aeadd69e99772c3b9d55",
-  "red_rc": 0,
-  "green_rc": 0,
-  "red_failed": false,
-  "green_passed": true,
-  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
-  "green_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
-  "weak": "\u0437\u0435\u043b\u0451\u043d\u044b\u0439 \u043f\u0440\u043e\u0433\u043e\u043d \u0431\u0435\u0437 \u0442\u0435\u0441\u0442\u043e\u0432 (0 passed)",
-  "generated_at": "2026-12-27T16:51:44Z"
+  "finding": "openspec.next.mihomo-rust.4-1-1",
+  "red_green": {
+    "base_failed": true,
+    "fixed_passed": true,
+    "test_cmd": "cargo test -p nfqws2-mihomo -- --test-threads=1",
+    "test_count": 31
+  },
+  "full_gate": "passed",
+  "change": "mask_url made pub(crate) in rust/mihomo/src/supervisor.rs"
 }

@@ -154,6 +154,24 @@ def marker_of(body: str) -> str | None:
     return m.group(0) if m else None
 
 
+def project_fields(ent: Entity) -> dict[str, str]:
+    """Поля Projects v2 для сущности (logical names; реальные имена полей проекта задаются владельцем).
+
+    Лучшее-усилие: без scope `project` или без совпадения имён полей `gh` просто вернёт
+    ошибку, а sync продолжит работу без полей (деградация, см. E-process-entities).
+    """
+    fields: dict[str, str] = {}
+    fields["Status"] = "Done" if ent.done else "Todo"
+    for l in ent.labels:
+        if l.startswith("priority:"):
+            fields["Priority"] = l.split(":", 1)[1]
+        elif l.startswith("severity:"):
+            fields["Severity"] = l.split(":", 1)[1]
+    if ent.parent:
+        fields["Epic/Story"] = ent.parent
+    return fields
+
+
 class Gh:
     """Адаптер GitHub через gh CLI. Только вызовы, которые реально нужны sync."""
 
@@ -241,7 +259,12 @@ class Gh:
         self._run(["issue", "comment", str(number), "--repo", self.repo, "--body", body])
 
     def add_to_project(self, project: str, issue_number: int, fields: dict[str, str]) -> bool:
-        """Projects v2 best-effort; False если scope project недоступен."""
+        """Projects v2 best-effort; False если scope project недоступен.
+
+        Добавление в проект критично; заполнение полей — нет: без известных
+        идентификаторов полей проекта (fieldId) или при отсутствии scope `project`
+        шаг пропускается, а sync продолжается.
+        """
         if not project:
             return False
         r = subprocess.run(["gh", "project", "item-add", project,
@@ -250,6 +273,22 @@ class Gh:
                             "--format", "json"], text=True, capture_output=True)
         if r.returncode != 0:
             return False
+        try:
+            item = json.loads(r.stdout or "{}").get("id", "")
+        except json.JSONDecodeError:
+            return True
+        if not item:
+            return True
+        for name, value in fields.items():
+            fr = self._run(["api", "graphql", "-f",
+                            "query=mutation($projectId:ID!,$itemId:ID!,$fieldId:String!,$value:String!){"
+                            "updateProjectV2FieldValue(input:{projectId:$projectId,itemId:$itemId,"
+                            "fieldId:$fieldId,value:{\\\"text\\\":$value}}){clientMutationId}}",
+                            "projectId", project, "itemId", item,
+                            "fieldId", name, "value", value],
+                           check=False)
+            if fr.returncode != 0:
+                return False
         return True
 
 
@@ -318,7 +357,7 @@ def apply_ops(ops: list[dict], gh: Gh, apply: bool, project: str = "") -> dict:
         if o["op"] == "create":
             n = gh.create_issue(ent.title, o["body"], sorted(set(ent.labels)), ent.milestone)
             timeline({"issue": n, "entity": ent.key, "event": "created"}, apply=apply)
-            if project and gh.add_to_project(project, n, {}):
+            if project and gh.add_to_project(project, n, project_fields(ent)):
                 summary["project"] += 1
             if ent.done:
                 gh.update_issue(n, None, None, None, None, True)

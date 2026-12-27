@@ -1,4 +1,5 @@
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -246,6 +247,14 @@ class GhCommandTest(unittest.TestCase):
             gh.update_issue(5, None, None, None, None, True)
         self.assertEqual(calls, [["issue", "close", "5", "--repo", "o/r", "--reason", "completed"]])
 
-
+    def test_project_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_spec(root)
+            ents = se.all_entities(root)
+            t = [e for e in ents if e.key == "demo/1.1"][0]
+        self.assertEqual(se.project_fields(t), {"Status": "Todo", "Priority": "P1", "Epic/Story": "demo/1"})
+        done = [e for e in ents if e.key == "demo/1.2"][0]
+        self.assertEqual(se.project_fields(done), {"Status": "Done", "Priority": "P2", "Epic/Story": "demo/1"})
 if __name__ == "__main__":
     unittest.main()

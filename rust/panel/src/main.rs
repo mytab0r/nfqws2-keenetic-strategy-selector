@@ -113,6 +113,10 @@ fn detach(opts: &Serve) -> io::Result<bool> {
         process::{Command, Stdio},
     };
     if env::var_os("N2S_DAEMONIZED").is_some_and(|v| v == "1") {
+        // Маркер нужен только для одного пере fork: после него потомки
+        // (в т.ч. helper обновления) не должны видеть N2S_DAEMONIZED,
+        // иначе detach() вернёт Ok(false) и сервер зависнет на переднем плане.
+        std::env::remove_var("N2S_DAEMONIZED");
         if let Some(pid) = &opts.pid {
             fs::write(pid, std::process::id().to_string())?;
         }

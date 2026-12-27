@@ -9,6 +9,16 @@
 
 - **Canonical document** (пункт 1.1.1 change `universal-proxy-config`): канонический документ `MihomoState` хранится в `<data>/mihomo/config.yaml` (0600), атомарная запись через `.tmp`, валидация через `mihomo -t -f`; secret-поля маскируются в логах ошибок; `GET /api/mihomo/config` читает состояние; `POST /api/mihomo/apply` применяет/reload с откатом.
 
+### Mihomo
+
+- **Подписки mihomo** (пункт 4.1.1 change `mihomo-rust`): URL провайдера +
+  расписание обновления хранятся в `<data>/mihomo/subscriptions.json` (0600),
+  ответ сохраняется в `<data>/mihomo/subscriptions/<id>.response` (0600).
+  Секретные части URL маскируются (`secrets::mask_url`) перед записью в
+  логи/трейс/UI. Сетевой запрос через curl мокируется в тестах.
+  `GET/POST /api/mihomo/subscriptions`, `DELETE /api/mihomo/subscriptions/{id}`,
+  `POST /api/mihomo/subscriptions/fetch-now`.
+
 ### AWG-профиль
 
 - **Порядок движков и capability-проба** (пункт 2.2 change `rust-awg-selfheal`):
@@ -39,12 +49,18 @@
 
 ### Инфраструктура
 
+- **Обновление компактной панели**: демонтаж не передаёт маркер `N2S_DAEMONIZED`
+  потомкам после fork, helper обновления не наследует его (иначе `detach()`
+  возвращает `Ok(false)`, сервер зависает на переднем плане, а `install.sh` и
+  helper не завершаются). stderr helper'а при неудаче попадает в `job.error`
+  вместо общей фразы «Update helper exited with an error».
 - **awgtun-cli в фиде** (пункт 2.3.2 change `rust-awg-selfheal`): отдельный пакет
   `nfqws2-strategy-awgtun` с бинарным файлом awgtun-cli (commit `738ce7e`, SHA256 и
   статическая ELF-проверка при сборке) под mipsel/arm/aarch64; базовый пакет панели
   заранее pinned на него. `deps.sh` считает `$AWG_DIR/awgtun-cli` установленным
   userspace AWG-движком.
 
+- **Раннер агентов: гигиенические обороты про секреты не эскалируют задачу**: `HYGIENE_RE` вырезает «без секретов», «маскирование секретов», «отсутствие секретов», «утечка секретов»; раньше такие planning-задачи с `agent:queue` отклонялись как `escalate`.
 - **`sync_entities`: выполненная задача сразу создаётся закрытой**: после `create` для `[x]` вызывается close; раньше issue оставался открытым до следующего sync.
 - **`sync_entities`: длинный заголовок обрезается до 256 символов**: GitHub отклонял `issue create` с `Title is too long`; хвост заменяется на `…`.
 - **`sync_entities`: закрытие issue без лишнего `gh issue edit`**: `update_issue` вызывает edit только когда есть поля для правки; иначе падал на `field to edit flag required`.
@@ -105,7 +121,6 @@
   экспертиза, бесплатная инфраструктура), ссылка из `AGENTS.md`.
 - **Change-планы**: `process-entities`, `bug-reporting` (клиентский авто-репорт
   без секретов, дедуп через существующий fingerprint).
->>>>>>> a4bcbb1 (process: сущности из спек → GitHub, принципы PROJECT.md, bug-reporting план)
 
 ### mihomo
 

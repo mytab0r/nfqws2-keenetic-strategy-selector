@@ -100,6 +100,32 @@ class CapacityDecisionTest(unittest.TestCase):
         self.assertFalse(cap.is_restricted_task(
             {"title": "Подписка", "body": "секреты не пишутся в логи/трейс/UI"}))
 
+    def test_hygienic_secret_phrases_not_restricted(self):
+        """issue #321, #328: гигиенические обороты про секреты не эскалируют задачу."""
+        hygienic = (
+            "без секретов",
+            "маскирование секретов",
+            "маскирования секретов",
+            "отсутствие секретов",
+            "отсутствия секретов",
+            "утечка секретов",
+            "утечки секретов",
+        )
+        for phrase in hygienic:
+            task = {"number": 100, "title": phrase, "labels": ["agent:queue"]}
+            self.assertFalse(cap.is_restricted_task(task), phrase)
+            self.assertEqual(cap.decide(task, load1=0.1, busy_slots=0, total_slots=2),
+                             "local", phrase)
+
+        # Реально ограниченные формулировки — по-прежнему escalate
+        restricted = ("rotate API token", "секреты: обновить ключи", "оплатить тариф",
+                      "доступы к серверу", "секреты не менять, нужен доступ")
+        for title in restricted:
+            task = {"number": 101, "title": title, "labels": ["agent:queue"]}
+            self.assertTrue(cap.is_restricted_task(task), title)
+            self.assertEqual(cap.decide(task, load1=0.1, busy_slots=0, total_slots=2),
+                             "escalate", title)
+
     def test_heavy_build_marker_delegates_only_under_overload(self):
         task = {"number": 7, "title": "cargo build full", "labels": ["agent:queue", "heavy-build"],
                 "body": "allowed_paths: rust/panel"}

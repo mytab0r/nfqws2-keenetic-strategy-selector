@@ -113,7 +113,7 @@ pub fn write_receipt(path: &Path, receipt: &Receipt) -> io::Result<()> {
 }
 
 /// Mask subscription URLs and secret-looking key/value lines before logging.
-pub fn mask_line(line: &str) -> String {
+pub(crate) fn mask_line(line: &str) -> String {
     deploy::redact_secrets(&mask_urls(line))
 }
 
@@ -144,7 +144,7 @@ fn find_url_start(s: &str) -> Option<usize> {
     }
 }
 
-fn mask_url(url: &str) -> String {
+pub(crate) fn mask_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_string();
     };

@@ -12,9 +12,11 @@ use std::{
 
 pub mod config;
 pub mod deploy;
+pub mod subscription;
 pub mod supervisor;
 pub use config::{generate_yaml, write_config, MihomoState};
 pub use deploy::{apply_config, ApplyError, ApplyOutcome};
+pub use subscription::{download, subscriptions_dir, Subscription};
 pub use supervisor::{run as run_supervisor, Receipt, SupervisorConfig};
 
 use serde::{Deserialize, Serialize};
@@ -397,5 +399,12 @@ mod tests {
         let response = "{\"version\":\"1.19.0\"}";
         let result = ControlClient::extract_json_body(response);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn subscription_is_due_and_new_model_exists() {
+        // Доказывает, что модуль подписок и модель Subscription существуют.
+        let sub = crate::subscription::Subscription::new("https://example.com/sub".into(), 3600);
+        assert!(sub.is_due(100));
     }
 }

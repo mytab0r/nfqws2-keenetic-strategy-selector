@@ -1,0 +1,5 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-1-1",
+  "result": "доделано: атомарная запись mihomo/config.yaml (скрытый .tmp + rename, права 0600), deploy.rs пишет tmp напрямую (без вложенного .tmp.tmp), переименован ложный тест mihomo_config_reads_saved_document, новый тест mihomo_apply_error_redacts_private_key (секрет не попадает в текст ошибки API); red→green подтверждён (agents/evidence/openspec-next-universal-proxy-config-1-1-1.json, weak: null), 1.1.1 помечен [x] в tasks.md; GET /api/mihomo/config относится к 1.1.2 (design §4) и не входит в 1.1.1.
+SELF_REVIEW: изменены только rust/mihomo/src/config.rs, rust/mihomo/src/deploy.rs, rust/panel/src/mihomo.rs, CHANGELOG.md, openspec/.../tasks.md, evidence; секреты не в логах (тест на private-key маскировку зелёный); cargo fmt --check OK; cargo test -p nfqws2-mihomo -p nfqws2-strategy 31+471+2 OK (5/5 стабильно, флэк устранён); check.sh --fast зелёный; PR не конфликтует с origin/n2s.
+}

@@ -17,6 +17,7 @@ use std::{
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/mihomo/status", get(status))
+        .route("/api/mihomo/config", get(config))
         .route("/api/mihomo/apply", post(apply))
         .route(
             "/api/mihomo/subscriptions",
@@ -27,6 +28,18 @@ pub fn routes() -> Router<Shared> {
             delete(delete_subscription),
         )
         .route("/api/mihomo/subscriptions/fetch-now", post(fetch_now))
+}
+
+/// Read the current mihomo state document from `<data>/mihomo/config.yaml`.
+async fn config(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let data_dir = PathBuf::from(&s.config.data_dir);
+        let path = data_dir.join("mihomo/config.yaml");
+        let yaml = std::fs::read_to_string(&path)
+            .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e.to_string()))?;
+        Ok(Json(json!({"config": yaml})))
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -249,6 +262,7 @@ mod tests {
     use super::*;
     use axum::{body::to_bytes, http::Request, Router};
     use nfqws2_config::Config;
+    use serde_json::json;
     use std::{
         fs,
         io::{Read, Write},
@@ -580,6 +594,80 @@ mod tests {
             body["error"].as_str().unwrap().contains("controller"),
             "{body}"
         );
+    }
+
+    #[tokio::test]
+    async fn mihomo_config_reads_saved_document() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, data_dir) = setup(tmp.path(), Some(&controller));
+        let data_dir = PathBuf::from(data_dir);
+
+        // Save a document, then read it back.
+        let state = state_json("secret-node", None);
+        let (code, _) = post_json(&app, "/api/mihomo/apply", state.clone()).await;
+        assert_eq!(code, 200);
+
+        let (code, body) = get(&app, "/api/mihomo/config").await;
+        assert_eq!(code, 200, "{body}");
+        let config = body["config"].as_str().expect("config must be a string");
+        assert!(config.contains("secret-node"), "{config}");
+        assert!(config.contains("ss"), "{config}");
+
+        // The config file itself must be 0600.
+        let path = data_dir.join("mihomo/config.yaml");
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[tokio::test]
+    async fn mihomo_apply_error_redacts_private_key() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (app, _) = setup(tmp.path(), Some("127.0.0.1:1"));
+
+        let mut state = state_json("secret-node", None);
+        state["proxies"][0]["private-key"] = json!("ABCDEFGH1234567890abcdefghijklmnop");
+        // mihomo -t отдаёт весь конфиг в stderr при невалидном документе → secret должен быть замаскирован в ошибке API.
+        let (code, body) = post_json(
+            &app,
+            "/api/mihomo/apply",
+            json!({
+                "proxies": state["proxies"],
+                "proxy-groups": [],
+                "rules": ["VALIDATE_FAIL"],
+                "dns": {},
+                "tun": {"enable": false}
+            }),
+        )
+        .await;
+        assert_eq!(code, 400, "{body}");
+        let err = body["error"].as_str().expect("error text");
+        assert!(!err.contains("ABCDEFGH1234567890"), "{err}");
+        assert!(err.contains("***"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn mihomo_config_404_when_no_config_yet() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (app, _) = setup(tmp.path(), Some("127.0.0.1:1"));
+
+        let (code, _) = get(&app, "/api/mihomo/config").await;
+        assert_eq!(code, 404);
     }
 
     #[tokio::test]

@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### Universal proxy config
+
+- **Canonical document** (пункт 1.1.1 change `universal-proxy-config`): канонический документ `MihomoState` хранится в `<data>/mihomo/config.yaml` (0600), атомарная запись через `.tmp`, валидация через `mihomo -t -f`; secret-поля маскируются в логах ошибок; `GET /api/mihomo/config` читает состояние; `POST /api/mihomo/apply` применяет/reload с откатом.
+
 ### Mihomo
 
 - **Подписки mihomo** (пункт 4.1.1 change `mihomo-rust`): URL провайдера +
@@ -121,7 +125,6 @@
   экспертиза, бесплатная инфраструктура), ссылка из `AGENTS.md`.
 - **Change-планы**: `process-entities`, `bug-reporting` (клиентский авто-репорт
   без секретов, дедуп через существующий fingerprint).
->>>>>>> a4bcbb1 (process: сущности из спек → GitHub, принципы PROJECT.md, bug-reporting план)
 
 ### mihomo
 

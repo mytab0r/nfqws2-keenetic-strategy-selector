@@ -402,8 +402,8 @@ mod tests {
     }
 
     #[test]
-    fn subscription_is_due_and_new_model_exists() {
-        // Доказывает, что модуль подписок и модель Subscription существуют.
+    fn subscription_model_exists_and_is_due() {
+        // Доказывает наличие модуля подписок и модели Subscription.
         let sub = crate::subscription::Subscription::new("https://example.com/sub".into(), 3600);
         assert!(sub.is_due(100));
     }

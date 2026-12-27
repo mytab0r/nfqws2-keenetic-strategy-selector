@@ -5,7 +5,9 @@
 
 ## [Unreleased]
 
-### AWG-профиль
+### Mihomo подписки (пункт 4.1.1 change `mihomo-rust`)
+
+- **Загрузка подписок по расписанию** (`rust/mihomo/src/subscription.rs`): модель `Subscription` (URL + интервал + `updated_at`), проверка `is_due`, загрузка в приватный каталог `<data>/mihomo/subscriptions/` (каталог 0700, файлы 0600). Сетевой запрос инжектируется через замыкание `fetcher` — в тестах подменяется на мок, сеть не используется. URL маскируется перед любым логированием (нет секретов в логах/трейсе/UI), имя файла выводится без userinfo/query/fragment.
 
 - **Порядок движков и capability-проба** (пункт 2.2 change `rust-awg-selfheal`):
   `engine_order` хранится в `awg.json` (по умолчанию `firmware → awgtun`;

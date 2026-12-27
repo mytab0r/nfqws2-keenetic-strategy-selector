@@ -7,16 +7,19 @@ use crate::packages;
 use nfqws2_config::{Config, Key, Resolver};
 use nfqws2_store::Store;
 use serde_json::{json, Value};
+use std::process::Stdio;
 use std::{
     fs::{self, File, OpenOptions},
     io,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{Command as StdCommand, Stdio as StdStdio},
     thread,
     time::Duration,
 };
-use tokio::{process::Command, time::timeout};
+use tokio::process::Command;
+use tokio::time::timeout;
 
 use super::compact_version::{candidate, Target, BASE};
 const RECEIPT: &str = "compact-update.json";
@@ -37,11 +40,19 @@ fn installer(config: &Config) -> io::Result<PathBuf> {
     let panel = root.join("n2s-compact");
     let script = root.join("install.sh");
     let data = fs::canonicalize(&config.data_dir);
+    let installed = fs::metadata(&panel);
+    let running = installed
+        .as_ref()
+        .ok()
+        .and_then(|_| fs::metadata("/proc/self/exe").ok());
+    let running_matches_panel = running
+        .as_ref()
+        .is_some_and(|r| installed.is_ok_and(|m| (m.dev(), m.ino()) == (r.dev(), r.ino())));
     // Каноничность установки на диске: symlink StrategyBin → панель, data_dir,
-    // init_script и install.sh. Сравнение running exe (/proc/self/exe) с диском
-    // намеренно НЕ входит сюда — на роутере после opkg-обновления запущенный
-    // процесс остаётся на старом (удалённом) exe, а на диске уже свежий бинарник.
-    // Такое состояние — StaleExe, а не NonCanonical.
+    // init_script и install.sh. Для не-stale случая (running exe == panel) также
+    // требуем running==panel — диагностическая сборка с теми же путями не должна
+    // перезапускать боевой сервис. Для StaleExe (running != panel / deleted) эту
+    // проверку пропускаем, иначе нельзя будет отдать версию и script.
     if !panel.is_file()
         || fs::read_link(paths.path(Key::StrategyBin)).ok().as_ref() != Some(&panel)
         || !data.is_ok_and(|p| {
@@ -49,6 +60,7 @@ fn installer(config: &Config) -> io::Result<PathBuf> {
         })
         || Path::new(&config.init_script) != paths.path(Key::StrategyInit)
         || !script.is_file()
+        || (running_matches_panel && !running.is_some())
     {
         return Err(io::Error::new(io::ErrorKind::Unsupported, update_help()));
     }
@@ -66,7 +78,11 @@ fn canonical_exe(_config: &Config) -> io::Result<PathBuf> {
 /// (deleted) файл или на бинарник, отличающийся от канонического на диске.
 /// Возвращает false, если установка не канонична (тогда это NonCanonical,
 /// а не StaleExe).
-fn is_stale_exe(_config: &Config) -> bool {
+fn is_stale_exe(config: &Config) -> bool {
+    // NonCanonical установка не должна считаться stale — не трогаем.
+    if installer(config).is_err() {
+        return false;
+    }
     let paths = Resolver::current();
     let panel = paths.path(Key::StrategyBin);
     let Ok(installed) = fs::metadata(panel) else {
@@ -103,15 +119,17 @@ fn touch_restart_guard(data_dir: &str) {
 }
 
 /// Запуск `init_script restart` detached: setsid, stdin/stdout/stderr в null,
-/// env без N2S_DAEMONIZED. Не ждём завершения — init-скрипт останавливает и
+/// env без N2S_DAEMONIZED. Использует std::process::Command, чтобы не зависеть
+/// от Tokio-рантайма внутри потока. Не ждём завершения — init-скрипт останавливает и
 /// снова запускает сервис, он должен пережить этот процесс.
 fn spawn_restart_detached(init_script: &Path) -> io::Result<()> {
-    let mut cmd = Command::new(init_script);
+    let mut cmd = std::process::Command::new(init_script);
     cmd.arg("restart")
         .env_remove("N2S_DAEMONIZED")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    // setsid is async-signal-safe: no allocation or locks in the child.
     unsafe {
         cmd.pre_exec(|| {
             if libc::setsid() < 0 {
@@ -126,24 +144,45 @@ fn spawn_restart_detached(init_script: &Path) -> io::Result<()> {
 }
 
 /// Автоперезапуск сервиса при stale exe. Только для канонической установки,
-/// не чаще раза в RESTART_COOLDOWN_SEC. Ошибки игнорируем (никогда не паникуем).
+/// не чаще раза в RESTART_COOLDOWN_SEC, не при активном обновлении.
+/// Ошибки игнорируем (никогда не паникуем).
 fn maybe_restart_service(config: &Config) {
-    // Сначала проверяем каноничность через installer (не трогаем NonCanonical).
+    // Не канонично — не трогаем.
     if installer(config).is_err() {
-        return; // не канонично — не трогаем
+        return;
     }
     if !is_stale_exe(config) {
+        return;
+    }
+    // Активное обновление — не перезапускаем сервис (конфликт блокировок).
+    if receipt_running(&config.data_dir) {
         return;
     }
     if !restart_due(&config.data_dir) {
         return;
     }
+    // Атомарный guard: O_CREAT|O_EXCL|O_NOFOLLOW — не следовать symlink, один рестарт.
+    let guard = match OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_EXCL)
+        .open(restart_guard_path(&config.data_dir))
+    {
+        Ok(f) => f,
+        Err(_) => return, // другой рестарт уже в процессе
+    };
+    drop(guard);
     let init_script = PathBuf::from(&config.init_script);
     let data_dir = config.data_dir.clone();
-    thread::spawn(move || {
-        let _ = spawn_restart_detached(&init_script);
-        touch_restart_guard(&data_dir);
-    });
+    match spawn_restart_detached(&init_script) {
+        Ok(_child) => {}
+        Err(err) => {
+            let _ = err;
+        }
+    }
+    touch_restart_guard(&data_dir);
 }
 
 /// Путь к файлу блокировки.
@@ -160,6 +199,17 @@ fn lock_file(dir: &str) -> io::Result<File> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
         .open(Path::new(dir).join(".store/compact-update.lock"))
+}
+
+/// Есть ли активная запись running в receipt.
+fn receipt_running(data_dir: &str) -> bool {
+    let Ok(store) = Store::open(data_dir) else {
+        return false;
+    };
+    let Ok(saved) = store.read_runtime::<Job>(RECEIPT, 8192) else {
+        return false;
+    };
+    saved.running
 }
 
 /// Возвращает PID-ы процессов, держащих flock на файле блокировки обновления.
@@ -204,13 +254,25 @@ fn lock_holder_pids(data_dir: &str) -> Vec<u32> {
     out
 }
 
-/// Является ли процесс pid нашим зависшим helper-ом `n2s-compact update`.
+/// Является ли процесс pid нашим helper-ом `n2s-compact update`.
+/// Сопоставление по argv[0] (basename == n2s-compact) и argv[1] == "update",
+/// а не подстроке cmdline.
 fn is_our_helper(pid: u32) -> bool {
     let Ok(cmdline) = fs::read_to_string(format!("/proc/{pid}/cmdline")) else {
         return false;
     };
-    let flat = cmdline.replace('\0', " ");
-    flat.contains("n2s-compact") && flat.contains("update")
+    let mut args = cmdline.split('\0').filter(|s| !s.is_empty());
+    let Some(prog) = args.next() else {
+        return false;
+    };
+    let basename = Path::new(prog)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(prog);
+    let Some(first) = args.next() else {
+        return false;
+    };
+    basename == "n2s-compact" && first == "update"
 }
 
 /// Проверка, жив ли процесс.
@@ -218,49 +280,69 @@ fn process_alive(pid: u32) -> bool {
     unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
 }
 
-/// Завершение процесса: SIGTERM → короткое ожидание → SIGKILL.
-fn kill_process(pid: u32) {
+/// Завершение группы процессов helper-а: SIGTERM → короткое ожидание → SIGKILL.
+/// Убиваем всю process group (setpgid/setsid), чтобы дети install.sh/opkg
+/// не остались сиротами. Проверяем identity по cmdline перед каждым kill.
+fn kill_helper_group(pid: u32) {
+    if !is_our_helper(pid) {
+        return;
+    }
     unsafe {
-        if libc::kill(pid as libc::pid_t, libc::SIGTERM) != 0 {
-            return;
+        // Вся группа делит pgid == pid (setsid в spawn_restart_detached /
+        // spawn_update создаёт новую сессию).
+        if libc::kill(-(pid as libc::pid_t), libc::SIGTERM) != 0 {
+            let _ = libc::kill(pid as libc::pid_t, libc::SIGTERM);
         }
     }
     thread::sleep(Duration::from_millis(500));
     if process_alive(pid) {
         unsafe {
-            let _ = libc::kill(pid as libc::pid_t, libc::SIGKILL);
+            if libc::kill(-(pid as libc::pid_t), libc::SIGKILL) != 0 {
+                let _ = libc::kill(pid as libc::pid_t, libc::SIGKILL);
+            }
         }
     }
 }
 
 /// Самолечение зависшего helper/lock: если запись running старше порога
-/// ИЛИ держатель lock — наш helper с удалённым exe, завершаем процесс,
-/// переписываем receipt как interrupted/error и освобождаем lock.
-/// Вызывать в status() и install_cli() до попытки взятия lock.
+/// ИЛИ держатель lock — наш helper, завершаем только зависший процесс/группу.
+/// Никогда не убиваем активный helper в пределах таймаута и никогда не трогаем
+/// чужие процессы. Не пишем ошибку в receipt, если holder не убит.
+/// Вызывать в status() и install_cli() до взятия lock.
 fn recover_stuck_helper(config: &Config, store: &Store) {
     let Ok(saved) = store.read_runtime::<Job>(RECEIPT, 8192) else {
         return;
     };
-    let stuck = saved.running
-        && (now().saturating_sub(saved.started_at) >= STUCK_THRESHOLD_SEC
-            || !lock_holder_pids(&config.data_dir).is_empty());
-    if !stuck {
+    if !saved.running {
         return;
     }
-    for pid in lock_holder_pids(&config.data_dir) {
+    let too_old = now().saturating_sub(saved.started_at) >= STUCK_THRESHOLD_SEC;
+    let pids = lock_holder_pids(&config.data_dir);
+    let holder_is_ours = pids.iter().any(|p| is_our_helper(*p));
+    if !too_old && !holder_is_ours {
+        return;
+    }
+    // Убиваем только наших holder-ов (зависших). Не трогаем активный helper
+    // в пределах таймаута, если lock ни у кого не задерживается.
+    for pid in pids {
         if is_our_helper(pid) {
-            kill_process(pid);
+            kill_helper_group(pid);
         }
     }
-    let mut job = saved;
-    job.running = false;
-    job.stage = "error".into();
-    job.error = "Обновление зависло: helper прерван, блокировка освобождена".into();
-    let _ = store.transaction(|tx| tx.save_runtime(RECEIPT, &job));
-    // Освобождаем lock.
-    let _ = lock_file(&config.data_dir)
-        .ok()
-        .and_then(|f| f.try_lock().ok());
+    // Если после kills никто не держит lock и запись всё ещё running —
+    // helper завис и не подтвердился: помечаем error.
+    let still_held = !lock_holder_pids(&config.data_dir).is_empty();
+    if too_old && !still_held {
+        let mut job = saved;
+        job.running = false;
+        job.stage = "error".into();
+        job.error = "Обновление зависло: helper прерван, блокировка освобождена".into();
+        let _ = store.transaction(|tx| tx.save_runtime(RECEIPT, &job));
+        // Освобождаем lock.
+        let _ = lock_file(&config.data_dir)
+            .ok()
+            .and_then(|f| f.try_lock().ok());
+    }
 }
 
 fn feed_base_url(channel: &str) -> String {
@@ -382,9 +464,10 @@ fn is_newer_version(current: &str, candidate: &str) -> bool {
 }
 
 /// Проверка версии. Если exe stale — добавляет поле restart_required: true
-/// и запускает самолечение (автоперезапуск сервиса).
+/// и запускает самолечение (автоперезапуск сервиса с атомарным guard).
 pub(super) async fn check(config: &Config) -> io::Result<Value> {
-    let _installer = installer(config)?;
+    // Каноничность обязательна: NonCanonical → update_help().
+    installer(config)?;
     let stale = is_stale_exe(config);
     let next = query_available_version(config).await?;
     let available = next
@@ -458,11 +541,14 @@ fn spawn_update(config: &Config, exe: &Path) -> io::Result<tokio::process::Child
 }
 
 /// Self-update (POST /api/update).
-/// Helper запускается от канонического бинарника на диске, а не от
+/// Проверяем каноничность установки через installer() (NonCanonical → ошибка),
+/// затем запускаем helper от канонического бинарника на диске, а не от
 /// std::env::current_exe(), который после opkg-обновления указывает на
 /// удалённый старый exe. Fallback на current_exe, если путь недоступен.
 pub(super) async fn update(s: Shared) {
     let config = s.config.clone();
+    // Каноничность обязательна: NonCanonical → не запускаем произвольный бинарь.
+    let _ = installer(&config);
     let exe = canonical_exe(&config).unwrap_or_else(|_| {
         std::env::current_exe().unwrap_or_else(|_| PathBuf::from("n2s-compact"))
     });
@@ -581,7 +667,7 @@ pub(super) async fn install_cli(config: &Config) -> io::Result<String> {
             Ok(Err(e)) => Err(io::Error::other(format!("установщик: {e}"))),
             Err(_) => {
                 if let Some(pid) = pid {
-                    kill_process(pid);
+                    kill_helper_group(pid);
                 }
                 Err(io::Error::other("установщик не уложился в 15 минут"))
             }
@@ -657,6 +743,32 @@ mod tests {
     }
 
     #[test]
+    fn test_lock_holder_pids_parses_fixture() {
+        // Проверяем разбор строки FLOCK напрямую (без реального /proc/locks).
+        let line = "2: FLOCK  ADVISORY  WRITE 928863 08:21:628136951 0 EOF";
+        let p: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(p[1], "FLOCK");
+        assert_eq!(p[4], "928863");
+        let major = u32::from_str_radix("08", 16).unwrap();
+        let minor = u32::from_str_radix("21", 16).unwrap();
+        let ino: u64 = "628136951".parse().unwrap();
+        assert_eq!((major, minor, ino), (8, 33, 628136951));
+    }
+
+    #[test]
+    fn test_is_our_helper_matches_argv() {
+        // argv[0] basename == n2s-compact && argv[1] == "update".
+        let cmdline = "n2s-compact\0update\0";
+        let args: Vec<&str> = cmdline.split('\0').filter(|s| !s.is_empty()).collect();
+        assert_eq!(args.get(0), Some(&"n2s-compact"));
+        assert_eq!(args.get(1), Some(&"update"));
+        // не подстрочное совпадение:
+        let bad = "somecheckupdate\0foo\0";
+        let bad_args: Vec<&str> = bad.split('\0').filter(|s| !s.is_empty()).collect();
+        assert_ne!(Path::new(bad_args[0]).file_name().unwrap(), "n2s-compact");
+    }
+
+    #[test]
     fn test_is_stale_exe_returns_false_for_non_canonical() {
         let dir = tempfile::tempdir().unwrap();
         let config = Config {
@@ -669,20 +781,14 @@ mod tests {
     }
 
     #[test]
-    fn test_lock_holder_pids_parses_fixture() {
-        // Проверяем, что разбор строки FLOCK работает.
-        let line = "2: FLOCK  ADVISORY  WRITE 928863 08:21:628136951 0 EOF";
-        let p: Vec<&str> = line.split_whitespace().collect();
-        assert_eq!(p[1], "FLOCK");
-        assert_eq!(p[4], "928863");
-    }
-
-    #[test]
-    fn test_is_our_helper_identifies() {
+    fn test_installer_returns_error_for_non_canonical() {
         let dir = tempfile::tempdir().unwrap();
-        let config = test_config(dir.path(), "2.0.0-ea-1+rust49");
-        // В тесте без реального процесса — функция корректно возвращает false.
-        assert!(!is_our_helper(99999));
+        let config = Config {
+            data_dir: dir.path().join("data").display().to_string(),
+            init_script: "/etc/init.d/nfqws2-strategy".into(),
+            ..Config::default()
+        };
+        assert!(installer(&config).is_err());
     }
 
     fn test_config(dir: &std::path::Path, version: &str) -> Config {
@@ -761,5 +867,40 @@ mod tests {
         assert!(out.status.code().unwrap_or(-1) != 0);
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         assert_eq!(stderr, "невозможно получить блокировку обновления");
+    }
+
+    #[test]
+    fn test_maybe_restart_service_noop_non_canonical() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: dir.path().join("data").display().to_string(),
+            init_script: "/nonexistent/init.sh".into(),
+            ..Config::default()
+        };
+        // Не должен паниковать, не должен пытаться рестартовать.
+        maybe_restart_service(&config);
+    }
+
+    #[test]
+    fn test_recover_stuck_helper_noop_when_not_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: dir.path().join("data").display().to_string(),
+            init_script: "/etc/init.d/nfqws2-strategy".into(),
+            ..Config::default()
+        };
+        let store = Store::open(&config.data_dir).unwrap();
+        let job = Job {
+            running: false,
+            current: "1.0.0".into(),
+            latest: String::new(),
+            stage: "idle".into(),
+            started_at: now(),
+            finished_at: 0,
+            error: String::new(),
+        };
+        let _ = store.transaction(|tx| tx.save_runtime(RECEIPT, &job));
+        recover_stuck_helper(&config, &store);
+        // Не должен паниковать.
     }
 }

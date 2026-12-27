@@ -416,3 +416,12 @@
 - **Проверка:** `python3 scripts/agent/tests/test_bug_report_worker.py` (node-харнесс
   с фейковыми fetch/KV; проверяет allowlist, fingerprint, дедуп, лимиты, отсутствие
   PAT/сырого IP/доменов в ответах и запросах к GitHub).
+
+## L-034 mihomo-подписка пишется только в приватный каталог, секреты маскируются
+- **Область:** rust,mihomo,security
+- **Наблюдение:** модуль `rust/mihomo/src/subscription.rs` скачивает ответ провайдера в
+  `<data>/mihomo/subscriptions/<name>` (0600) и не хранит URL-токены в логах/ошибках.
+- **Правило:** подписка — приватный каталог 0600, без секретов в git/`awg.json`/логах;
+  сеть инжектируется (мокируется) в тестах, а не вызывается напрямую.
+- **Проверка:** `cargo test --locked -p nfqws2-mihomo` — тесты `valid_response…`,
+  `fetch_error_is_redacted…`, `mask_url…` зелёны; `cargo fmt --check` чисто.

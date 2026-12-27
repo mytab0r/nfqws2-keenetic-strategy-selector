@@ -12,6 +12,7 @@ use std::{
 
 pub mod config;
 pub mod deploy;
+pub mod subscription;
 pub mod supervisor;
 pub use config::{generate_yaml, write_config, MihomoState};
 pub use deploy::{apply_config, ApplyError, ApplyOutcome};

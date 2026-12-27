@@ -661,7 +661,7 @@ mod tests {
         let _lock = ENV_LOCK.lock().await;
         let tmp = tempdir().unwrap();
         let bin_dir = tmp.path().join("bin");
-        fs::create_dir_all(&bin_dir).unwrap;
+        fs::create_dir_all(&bin_dir).unwrap();
         fake_mihomo(&bin_dir);
         let _guard = PathGuard::with(&bin_dir);
         let (app, _) = setup(tmp.path(), Some("127.0.0.1:1"));

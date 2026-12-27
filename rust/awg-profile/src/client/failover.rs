@@ -660,8 +660,14 @@ impl Runtime {
             let row = find(doc, id)?;
             let client = &row["config"]["client"];
             change.validate_mode()?;
+            fn normalize_dt_mode(m: &str) -> &str {
+                match m {
+                    "automatic" | "preferred" | "permanent" => m,
+                    _ => "last_resort",
+                }
+            }
             let old_outer = s(client, "double_tunnel_id");
-            let old_mode = s(client, "double_tunnel_mode");
+            let old_mode = normalize_dt_mode(s(client, "double_tunnel_mode"));
             let outer = change
                 .double_tunnel_id
                 .as_deref()
@@ -670,7 +676,11 @@ impl Runtime {
             let mode = if change.double_tunnel_id.is_some() && outer.is_empty() {
                 "last_resort"
             } else {
-                change.double_tunnel_mode.as_deref().unwrap_or(old_mode)
+                change
+                    .double_tunnel_mode
+                    .as_deref()
+                    .map(normalize_dt_mode)
+                    .unwrap_or(old_mode)
             };
             let change_transport = outer != old_outer || mode != old_mode;
             let was_standby = client["standby"] == true;
@@ -1173,7 +1183,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn standby_change_needs_live_demand_even_when_routing_holds_the_reserve() {
+    fn standby_toggle_on_succeeds_even_when_primary_is_healthy_and_routing_holds_reserve() {
         let temp = tempfile::tempdir().unwrap();
         let db = Store::open(temp.path()).unwrap();
         let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
@@ -1217,14 +1227,12 @@ mod tests {
             standby: true,
             ..Default::default()
         };
-        // Enabling standby on a healthy non-standby profile is a pure policy
-        // change — it must succeed even without live demand.
         assert!(runtime
             .stage_active_failover_order(&db, "backup", &change, |_, doc, _| {
                 assert_eq!(find(doc, "backup")?["config"]["client"]["standby"], true);
                 Ok(())
             })
-            .is_ok());
+            .unwrap());
         assert_eq!(
             read(&db).unwrap()["servers"][1]["config"]["client"]["standby"],
             true

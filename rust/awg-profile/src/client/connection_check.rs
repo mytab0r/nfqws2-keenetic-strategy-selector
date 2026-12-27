@@ -438,48 +438,49 @@ mod tests {
     }
     #[test]
     fn test_active_profile_measures_live_interface_instead_of_second_tunnel() {
-        // Active profile whose interface exists but is not owned by the panel:
-        // measure it directly instead of starting a temporary tunnel on the same dev.
+        // Active profile whose interface exists (`sys/class/net/<dev>`) but is
+        // not owned by the panel: `present(&dev)` is true, so the check must
+        // probe the existing interface directly and never reach `start_temporary`
+        // (an absent engine binary would make `start_temporary` fail with NotFound).
         let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("sys/class/net")).unwrap();
+        std::fs::write(dir.path().join("sys/class/net/awg0"), b"").unwrap();
+        std::fs::write(dir.path().join("sys/class/net/awg1"), b"").unwrap();
         let db = Store::open(dir.path()).unwrap();
-        let runtime = Runtime::new(dir.path(), "amneziawg-go".into());
+        let runtime = Runtime::new(dir.path(), dir.path().join("missing-engine"));
+        assert!(runtime.present("awg0").unwrap());
+        assert!(runtime.present("awg1").unwrap());
         crate::edit_document(&db, |doc| {
+            let mut active = conf::parse(&crate::tests::input(), 0).unwrap();
+            active["enabled"] = json!(true);
+            active["client"]["enabled"] = json!(true);
+            active["client"]["rust_managed"] = json!(true);
+            active["client_iface"] = json!("awg0");
+            active["endpoint"] = json!("203.0.113.24:51820");
+            let mut reserve = active.clone();
+            reserve["client_iface"] = json!("awg1");
             *doc = json!({
                 "active_id": "awg-active",
-                "servers": [{
-                    "id": "awg-active",
-                    "config": {
-                        "enabled": true,
-                        "client": {
-                            "enabled": true,
-                            "rust_managed": true,
-                            "standby": false,
-                            "double_tunnel_mode": "last_resort",
-                            "double_tunnel_id": null
-                        },
-                        "client_iface": "awg-active",
-                        "install": "imported",
-                        "deployed_at": 1,
-                        "endpoint": "203.0.113.24:51820"
-                    }
-                }]
+                "servers": [
+                    {"id": "awg-active", "config": active},
+                    {"id": "awg-other", "config": reserve},
+                ]
             });
             Ok(())
         })
         .unwrap();
         let cancel = AtomicBool::new(false);
-        // No client owned for "awg-active", present() may be false in test env —
-        // the key assertion is that no panic / temporary-tunnel launch happens.
-        let result = runtime.test_profile_with_transport(&db, "awg-active", &[], &cancel, |_| {
-            panic!("active profile must not trigger transport refresh");
+        let other = runtime.test_profile_with_transport(&db, "awg-other", &[], &cancel, |_| {
+            panic!("foreign occupied interface must fail before transport refresh");
         });
-        // Either success (if interface exists in test env) or a clean error —
-        // but never "start temporary tunnel on occupied interface".
-        assert!(
-            result["success"] == true
-                || result
-                    .get("error")
-                    .is_some_and(|e| !e.to_string().contains("интерфейс занят"))
-        );
+        assert_eq!(other["success"], false);
+        assert_eq!(other["error"], "интерфейс занят другим процессом");
+
+        let result = runtime.test_profile_with_transport(&db, "awg-active", &[], &cancel, |_| {
+            panic!("active present interface must not call start_temporary / refresh");
+        });
+        assert_eq!(result["success"], true);
+        assert_eq!(result["handshake"], true);
+        assert!(result.get("error").is_none());
     }
 }

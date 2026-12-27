@@ -235,23 +235,33 @@ pub fn stage_routed_failover_order(
             }
         }
     }
-    if live_edit != LiveEdit::Preserve
-        && !j.installed.flows().any(|(selector, primary)| {
-            let eligible = match live_edit {
-                LiveEdit::SetStandby(false) => true,
-                LiveEdit::SetStandby(true) => primary != iface,
-                _ => primary == iface,
-            };
-            eligible && j.installed.effective(selector, primary) == Some(iface)
-        })
-    {
-        return Err(unavailable());
+    let active_flow = j
+        .installed
+        .flows()
+        .any(|(selector, primary)| j.installed.effective(selector, primary) == Some(iface));
+    match live_edit {
+        LiveEdit::Preserve => {}
+        LiveEdit::OptionalTransport => {
+            if !j.installed.flows().any(|(selector, primary)| {
+                primary == iface && j.installed.effective(selector, primary) == Some(iface)
+            }) {
+                return Err(unavailable());
+            }
+        }
+        LiveEdit::SetStandby(true) => {
+            if j.installed.flows().any(|(_, primary)| primary == iface) {
+                return Err(unavailable());
+            }
+        }
+        LiveEdit::SetStandby(false) => {}
     }
+    let inspect_transport = live_edit == LiveEdit::OptionalTransport
+        || (live_edit != LiveEdit::Preserve && active_flow);
     let mut endpoint = None;
     let mut observations = 0;
     let mut observed = |cfg: &Value, name: &str| {
         let live = peer(cfg, name)?;
-        if live_edit != LiveEdit::Preserve && name == iface {
+        if inspect_transport && name == iface {
             let matches_transport = if let Some(nested) = retained_nested {
                 live.endpoint == nested.peer.endpoint
                     && live.socket_mark == nested.peer.socket_mark
@@ -274,7 +284,7 @@ pub fn stage_routed_failover_order(
         return Err(unavailable());
     }
     let next = plan_at_current_settings(db, after, &j, &k, &mut observed)?;
-    if live_edit != LiveEdit::Preserve && observations != 2 {
+    if inspect_transport && observations != 2 {
         return Err(unavailable());
     }
     let route_update = same_live_paths(&old, &next).is_err();

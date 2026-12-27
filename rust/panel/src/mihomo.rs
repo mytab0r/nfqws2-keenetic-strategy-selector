@@ -521,8 +521,7 @@ mod tests {
         fs::create_dir_all(&bin_dir).unwrap();
         fake_mihomo(&bin_dir);
         let _guard = PathGuard::with(&bin_dir);
-        let (app, data_dir) = setup(tmp.path(), Some("127.0.0.1:1"));
-        let data_dir = PathBuf::from(data_dir);
+        let (app, _) = setup(tmp.path(), Some("127.0.0.1:1"));
 
         let mut state = state_json("secret-node", None);
         state["proxies"][0]["private-key"] = json!("ABCDEFGH1234567890abcdefghijklmnop");

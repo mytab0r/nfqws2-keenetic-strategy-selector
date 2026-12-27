@@ -416,3 +416,9 @@
 - **Проверка:** `python3 scripts/agent/tests/test_bug_report_worker.py` (node-харнесс
   с фейковыми fetch/KV; проверяет allowlist, fingerprint, дедуп, лимиты, отсутствие
   PAT/сырого IP/доменов в ответах и запросах к GitHub).
+
+## L-034 Перед реализацией change-задачи проверять базу n2s
+- **Область:** openspec/changes, agents/agent
+- **Наблюдение:** 2026-12-27 задача process-entities 2.2.1 (ci_failure.py + тесты + ci-failure.yml) уже была реализована на n2s до этой сессии; попытка red_green не дала «красного» — фикс уже в базе.
+- **Правило:** перед реализацией change-задачи смотреть, нет ли файла на `origin/n2s` и не закрыт ли чекбокс в tasks.md; не изобретать фикс заново и не форсировать red→green на уже реализованном.
+- **Проверка:** `git show origin/n2s:<путь>` + `scripts/agent/check.sh --fast` зелёный.

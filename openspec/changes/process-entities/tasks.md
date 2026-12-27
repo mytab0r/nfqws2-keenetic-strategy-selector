@@ -8,7 +8,7 @@
 - [x] 1.6 PROJECT.md §11 принципы + ссылка из AGENTS.md
 - [x] 2.1 Projects v2 поля/связи (status, priority, severity, epic/story, dependsOn)
       — после выдачи scope `project` и `N2S_PROJECT_NUMBER` (E-process-entities)
-- [ ] 2.2.1 CI-падение → issue `type:bug` с дедупом по fingerprint (issue-triage):
+- [x] 2.2.1 CI-падение → issue `type:bug` с дедупом по fingerprint (issue-triage):
       детект падения, отпечаток, создание/обновление issue.
       Проверка: тесты fingerprint и дедупа (мок GitHub API).
 - [ ] 2.2.2 Проводка созданных issue через `queue_issue.py` и метка `agent:queue`.

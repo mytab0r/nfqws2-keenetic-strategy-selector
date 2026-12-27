@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Panel: самовосстановление обновления при устаревшем бинарнике
+
+- **Проверка обновления не падает на stale exe** (пункт 1 change `fix-compact-update-stale-binary`): `check()` теперь различает `StaleExe` (запущен старый удалённый бинарник, а на диске свежий — версия отдаётся, поле `restart_required: true`) и `NonCanonical` (реальная неканоничная установка → по-прежнему `update_help()`). Контракт полей `current`/`latest`/`available` не изменился.
+- **Автоперезапуск сервиса** (пункт 2): при stale exe панель запускает `init_script restart` detached (`setsid`, stdin/stdout/stderr в null, `N2S_DAEMONIZED` убирается из env), не чаще раза в 60 с (маркер-файл `.compact-restart-guard`). Не запускается для неканоничной установки; ошибки игнорируются.
+- **Helper от канонического бинарника** (пункт 3): `update()` запускает helper из канонического бинарника на диске (`StrategyBin` → `canonicalize`), fallback на `std::env::current_exe()`, если путь недоступен.
+- **Таймаут install.sh** (пункт 4): `install_cli()` оборачивает выполнение install.sh в 15-минутный таймаут; при превышении — `kill` процесса, receipt → `error`, блокировка освобождается.
+- **Самолечение зависшего helper/lock** (пункт 5): `status()` и `install_cli()` освобождают блокировку и переписывают receipt как `error`/`interrupted`, если запись `running` старше 15 мин или holder lock — наш helper `n2s-compact update` (PID через `/proc/locks`, проверка cmdline, `SIGTERM` → `SIGKILL`). Никогда не трогает чужие процессы.
+
 ### Universal proxy config
 
 - **Canonical document** (пункт 1.1.1 change `universal-proxy-config`): канонический документ `MihomoState` хранится в `<data>/mihomo/config.yaml` (0600), атомарная запись через `.tmp`, валидация через `mihomo -t -f`; secret-поля маскируются в логах ошибок; `GET /api/mihomo/config` читает состояние; `POST /api/mihomo/apply` применяет/reload с откатом.

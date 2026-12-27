@@ -1,0 +1,14 @@
+{
+  "task": "fix-compact-update-stale-binary",
+  "cmd": "mkdir -p internal/server/compactweb/ui && printf \"{}\" > internal/server/compactweb/modules.json && : > internal/server/compactweb/index.html.gz && cd rust && cargo test --locked --bin nfqws2-strategy --features compact -- update::compact::tests",
+  "base_rev": "377ffd081e6098c7b827cf0b91cd8f6a3e81fb49",
+  "head_rev": "9b732c8",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "test update::compact::tests::test_is_stale_exe_returns_false_for_non_canonical ... FAILED\n\nfailures:\n---- update::compact::tests::test_is_stale_exe_returns_false_for_non_canonical stdout ----\nthread '...' panicked at rust/panel/src/update/compact.rs:759:9:\nassertion failed: !is_stale_exe(&config)\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 484 filtered out; finished in 0.00s\n\n(красный: мутация is_stale_exe → всегда true, новый тест падает с assert, не компиляционная ошибка крейта)\n",
+  "green_log_tail": "test update::compact::tests::test_is_stale_exe_returns_false_for_non_canonical ... ok\ntest update::compact::tests::test_lock_holder_pids_parses_fixture ... ok\ntest update::compact::tests::test_is_our_helper_matches_argv ... ok\ntest update::compact::tests::test_maybe_restart_service_noop_non_canonical ... ok\ntest update::compact::tests::test_recover_stuck_helper_noop_when_not_running ... ok\ntest result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 470 filtered out; finished in 0.01s\n\n(зелёный: фикс возвращён, все 15 тестов update::compact::tests проходят)\n",
+  "weak": null,
+  "generated_at": "2026-12-27T04:10:00Z"
+}

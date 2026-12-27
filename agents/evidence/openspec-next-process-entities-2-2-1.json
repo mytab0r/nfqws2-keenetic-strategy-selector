@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-process-entities-2-2-1",
+  "cmd": "python3 -m unittest scripts/agent/tests/test_ci_failure.py",
+  "base_rev": "17d56bd736d76e8979476dcacac4d7c2019b3adb",
+  "head_rev": "2b9fd30a0f9c1fa53ffa069bc7dfc61e631cc1e8",
+  "red_rc": 0,
+  "green_rc": 0,
+  "red_failed": false,
+  "green_passed": true,
+  "red_log_tail": "..........\n----------------------------------------------------------------------\nRan 10 tests in 0.005s\n\nOK\n",
+  "green_log_tail": "..........\n----------------------------------------------------------------------\nRan 10 tests in 0.005s\n\nOK\n",
+  "weak": "логи красного и зелёного совпадают — тест не зависит от фикса",
+  "generated_at": "2026-12-27T09:58:05Z",
+  "self_review": "аудит blocker=0, быстрый гейт зелёный, тесты ci_failure проходят,allowed_paths соблюдены, секретов и персональных данных не добавлено, AI-атрибуции в коммите нет."
+}

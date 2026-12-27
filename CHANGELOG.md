@@ -19,6 +19,13 @@
   `GET/POST /api/mihomo/subscriptions`, `DELETE /api/mihomo/subscriptions/{id}`,
   `POST /api/mihomo/subscriptions/fetch-now`.
 
+### AWG-движок (Rust)
+
+- **Каркас CLI `n2s-awg-engine`** (пункт 2.1.1 change `rust-awg-engine`): новый
+  userspace- crate `rust/awg-engine` с бинарником `n2s-awg-engine`, `-f/--config`,
+  `--socket PATH` и позиционный аргумент имени интерфейса AmneziaWG; 0 зависимостей,
+  только stdlib; `--help` rc=0; unit-тесты на разбор аргументов в `src/main.rs`.
+
 ### Инфраструктура
 
 - **Раннер: защита от блокировки ветки другим worktree** (fix `scripts/agent/runner.py`): `pick_branch` выбирает свободное имя (`task/<slug>` или `task/<slug>-r<ts>`), а после прогона claude в worktree-режиме ветка отцепляется (`git switch --detach origin/n2s`), чтобы другой слот мог удалить/пересоздать её без `fatal: a branch named ... already exists`.

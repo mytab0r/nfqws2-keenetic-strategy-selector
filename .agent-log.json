@@ -1,0 +1,4 @@
+{
+  "TEST_CMD": "cargo test -p n2s-awg-engine",
+  "SELF_REVIEW": "Проверено: создание clauqe.toml + src/main.rs с CLI -f/--config/--socket и 8 unit-тестами. cargo build проходит. cargo test -p n2s-awg-engine проходит (8/8). red_green доказательство RED→GREEN подтверждено (rc red=101, rc green=0). Lints: workspace = true, chunks_exact_to_as_chunks = \"allow\". Секретов нет. Нет зависимостей кроме stdlib."
+}

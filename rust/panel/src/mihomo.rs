@@ -176,7 +176,7 @@ async fn fetch_now(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
             data_dir,
             &subs.items,
             nfqws2_mihomo::subscription::now(),
-            |url| nfqws2_mihomo::fetch_response(url),
+            nfqws2_mihomo::fetch_response,
         )?;
         let mut out = subs;
         out.items = updated;

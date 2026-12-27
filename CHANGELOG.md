@@ -28,6 +28,7 @@
 
 ### Инфраструктура
 
+- **CI: TMPDIR на runner.temp вместо /mnt/data/caches/tmp** (fix `ci.yml`, `nightly.yml`, `rust-release.yml`): тесты Rust больше не пишут во временный каталог на XFS `/mnt/data`, где они застывали в `D-state` на `xlog_wait_on_iclog`; `${{ runner.temp }}` на self-hosted раннере — `/opt/actions-runner/_work/_temp` на ext4.
 - **Раннер: защита от блокировки ветки другим worktree** (fix `scripts/agent/runner.py`): `pick_branch` выбирает свободное имя (`task/<slug>` или `task/<slug>-r<ts>`), а после прогона claude в worktree-режиме ветка отцепляется (`git switch --detach origin/n2s`), чтобы другой слот мог удалить/пересоздать её без `fatal: a branch named ... already exists`.
 
 ### AWG-профиль

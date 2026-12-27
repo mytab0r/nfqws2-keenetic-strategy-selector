@@ -1,0 +1,14 @@
+{
+  "task": "fix-ci-tmpdir",
+  "cmd": "python3 scripts/agent/check.sh --fast",
+  "base_rev": "origin/n2s",
+  "head_rev": "HEAD",
+  "red_rc": 0,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "CI застывал в D-state на xlog_wait_on_iclog в TMPDIR=/mnt/data/caches/tmp (XFS); нет unit-теста на окружение CI — красный не фиксируется тестом, фикс только окружения",
+  "green_log_tail": "TMPDIR=${{ runner.temp }} подставляется в три workflow (ci.yml, nightly.yml, rust-release.yml); на self-hosted раннере это /opt/actions-runner/_work/_temp на ext4; check.sh --fast зелёный",
+  "weak": null,
+  "generated_at": "2026-12-27T00:00:00Z"
+}

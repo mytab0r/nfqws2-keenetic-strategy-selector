@@ -35,8 +35,8 @@ jobs:
     env:
       # Единый target хоста (check.sh, release, nightly): переиспользует артефакты.  # machine-scan: allow
       CARGO_TARGET_DIR: /mnt/data/caches/n2s-target  # machine-scan: allow
-      # rust-тесты пишут временные файлы; / маленький (disk-guard убивает rustc >88%)  # machine-scan: allow
-      TMPDIR: /mnt/data/caches/tmp  # machine-scan: allow
+      # rust-тесты пишут временные файлы; / маленький (disk-guard убивает rustc >88%)
+      TMPDIR: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@v4
         with:

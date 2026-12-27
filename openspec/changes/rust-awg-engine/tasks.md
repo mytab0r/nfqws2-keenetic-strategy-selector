@@ -36,7 +36,7 @@
 
 ## 2. Rust-движок `rust/awg-engine` (userspace, UAPI)
 
-- [ ] 2.1.1 Создать `rust/awg-engine/Cargo.toml` + `src/main.rs`: CLI с `-f`
+- [x] 2.1.1 Создать `rust/awg-engine/Cargo.toml` + `src/main.rs`: CLI с `-f`
       (конфиг), имя интерфейса, UAPI-сокет в изолированном каталоге движка;
       проверка: `cargo build -p n2s-awg-engine` и
       `target/debug/n2s-awg-engine --help` с кодом 0.

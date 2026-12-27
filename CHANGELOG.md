@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### AWG-движок (Rust)
+
+- **Каркас CLI `n2s-awg-engine`** (пункт 2.1.1 change `rust-awg-engine`): новый
+  userspace- crate `rust/awg-engine` с бинарником `n2s-awg-engine`, `-f/--config`,
+  `--socket PATH` и позиционный аргумент имени интерфейса AmneziaWG; 0 зависимостей,
+  только stdlib; `--help` rc=0; unit-тесты на разбор аргументов в `src/main.rs`.
+
 ### AWG-профиль
 
 - **Порядок движков и capability-проба** (пункт 2.2 change `rust-awg-selfheal`):

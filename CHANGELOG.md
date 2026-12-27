@@ -15,6 +15,10 @@
   `GET/POST /api/mihomo/subscriptions`, `DELETE /api/mihomo/subscriptions/{id}`,
   `POST /api/mihomo/subscriptions/fetch-now`.
 
+### Инфраструктура
+
+- **Раннер: защита от блокировки ветки другим worktree** (fix `scripts/agent/runner.py`): `pick_branch` выбирает свободное имя (`task/<slug>` или `task/<slug>-r<ts>`), а после прогона claude в worktree-режиме ветка отцепляется (`git switch --detach origin/n2s`), чтобы другой слот мог удалить/пересоздать её без `fatal: a branch named ... already exists`.
+
 ### AWG-профиль
 
 - **Порядок движков и capability-проба** (пункт 2.2 change `rust-awg-selfheal`):

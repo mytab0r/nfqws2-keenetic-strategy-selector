@@ -164,6 +164,19 @@ def escalation_text(slug: str, branch: str, why: list[str], stage: str = "runner
     return text
 
 
+def pick_branch(base: str, taken: bool = False) -> str:
+    """Вернуть свободное имя ветки.
+
+    Если base ещё не занята — возвращаем base.
+    Если занята — добавляем суффикс -r<таймстемп>, чтобы другой worktree
+    мог создать свою ветку без конфликтов.
+    """
+    import time
+    if not taken:
+        return base
+    return f"{base}-r{int(time.time())}"
+
+
 def fail_task(issue_no: int, slug: str, branch: str, reason: str, why: list[str],
               cost: float = 0.0, commit_first: bool = False) -> int:
     """Единая точка отказа: коммит работы, эскалация E-<slug>.md, комментарий, outcome.
@@ -337,9 +350,9 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     # --- застрявшие ветки: есть ветка (локально или в origin), но нет PR —
     # удаляем и пересоздаём; открытый PR = задача в waiting-review (rc=2).
-    has_local = sh(["git", "rev-parse", "--verify", branch]).returncode == 0
-    has_remote = bool(sh(["git", "ls-remote", "--heads", "origin", branch]).stdout.strip())
-    if has_local or has_remote:
+    taken = sh(["git", "rev-parse", "--verify", branch]).returncode == 0
+    taken = taken or bool(sh(["git", "ls-remote", "--heads", "origin", branch]).stdout.strip())
+    if taken:
         open_pr = sh(["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number"])
         if open_pr.stdout.strip() not in ("", "[]"):
             print(f"ветка {branch} уже имеет открытый PR — задача ждёт ревью (rc=2)", file=sys.stderr)
@@ -347,11 +360,15 @@ def cmd_run(args: argparse.Namespace) -> int:
                 f"Раннер: ветка `{branch}` уже имеет открытый PR — жду ревью/мержа."])
             record_outcome(slug=slug, issue=issue["number"], ok=False, reason="pr_exists")
             return 2
+        # Ветка есть, PR нет — удаляем обе копии, имя освобождается
         print(f"ветка {branch} без PR — удаляю и пробую заново")
         sh(["git", "switch", "-q", "n2s"], check=False)
         sh(["git", "branch", "-D", branch], check=False)
         sh(["git", "push", "-q", "origin", "--delete", branch], check=False)
+        taken = False  # удалили — имя свободно снова
 
+    # Выбираем свободное имя ветки: если всё ещё занята, добавляем суффикс
+    branch = pick_branch(branch, taken)
     r = sh(["git", "switch", "-c", branch], check=True)
     print(r.stdout.strip())
     base_head = sh(["git", "rev-parse", "HEAD"]).stdout.strip()
@@ -360,6 +377,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         res = sh(claude_cmd(prompt, args.model), timeout=args.timeout)
     except subprocess.TimeoutExpired:
         print("claude превысил таймаут", file=sys.stderr)
+        if os.environ.get("N2S_IN_WORKTREE") == "1":
+            sh(["git", "switch", "-q", "--detach", "origin/n2s"], check=False)
         return fail_task(issue["number"], slug, branch, "timeout",
                          [f"`claude` превысил таймаут {args.timeout} с"], commit_first=True)
     (ROOT / "agents" / "evidence").mkdir(parents=True, exist_ok=True)
@@ -380,6 +399,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         fh.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                              "slug": slug, "issue": issue["number"], "model": args.model,
                              "cost_usd": round(cost, 4), "session_id": session_id}) + "\n")
+
+    # --- detach from task branch in worktree mode so other slots can use it
+    if os.environ.get("N2S_IN_WORKTREE") == "1":
+        cur = sh(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
+        if cur == branch:
+            sh(["git", "switch", "-q", "--detach", "origin/n2s"], check=False)
 
     gate = sh(["scripts/agent/check.sh", "--fast"], timeout=600)
     print(gate.stdout[-4000:])

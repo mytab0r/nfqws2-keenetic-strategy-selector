@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-mihomo-rust-4-1-1",
+  "cmd": "cargo test --locked -p nfqws2-strategy mihomo_subscriptions_ui_hides_secret_url 2>&1 | tee /dev/stderr | grep -q \"1 passed\"",
+  "base_rev": "17d56bd736d76e8979476dcacac4d7c2019b3adb",
+  "head_rev": "f666f73d506f5ef71fcca999f6e74cb668db1511",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "2026-12-27 02:47:00 [http] GET /api/mihomo/subscriptions 0ms\ntest mihomo::tests::mihomo_subscriptions_ui_hides_secret_url ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 473 filtered out; finished in 0.02s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-26T23:47:00Z"
+}

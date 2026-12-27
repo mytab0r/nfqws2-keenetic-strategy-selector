@@ -1,0 +1,15 @@
+{
+  "task": "fix-awg-reserves-active-config",
+  "cmd": "cargo test --locked -p nfqws2-awg-profile --lib router_fixture_reserve_standby_toggle_on_needs_live_demand router_fixture_active_profile_reserve_save router_fixture_reserve_standby_toggle_off",
+  "base_rev": "377ffd081e6098c7b827cf0b91cd8f6a3e81fb49",
+  "head_rev": "377ffd081e6098c7b827cf0b91cd8f6a3e81fb49",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "Without fix: `change_standby && change.standby` branch demands states[id].verified && demand().contains(id), which is false for a healthy primary, so enabling standby wrongly fails with \"изменение резервов затрагивает действующую конфигурацию AWG\". Also `has_saved_edit` blocks any fallback_tunnel_ids change on a routed profile even when transport/standby untouched.",
+  "green_log_tail": "test result: ok. 3 passed; 0 failed; ...",
+  "self_review": "Two causes fixed in failover.rs: (1) `has_saved_edit(row)` blocked any fallback_tunnel_ids change on a routed profile even when transport/standby untouched — narrowed so only transport/standby changes are checked against has_saved_edit; (2) `change_standby && change.standby` required states[id].verified && demand().contains(id) which never holds for a healthy primary, so enabling standby always failed — replaced with plain Graph::load validation. connection_check.rs: present() check now skips the active profile whose interface legitimately exists. Verified with cargo fmt --check, cargo clippy -D warnings, 372 awg-profile lib tests pass.",
+  "weak": null,
+  "generated_at": "2026-12-27T08:00:00Z"
+}

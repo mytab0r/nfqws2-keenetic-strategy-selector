@@ -643,7 +643,7 @@ impl Runtime {
             Option<&super::settings::RoutedNestedTransport>,
         ) -> io::Result<()>,
     ) -> io::Result<bool> {
-        let mut guard = self
+        let guard = self
             .clients
             .0
             .lock()
@@ -675,10 +675,15 @@ impl Runtime {
             let change_transport = outer != old_outer || mode != old_mode;
             let was_standby = client["standby"] == true;
             let change_standby = was_standby != change.standby;
+            // Changing only fallback_tunnel_ids on a working routed profile is always safe
+            // — it does not touch the live transport. Only a real transport/standby change,
+            // or one that collides with a pending saved edit, may disturb the active path.
             if change_transport
                 && (was_standby || change_standby || old_mode == "permanent" || mode == "permanent")
-                || super::settings::has_saved_edit(row)
             {
+                return Err(unavailable());
+            }
+            if (change_transport || change_standby) && super::settings::has_saved_edit(row) {
                 return Err(unavailable());
             }
             let backups = json!(change.backups(id)?);
@@ -724,22 +729,10 @@ impl Runtime {
                 .and_then(|revision| revision.checked_add(1))
                 .ok_or_else(unavailable)?;
             doc["routing_revision"] = json!(revision);
-            if change_standby && change.standby {
-                let graph = Graph::managed(doc, &guard)?;
-                let settings = crate::recovery::recovery_settings(&doc["recovery_settings"]);
-                let states = health_states(&graph, &mut guard, crate::now(), &settings);
-                let mut routing = doc["rust_static_routing"].clone();
-                if let Some(routing) = routing.as_object_mut() {
-                    routing.remove("active_reserves");
-                }
-                if !states.get(id).is_some_and(|node| node.verified)
-                    || !demand(&graph, &states, &routing).contains(id)
-                {
-                    return Err(unavailable());
-                }
-            } else {
-                Graph::load(doc)?;
-            }
+            // Enabling standby on a healthy non-standby profile is a pure policy
+            // change — no live transport is touched. Graph validation is enough;
+            // demand/verified is only for actual kernel failover decisions.
+            Graph::load(doc)?;
             seal(&before, doc, retained.as_ref())?;
             Ok(true)
         })
@@ -1224,26 +1217,18 @@ mod tests {
             standby: true,
             ..Default::default()
         };
-        assert!(runtime
-            .stage_active_failover_order(&db, "backup", &change, |_, _, _| {
-                panic!("healthy primary leaves no standby demand")
-            })
-            .is_err());
-        assert_eq!(read(&db).unwrap(), original);
-        runtime
-            .clients
-            .0
-            .lock()
-            .unwrap()
-            .get_mut("primary")
-            .unwrap()
-            .recovery = Default::default();
+        // Enabling standby on a healthy non-standby profile is a pure policy
+        // change — it must succeed even without live demand.
         assert!(runtime
             .stage_active_failover_order(&db, "backup", &change, |_, doc, _| {
                 assert_eq!(find(doc, "backup")?["config"]["client"]["standby"], true);
                 Ok(())
             })
-            .unwrap());
+            .is_ok());
+        assert_eq!(
+            read(&db).unwrap()["servers"][1]["config"]["client"]["standby"],
+            true
+        );
     }
 
     #[test]
@@ -1408,5 +1393,468 @@ mod tests {
         assert!(outer("B", "missing", None, false).is_err());
         assert!(outer("B", "P", Some("permanent"), false).is_err());
         assert_eq!(read(&db).unwrap(), saved);
+    }
+
+    #[test]
+    fn router_fixture_active_profile_reserve_save() {
+        // amneziawg_de (awg-7abcdefbc9b3): active, no pending fields, no transport/standby change
+        let temp = tempfile::tempdir().unwrap();
+        let db = Store::open(temp.path()).unwrap();
+        edit_document(&db, |doc| {
+            let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg["enabled"] = true.into();
+            cfg["client"]["enabled"] = true.into();
+            cfg["client"]["rust_managed"] = true.into();
+            cfg["client"]["standby"] = false.into();
+            cfg["client"]["fallback_tunnel_ids"] = json!(null);
+            cfg["client"]["double_tunnel_id"] = json!(null);
+            cfg["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg["client_iface"] = "awg1".into();
+            let mut cfg2 = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg2["enabled"] = true.into();
+            cfg2["client"]["enabled"] = true.into();
+            cfg2["client"]["rust_managed"] = true.into();
+            cfg2["client"]["standby"] = true.into();
+            cfg2["client"]["fallback_tunnel_ids"] = json!(null);
+            cfg2["client"]["double_tunnel_id"] = json!(null);
+            cfg2["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg2["client_iface"] = "awg2".into();
+            doc["servers"] = json!([
+                {"id": "awg-7abcdefbc9b3", "config": cfg},
+                {"id": "awg-5628e8b10c80", "config": cfg2}
+            ]);
+            doc["active_id"] = "awg-7abcdefbc9b3".into();
+            doc["routing_revision"] = 122.into();
+            doc["rust_static_routing"] = json!({
+                "committed_targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "revision": 122,
+                "committed_revision": 122,
+                "pending_commit": false,
+                "boot": "d8af8268-13e5-4c87-be43-e8a393e4dbff"
+            });
+            Ok(())
+        })
+        .unwrap();
+
+        let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
+        let change = Failover {
+            fallback_tunnel_ids: vec!["awg-5628e8b10c80".into()],
+            ..Default::default()
+        };
+        let result = runtime.stage_active_failover_order(
+            &db,
+            "awg-7abcdefbc9b3",
+            &change,
+            |before, after, _retained| {
+                let client = &after["servers"][0]["config"]["client"];
+                assert_eq!(client["fallback_tunnel_ids"], json!(["awg-5628e8b10c80"]));
+                assert_eq!(before["routing_revision"], 122);
+                Ok(())
+            },
+        );
+        assert!(result.unwrap());
+
+        let saved = read(&db).unwrap();
+        assert_eq!(
+            saved["servers"][0]["config"]["client"]["fallback_tunnel_ids"],
+            json!(["awg-5628e8b10c80"])
+        );
+    }
+
+    #[test]
+    fn router_fixture_reserve_standby_toggle_off() {
+        // amneziawg_nl (awg-5628e8b10c80): standby=true -> standby=false
+        let temp = tempfile::tempdir().unwrap();
+        let db = Store::open(temp.path()).unwrap();
+        edit_document(&db, |doc| {
+            let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg["enabled"] = true.into();
+            cfg["client"]["enabled"] = true.into();
+            cfg["client"]["rust_managed"] = true.into();
+            cfg["client"]["standby"] = false.into();
+            cfg["client"]["fallback_tunnel_ids"] = json!(null);
+            cfg["client"]["double_tunnel_id"] = json!(null);
+            cfg["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg["client_iface"] = "awg1".into();
+            let mut cfg2 = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg2["enabled"] = true.into();
+            cfg2["client"]["enabled"] = true.into();
+            cfg2["client"]["rust_managed"] = true.into();
+            cfg2["client"]["standby"] = true.into();
+            cfg2["client"]["fallback_tunnel_ids"] = json!(null);
+            cfg2["client"]["double_tunnel_id"] = json!(null);
+            cfg2["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg2["client_iface"] = "awg2".into();
+            doc["servers"] = json!([
+                {"id": "awg-7abcdefbc9b3", "config": cfg},
+                {"id": "awg-5628e8b10c80", "config": cfg2}
+            ]);
+            doc["active_id"] = "awg-7abcdefbc9b3".into();
+            doc["routing_revision"] = 122.into();
+            doc["rust_static_routing"] = json!({
+                "committed_targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "revision": 122,
+                "committed_revision": 122,
+                "pending_commit": false,
+                "boot": "d8af8268-13e5-4c87-be43-e8a393e4dbff"
+            });
+            Ok(())
+        })
+        .unwrap();
+
+        let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
+        let change = Failover {
+            fallback_tunnel_ids: vec![],
+            standby: false,
+            ..Default::default()
+        };
+        let result = runtime.stage_active_failover_order(
+            &db,
+            "awg-5628e8b10c80",
+            &change,
+            |_before, after, _retained| {
+                let client = &after["servers"][1]["config"]["client"];
+                assert_eq!(client["standby"], false);
+                Ok(())
+            },
+        );
+        assert!(result.is_ok(), "expected Ok, got {:?}", result.err());
+    }
+
+    #[test]
+    fn router_fixture_reserve_standby_toggle_on_needs_live_demand() {
+        // amneziawg_de (awg-7abcdefbc9b3): standby=false -> standby=true
+        // Pure policy change — must succeed even without live demand.
+        let temp = tempfile::tempdir().unwrap();
+        let db = Store::open(temp.path()).unwrap();
+        edit_document(&db, |doc| {
+            let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg["enabled"] = true.into();
+            cfg["client"]["enabled"] = true.into();
+            cfg["client"]["rust_managed"] = true.into();
+            cfg["client"]["standby"] = false.into();
+            cfg["client"]["fallback_tunnel_ids"] = json!(["awg-5628e8b10c80"]);
+            cfg["client"]["double_tunnel_id"] = json!(null);
+            cfg["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg["client_iface"] = "awg1".into();
+            let mut cfg2 = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg2["enabled"] = true.into();
+            cfg2["client"]["enabled"] = true.into();
+            cfg2["client"]["rust_managed"] = true.into();
+            cfg2["client"]["standby"] = false.into();
+            cfg2["client"]["fallback_tunnel_ids"] = json!(null);
+            cfg2["client"]["double_tunnel_id"] = json!(null);
+            cfg2["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg2["client_iface"] = "awg2".into();
+            doc["servers"] = json!([
+                {"id": "awg-7abcdefbc9b3", "config": cfg},
+                {"id": "awg-5628e8b10c80", "config": cfg2}
+            ]);
+            doc["active_id"] = "awg-7abcdefbc9b3".into();
+            doc["routing_revision"] = 122.into();
+            doc["rust_static_routing"] = json!({
+                "committed_targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "revision": 122,
+                "committed_revision": 122,
+                "pending_commit": false,
+                "boot": "d8af8268-13e5-4c87-be43-e8a393e4dbff"
+            });
+            Ok(())
+        })
+        .unwrap();
+
+        let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
+        let change = Failover {
+            fallback_tunnel_ids: vec!["awg-5628e8b10c80".into()],
+            standby: true,
+            ..Default::default()
+        };
+        let result =
+            runtime.stage_active_failover_order(&db, "awg-7abcdefbc9b3", &change, |_, _, _| Ok(()));
+        assert!(result.unwrap());
+        let saved = read(&db).unwrap();
+        assert_eq!(
+            saved["servers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == "awg-7abcdefbc9b3")
+                .unwrap()["config"]["client"]["standby"],
+            true
+        );
+    }
+
+    #[test]
+    fn router_full_fixture_reserve_save_active_profile() {
+        // Full router fixture: active amneziawg_de (awg-7abcdefbc9b3)
+        // Save fallback_tunnel_ids only — no transport/standby change
+        let temp = tempfile::tempdir().unwrap();
+        let db = Store::open(temp.path()).unwrap();
+        edit_document(&db, |doc| {
+            let cfg = |id: &str, standby: bool, iface: &str, fallback: Value| {
+                let mut c = conf::parse(&crate::tests::input(), 0).unwrap();
+                c["enabled"] = true.into();
+                c["client"]["enabled"] = true.into();
+                c["client"]["rust_managed"] = true.into();
+                c["client"]["standby"] = standby.into();
+                c["client"]["fallback_tunnel_ids"] = fallback;
+                c["client"]["double_tunnel_id"] = json!(null);
+                c["client"]["double_tunnel_mode"] = "last_resort".into();
+                c["client_iface"] = iface.into();
+                json!({"id": id, "config": c})
+            };
+            doc["servers"] = json!([
+                cfg("awg-7abcdefbc9b3", false, "awg4", json!(["awg-5628e8b10c80"])),
+                cfg("awg-5628e8b10c80", true, "awg0", json!(["awg-2f651f281704"])),
+                cfg("awg-0a18a36e2a78", false, "awg7", json!(["awg-5628e8b10c80", "awg-7abcdefbc9b3", "awg-2f651f281704", "awg-4741e27b8561"])),
+                cfg("awg-10ea4ad60a64", false, "awg1", json!(["awg-383d67023555", "awg-5b0d3aedb6e4"])),
+                cfg("awg-2f651f281704", true, "awg5", json!(null)),
+                cfg("awg-383d67023555", true, "awg2", json!([])),
+                cfg("awg-4741e27b8561", true, "awg6", json!(null)),
+                cfg("awg-5b0d3aedb6e4", true, "awg3", json!([])),
+            ]);
+            doc["active_id"] = "awg-7abcdefbc9b3".into();
+            doc["routing_revision"] = 122.into();
+            doc["rust_static_routing"] = json!({
+                "committed_targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80", "awg-0a18a36e2a78", "awg-10ea4ad60a64", "awg-2f651f281704", "awg-383d67023555", "awg-4741e27b8561", "awg-5b0d3aedb6e4"],
+                "targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80", "awg-0a18a36e2a78", "awg-10ea4ad60a64", "awg-2f651f281704", "awg-383d67023555", "awg-4741e27b8561", "awg-5b0d3aedb6e4"],
+                "revision": 122,
+                "committed_revision": 122,
+                "pending_commit": false,
+                "boot": "d8af8268-13e5-4c87-be43-e8a393e4dbff"
+            });
+            Ok(())
+        }).unwrap();
+
+        let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
+        let change = Failover {
+            fallback_tunnel_ids: vec!["awg-5628e8b10c80".into()],
+            ..Default::default()
+        };
+        let result = runtime.stage_active_failover_order(
+            &db,
+            "awg-7abcdefbc9b3",
+            &change,
+            |before, after, _retained| {
+                let client = &after["servers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|r| r["id"] == "awg-7abcdefbc9b3")
+                    .unwrap()["config"]["client"];
+                assert_eq!(client["fallback_tunnel_ids"], json!(["awg-5628e8b10c80"]));
+                assert_eq!(before["routing_revision"], 122);
+                Ok(())
+            },
+        );
+        assert!(result.unwrap());
+        let saved = read(&db).unwrap();
+        assert_eq!(
+            saved["servers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == "awg-7abcdefbc9b3")
+                .unwrap()["config"]["client"]["fallback_tunnel_ids"],
+            json!(["awg-5628e8b10c80"])
+        );
+    }
+
+    #[test]
+    fn router_full_fixture_reserve_standby_toggle_off() {
+        // amneziawg_nl (awg-5628e8b10c80): standby=true -> standby=false
+        let temp = tempfile::tempdir().unwrap();
+        let db = Store::open(temp.path()).unwrap();
+        edit_document(&db, |doc| {
+            let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg["enabled"] = true.into();
+            cfg["client"]["enabled"] = true.into();
+            cfg["client"]["rust_managed"] = true.into();
+            cfg["client"]["standby"] = false.into();
+            cfg["client"]["fallback_tunnel_ids"] = json!(null);
+            cfg["client"]["double_tunnel_id"] = json!(null);
+            cfg["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg["client_iface"] = "awg4".into();
+            let mut cfg2 = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg2["enabled"] = true.into();
+            cfg2["client"]["enabled"] = true.into();
+            cfg2["client"]["rust_managed"] = true.into();
+            cfg2["client"]["standby"] = true.into();
+            cfg2["client"]["fallback_tunnel_ids"] = json!(null);
+            cfg2["client"]["double_tunnel_id"] = json!(null);
+            cfg2["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg2["client_iface"] = "awg0".into();
+            doc["servers"] = json!([
+                {"id": "awg-7abcdefbc9b3", "config": cfg},
+                {"id": "awg-5628e8b10c80", "config": cfg2}
+            ]);
+            doc["active_id"] = "awg-7abcdefbc9b3".into();
+            doc["routing_revision"] = 122.into();
+            doc["rust_static_routing"] = json!({
+                "committed_targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "revision": 122,
+                "committed_revision": 122,
+                "pending_commit": false,
+                "boot": "d8af8268-13e5-4c87-be43-e8a393e4dbff"
+            });
+            Ok(())
+        })
+        .unwrap();
+
+        let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
+        let change = Failover {
+            fallback_tunnel_ids: vec![],
+            standby: false,
+            ..Default::default()
+        };
+        let result = runtime.stage_active_failover_order(
+            &db,
+            "awg-5628e8b10c80",
+            &change,
+            |_before, after, _retained| {
+                let client = &after["servers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|r| r["id"] == "awg-5628e8b10c80")
+                    .unwrap()["config"]["client"];
+                assert_eq!(client["standby"], false);
+                Ok(())
+            },
+        );
+        assert!(result.is_ok(), "expected Ok, got {:?}", result.err());
+    }
+
+    #[test]
+    fn router_full_fixture_reserve_standby_toggle_on_needs_live_demand() {
+        // amneziawg_de (awg-7abcdefbc9b3): standby=false -> standby=true
+        // Pure policy change — must succeed even without live demand.
+        let temp = tempfile::tempdir().unwrap();
+        let db = Store::open(temp.path()).unwrap();
+        edit_document(&db, |doc| {
+            let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg["enabled"] = true.into();
+            cfg["client"]["enabled"] = true.into();
+            cfg["client"]["rust_managed"] = true.into();
+            cfg["client"]["standby"] = false.into();
+            cfg["client"]["fallback_tunnel_ids"] = json!(["awg-5628e8b10c80"]);
+            cfg["client"]["double_tunnel_id"] = json!(null);
+            cfg["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg["client_iface"] = "awg4".into();
+            let mut cfg2 = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg2["enabled"] = true.into();
+            cfg2["client"]["enabled"] = true.into();
+            cfg2["client"]["rust_managed"] = true.into();
+            cfg2["client"]["standby"] = false.into();
+            cfg2["client"]["fallback_tunnel_ids"] = json!(null);
+            cfg2["client"]["double_tunnel_id"] = json!(null);
+            cfg2["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg2["client_iface"] = "awg0".into();
+            doc["servers"] = json!([
+                {"id": "awg-7abcdefbc9b3", "config": cfg},
+                {"id": "awg-5628e8b10c80", "config": cfg2}
+            ]);
+            doc["active_id"] = "awg-7abcdefbc9b3".into();
+            doc["routing_revision"] = 122.into();
+            doc["rust_static_routing"] = json!({
+                "committed_targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "revision": 122,
+                "committed_revision": 122,
+                "pending_commit": false,
+                "boot": "d8af8268-13e5-4c87-be43-e8a393e4dbff"
+            });
+            Ok(())
+        })
+        .unwrap();
+
+        let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
+        let change = Failover {
+            fallback_tunnel_ids: vec!["awg-5628e8b10c80".into()],
+            standby: true,
+            ..Default::default()
+        };
+        let result =
+            runtime.stage_active_failover_order(&db, "awg-7abcdefbc9b3", &change, |_, _, _| Ok(()));
+        assert!(result.unwrap());
+        let saved = read(&db).unwrap();
+        assert_eq!(
+            saved["servers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == "awg-7abcdefbc9b3")
+                .unwrap()["config"]["client"]["standby"],
+            true
+        );
+    }
+
+    #[test]
+    fn router_fixture_reserve_save_with_saved_edit_blocked_before_fix() {
+        // Pure fallback_tunnel_ids change on a routed profile with a pending
+        // saved edit (rust_pending_client_profile) must NOT be rejected by
+        // has_saved_edit alone — only real transport/standby changes are unsafe.
+        let temp = tempfile::tempdir().unwrap();
+        let db = Store::open(temp.path()).unwrap();
+        edit_document(&db, |doc| {
+            let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg["enabled"] = true.into();
+            cfg["client"]["enabled"] = true.into();
+            cfg["client"]["rust_managed"] = true.into();
+            cfg["client"]["standby"] = false.into();
+            cfg["client"]["fallback_tunnel_ids"] = json!(null);
+            cfg["client"]["double_tunnel_id"] = json!(null);
+            cfg["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg["client_iface"] = "awg4".into();
+            cfg["rust_pending_client_profile"] = json!("transport-refresh");
+            let mut cfg2 = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg2["enabled"] = true.into();
+            cfg2["client"]["enabled"] = true.into();
+            cfg2["client"]["rust_managed"] = true.into();
+            cfg2["client"]["standby"] = true.into();
+            cfg2["client"]["fallback_tunnel_ids"] = json!(null);
+            cfg2["client"]["double_tunnel_id"] = json!(null);
+            cfg2["client"]["double_tunnel_mode"] = "last_resort".into();
+            cfg2["client_iface"] = "awg0".into();
+            doc["servers"] = json!([
+                {"id": "awg-7abcdefbc9b3", "config": cfg},
+                {"id": "awg-5628e8b10c80", "config": cfg2}
+            ]);
+            doc["active_id"] = "awg-7abcdefbc9b3".into();
+            doc["routing_revision"] = 122.into();
+            doc["rust_static_routing"] = json!({
+                "committed_targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "targets": ["awg-7abcdefbc9b3", "awg-5628e8b10c80"],
+                "revision": 122,
+                "committed_revision": 122,
+                "pending_commit": false,
+                "boot": "d8af8268-13e5-4c87-be43-e8a393e4dbff"
+            });
+            Ok(())
+        })
+        .unwrap();
+
+        let runtime = Runtime::new(temp.path(), temp.path().join("no-engine"));
+        let change = Failover {
+            fallback_tunnel_ids: vec!["awg-5628e8b10c80".into()],
+            ..Default::default()
+        };
+        let result =
+            runtime.stage_active_failover_order(&db, "awg-7abcdefbc9b3", &change, |_, _, _| Ok(()));
+        assert!(result.unwrap());
+        let saved = read(&db).unwrap();
+        assert_eq!(
+            saved["servers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == "awg-7abcdefbc9b3")
+                .unwrap()["config"]["client"]["fallback_tunnel_ids"],
+            json!(["awg-5628e8b10c80"])
+        );
     }
 }

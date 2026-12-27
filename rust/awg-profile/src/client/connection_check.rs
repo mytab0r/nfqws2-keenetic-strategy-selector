@@ -198,7 +198,10 @@ impl Runtime {
             if row.get(super::settings::PENDING_ROUTED_MTU).is_some() && routes_use(&doc, id) {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
-            if self.present(&dev)? {
+            // The active profile's interface legitimately exists (it is the live
+            // connection). Only reject a foreign interface held by another process.
+            let is_active = doc["active_id"].as_str() == Some(id);
+            if !is_active && self.present(&dev)? {
                 return Err(invalid("интерфейс занят другим процессом"));
             }
             // A test may temporarily start an ordinary standby. Keep the

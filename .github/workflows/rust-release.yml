@@ -27,7 +27,8 @@ env:
   # Keep rustc and Go off the small root disk (disk-guard kills rustc >88%).
   # Единый target хоста, см. docs/storage-hygiene.md.
   CARGO_TARGET_DIR: /mnt/data/caches/n2s-target  # machine-scan: allow
-  TMPDIR: /mnt/data/caches/tmp  # machine-scan: allow
+  # TMPDIR не задаём явно: self-hosted раннер сам выставляет TMPDIR=$RUNNER_TEMP
+  # (/opt/actions-runner/_work/_temp, ext4) — контекст runner недоступен в job env.
 
 jobs:
   release:
@@ -40,6 +41,8 @@ jobs:
           token: ${{ secrets.AUTOMERGE_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Prepare build directories
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: |
           mkdir -p "$CARGO_TARGET_DIR" "$TMPDIR"
           echo "/mnt/data/n2s-lab/go/bin" >> "$GITHUB_PATH"
@@ -107,6 +110,8 @@ jobs:
           N2S_CHANNEL: ${{ steps.version.outputs.channel }}
           # Prebuilt awgtun-cli (commit ${{ env.AWGTUN_COMMIT }}) for mipsel feed.
           N2S_AWGTUN_BIN: /mnt/data/awgtun-build/target/mipsel-unknown-linux-musl/release/awgtun-cli  # machine-scan: allow
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: sh scripts/build-rust-compact.sh mipsel "$KEENETIC_ARCH" "$VERSION"
         shell: bash
 
@@ -157,6 +162,8 @@ jobs:
 
       - name: Build AWG engine (mipsle)
         if: github.ref_name == 'main' && steps.tagcheck.outputs.skip != 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: ENGINE_ARCHS=mipsle sh scripts/build-engine.sh
         shell: bash
 

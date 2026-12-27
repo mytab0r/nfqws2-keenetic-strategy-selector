@@ -35,8 +35,9 @@ jobs:
     env:
       # Единый target хоста (check.sh, release, nightly): переиспользует артефакты.  # machine-scan: allow
       CARGO_TARGET_DIR: /mnt/data/caches/n2s-target  # machine-scan: allow
-      # rust-тесты пишут временные файлы; / маленький (disk-guard убивает rustc >88%)  # machine-scan: allow
-      TMPDIR: /mnt/data/caches/tmp  # machine-scan: allow
+      # rust-тесты пишут временные файлы; / маленький (disk-guard убивает rustc >88%)
+      # TMPDIR не задаём явно: self-hosted раннер сам выставляет TMPDIR=$RUNNER_TEMP
+      # (/opt/actions-runner/_work/_temp, ext4) — контекст runner недоступен в job env.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,12 +55,18 @@ jobs:
           fi
       - name: Check formatting
         if: steps.scope.outputs.rust == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: cargo fmt --all -- --check
       - name: Lint with clippy
         if: steps.scope.outputs.rust == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Run core tests
         if: steps.scope.outputs.rust == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules
       # Follow-up: panel tests (nfqws2-panel dnsserver) need real NFQUEUE/iptables and netns;
       # classify known failures in docs/ci-known-failures.md first, then add a nightly job.
@@ -102,5 +109,7 @@ jobs:
       # checks the exact feature set the router ships, with real assets.
       - name: Check the compact feature the router build uses
         if: steps.scope.outputs.frontend == 'true' || steps.scope.outputs.rust == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: cargo check --locked --no-default-features --features nfqws2-strategy/compact -p nfqws2-strategy
         working-directory: rust

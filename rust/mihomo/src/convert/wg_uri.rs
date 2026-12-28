@@ -54,9 +54,7 @@ impl From<WgConfError> for WgUriError {
 
 /// Разобрать WG/AWG URI в mihomo-узел `type: wireguard`.
 pub fn parse_wg_uri(raw: &str) -> Result<Value, WgUriError> {
-    let scheme_end = raw
-        .find("://")
-        .ok_or(WgUriError::BadUri)?;
+    let scheme_end = raw.find("://").ok_or(WgUriError::BadUri)?;
     let scheme = &raw[..scheme_end];
     match scheme {
         "wg" | "wireguard" | "awg" => {}
@@ -76,7 +74,11 @@ pub fn parse_wg_uri(raw: &str) -> Result<Value, WgUriError> {
         let conf_text = b64url_decode(body).ok_or(WgUriError::BadUri)?;
         let mut proxy = super::wg_conf::parse_wg_conf(&conf_text)?;
         let proxy = proxy.as_object_mut().ok_or(WgUriError::BadUri)?;
-        let name_val = if name.is_empty() { Value::String("AWG".into()) } else { Value::String(name) };
+        let name_val = if name.is_empty() {
+            Value::String("AWG".into())
+        } else {
+            Value::String(name)
+        };
         proxy.insert("name".into(), name_val);
         return Ok(Value::Object(proxy.clone()));
     }
@@ -92,15 +94,16 @@ pub fn parse_wg_uri(raw: &str) -> Result<Value, WgUriError> {
         None => (authority_query, ""),
     };
     let (host_part, port_str) = split_host_port(authority)?;
-    let server = host_part.trim().trim_matches(|c| c == '[' || c == ']').to_string();
+    let server = host_part
+        .trim()
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_string();
     if server.is_empty() {
         return Err(WgUriError::BadUri);
     }
-    let port: u16 = port_str
-        .parse()
-        .map_err(|_| WgUriError::BadParam {
-            param: "port".into(),
-        })?;
+    let port: u16 = port_str.parse().map_err(|_| WgUriError::BadParam {
+        param: "port".into(),
+    })?;
     if port == 0 {
         return Err(WgUriError::BadParam {
             param: "port".into(),
@@ -136,7 +139,17 @@ pub fn parse_wg_uri(raw: &str) -> Result<Value, WgUriError> {
         "mtu",
         "reserved",
     ];
-    let awg_uri_params = ["publicKey", "privateKey", "presharedKey", "ip", "dns", "keepalive", "obfs", "obfsParam", "mtu"];
+    let awg_uri_params = [
+        "publicKey",
+        "privateKey",
+        "presharedKey",
+        "ip",
+        "dns",
+        "keepalive",
+        "obfs",
+        "obfsParam",
+        "mtu",
+    ];
     for k in params.keys() {
         let ok = if is_awg {
             awg_uri_params.contains(&k.as_str())
@@ -149,8 +162,14 @@ pub fn parse_wg_uri(raw: &str) -> Result<Value, WgUriError> {
     }
 
     let mut proxy = Map::new();
-    let name = fragment.map(percent_decode).unwrap_or_else(|| "WG".to_string());
-    let name_val = if name.is_empty() { Value::String("WG".into()) } else { Value::String(name) };
+    let name = fragment
+        .map(percent_decode)
+        .unwrap_or_else(|| "WG".to_string());
+    let name_val = if name.is_empty() {
+        Value::String("WG".into())
+    } else {
+        Value::String(name)
+    };
     proxy.insert("name".into(), name_val);
     proxy.insert("type".into(), json!("wireguard"));
     proxy.insert("server".into(), Value::String(server));
@@ -163,10 +182,9 @@ pub fn parse_wg_uri(raw: &str) -> Result<Value, WgUriError> {
         .ok_or_else(|| WgUriError::MissingParam {
             param: "privateKey".into(),
         })?;
-    let public_key = get(&["publickey", "publicKey"])?
-        .ok_or_else(|| WgUriError::MissingParam {
-            param: "publicKey".into(),
-        })?;
+    let public_key = get(&["publickey", "publicKey"])?.ok_or_else(|| WgUriError::MissingParam {
+        param: "publicKey".into(),
+    })?;
     validate_key_uri("privateKey", &private_key)?;
     validate_key_uri("publicKey", &public_key)?;
     proxy.insert("private-key".into(), Value::String(private_key));
@@ -194,9 +212,7 @@ pub fn parse_wg_uri(raw: &str) -> Result<Value, WgUriError> {
             }
         }
         if !has {
-            return Err(WgUriError::BadParam {
-                param: "ip".into(),
-            });
+            return Err(WgUriError::BadParam { param: "ip".into() });
         }
     }
 
@@ -281,9 +297,7 @@ fn split_host_port(authority: &str) -> Result<(&str, &str), WgUriError> {
         let port = tail.strip_prefix(':').ok_or(WgUriError::BadUri)?;
         Ok((host, port))
     } else {
-        authority
-            .rsplit_once(':')
-            .ok_or(WgUriError::BadUri)
+        authority.rsplit_once(':').ok_or(WgUriError::BadUri)
     }
 }
 
@@ -370,9 +384,16 @@ mod tests {
         let mut out = String::new();
         for b in s.bytes() {
             match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'=' | b'/' | b'+' => {
-                    out.push(b as char)
-                }
+                b'A'..=b'Z'
+                | b'a'..=b'z'
+                | b'0'..=b'9'
+                | b'-'
+                | b'_'
+                | b'.'
+                | b'~'
+                | b'='
+                | b'/'
+                | b'+' => out.push(b as char),
                 _ => out.push_str(&format!("%{:02X}", b)),
             }
         }
@@ -381,7 +402,11 @@ mod tests {
 
     #[test]
     fn plain_wg_uri() {
-        let uri = format!("wg://1.2.3.4:51820?privateKey={}&publicKey={}&ip=10.0.0.2%2F32#node", enc(PRIV), enc(PUB));
+        let uri = format!(
+            "wg://1.2.3.4:51820?privateKey={}&publicKey={}&ip=10.0.0.2%2F32#node",
+            enc(PRIV),
+            enc(PUB)
+        );
         let p = parse_wg_uri(&uri).unwrap();
         assert_eq!(p["type"], "wireguard");
         assert_eq!(p["server"], "1.2.3.4");
@@ -394,7 +419,11 @@ mod tests {
 
     #[test]
     fn wireguard_scheme_accepted() {
-        let uri = format!("wireguard://1.2.3.4:51820?privateKey={}&publicKey={}#n", enc(PRIV), enc(PUB));
+        let uri = format!(
+            "wireguard://1.2.3.4:51820?privateKey={}&publicKey={}#n",
+            enc(PRIV),
+            enc(PUB)
+        );
         let p = parse_wg_uri(&uri).unwrap();
         assert_eq!(p["type"], "wireguard");
     }
@@ -419,7 +448,9 @@ mod tests {
     fn awg_uri_obfs_not_amneziawg_rejected() {
         let uri = format!(
             "wg://1.2.3.4:51820?privateKey={}&publicKey={}&obfs=other&obfsParam={}",
-            enc(PRIV), enc(PUB), enc(r#"{"jc":4}"#)
+            enc(PRIV),
+            enc(PUB),
+            enc(r#"{"jc":4}"#)
         );
         let err = parse_wg_uri(&uri).unwrap_err();
         assert!(matches!(err, WgUriError::BadParam { .. }));
@@ -429,7 +460,8 @@ mod tests {
     fn awg_uri_bad_obfs_param_rejected() {
         let uri = format!(
             "wg://1.2.3.4:51820?privateKey={}&publicKey={}&obfs=amneziawg&obfsParam=notjson",
-            enc(PRIV), enc(PUB)
+            enc(PRIV),
+            enc(PUB)
         );
         let err = parse_wg_uri(&uri).unwrap_err();
         assert!(matches!(err, WgUriError::BadObfsParam));
@@ -439,7 +471,9 @@ mod tests {
     fn awg_uri_unknown_obfs_key_rejected() {
         let uri = format!(
             "wg://1.2.3.4:51820?privateKey={}&publicKey={}&obfs=amneziawg&obfsParam={}",
-            enc(PRIV), enc(PUB), enc(r#"{"unknown_field":1}"#)
+            enc(PRIV),
+            enc(PUB),
+            enc(r#"{"unknown_field":1}"#)
         );
         // Unknown obfs keys are accepted here and validated by mihomo schema at -t.
         let _ = parse_wg_uri(&uri);
@@ -449,7 +483,8 @@ mod tests {
     fn unsupported_query_param_rejected() {
         let uri = format!(
             "wg://1.2.3.4:51820?privateKey={}&publicKey={}&evil=x",
-            enc(PRIV), enc(PUB)
+            enc(PRIV),
+            enc(PUB)
         );
         let err = parse_wg_uri(&uri).unwrap_err();
         assert!(matches!(err, WgUriError::UnsupportedParam { .. }));
@@ -471,7 +506,11 @@ mod tests {
 
     #[test]
     fn bad_port_rejected() {
-        let uri = format!("wg://1.2.3.4:0?privateKey={}&publicKey={}#n", enc(PRIV), enc(PUB));
+        let uri = format!(
+            "wg://1.2.3.4:0?privateKey={}&publicKey={}#n",
+            enc(PRIV),
+            enc(PUB)
+        );
         let err = parse_wg_uri(&uri).unwrap_err();
         assert!(matches!(err, WgUriError::BadParam { .. }));
     }
@@ -480,7 +519,8 @@ mod tests {
     fn secret_not_in_error_messages() {
         let uri = format!(
             "wg://1.2.3.4:0?privateKey={}&publicKey={}#n",
-            enc(PRIV), enc(PUB)
+            enc(PRIV),
+            enc(PUB)
         );
         let err = parse_wg_uri(&uri).unwrap_err();
         assert!(!err.to_string().contains(PRIV));
@@ -497,7 +537,11 @@ mod tests {
         let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
         let data = conf.as_bytes();
         for chunk in data.chunks(3) {
-            let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
             let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
             let _ = write!(b64, "{}", table[(n >> 18) as usize & 63] as char);
             let _ = write!(b64, "{}", table[(n >> 12) as usize & 63] as char);

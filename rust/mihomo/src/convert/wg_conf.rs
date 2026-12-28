@@ -70,7 +70,10 @@ impl std::fmt::Display for WgConfError {
                 write!(f, "invalid address in {field}: {value}")
             }
             Self::BadAWGVersion { value } => {
-                write!(f, "unsupported AWG version: {value} (expected 1, 2, 3 or 3.1)")
+                write!(
+                    f,
+                    "unsupported AWG version: {value} (expected 1, 2, 3 or 3.1)"
+                )
             }
             Self::MissingField { section, field } => {
                 write!(f, "missing required field [{section}] {field}")
@@ -129,7 +132,9 @@ pub fn parse_wg_conf(text: &str) -> Result<Value, WgConfError> {
             }
             continue;
         }
-        let fields = section.as_mut().ok_or(WgConfError::BadSection { line: idx + 1 })?;
+        let fields = section
+            .as_mut()
+            .ok_or(WgConfError::BadSection { line: idx + 1 })?;
         let (key, value) = split_kv(line)?;
         let key = key.trim();
         let value = value.trim().to_string();
@@ -175,7 +180,10 @@ pub fn parse_wg_conf(text: &str) -> Result<Value, WgConfError> {
     }
 
     let mut proxy = Map::new();
-    proxy.insert("name".into(), Value::String(wg_name(&private_key, &public_key)));
+    proxy.insert(
+        "name".into(),
+        Value::String(wg_name(&private_key, &public_key)),
+    );
     proxy.insert("type".into(), json!("wireguard"));
     proxy.insert("server".into(), Value::String(server));
     proxy.insert("port".into(), json!(port));
@@ -190,7 +198,10 @@ pub fn parse_wg_conf(text: &str) -> Result<Value, WgConfError> {
         );
     }
     if let Some(addr) = iface_map.get("address") {
-        proxy.insert("address".into(), json!(split_addresses(addr.as_str().unwrap())));
+        proxy.insert(
+            "address".into(),
+            json!(split_addresses(addr.as_str().unwrap())),
+        );
     }
     if let Some(mtu) = iface_map.get("mtu") {
         let mtu: u16 = mtu
@@ -204,7 +215,10 @@ pub fn parse_wg_conf(text: &str) -> Result<Value, WgConfError> {
         proxy.insert("mtu".into(), json!(mtu));
     }
     if let Some(allowed) = peer_map.get("allowedips") {
-        proxy.insert("allowed-ips".into(), json!(split_addresses(allowed.as_str().unwrap())));
+        proxy.insert(
+            "allowed-ips".into(),
+            json!(split_addresses(allowed.as_str().unwrap())),
+        );
     }
     if let Some(keepalive) = peer_map.get("persistentkeepalive") {
         let _: u16 = keepalive
@@ -241,10 +255,19 @@ pub fn parse_wg_conf(text: &str) -> Result<Value, WgConfError> {
 
     // reject unknown WG fields
     let known_iface = [
-        "privatekey", "address", "dns", "mtu", "listenport", "protocolversion",
+        "privatekey",
+        "address",
+        "dns",
+        "mtu",
+        "listenport",
+        "protocolversion",
     ];
     let known_peer = [
-        "publickey", "presharedkey", "endpoint", "allowedips", "persistentkeepalive",
+        "publickey",
+        "presharedkey",
+        "endpoint",
+        "allowedips",
+        "persistentkeepalive",
     ];
     for (k, _) in &iface_fields {
         if !known_iface.contains(&k.as_str()) && !is_awg_field(k) {
@@ -327,7 +350,9 @@ fn validate_key(field: &str, key: &str) -> Result<(), WgConfError> {
         field: field.to_string(),
     })?;
     if decoded.len() != 32 {
-        return Err(WgConfError::BadKey { field: field.to_string() });
+        return Err(WgConfError::BadKey {
+            field: field.to_string(),
+        });
     }
     Ok(())
 }
@@ -403,13 +428,21 @@ fn is_awg_field(k: &str) -> bool {
     AWG_FIELD_MAP.iter().any(|(ck, _)| *ck == k)
 }
 
-fn copy_awg_field(opt: &mut Map<String, Value>, src: &Map<String, Value>, key: &str, json_key: &str) {
+fn copy_awg_field(
+    opt: &mut Map<String, Value>,
+    src: &Map<String, Value>,
+    key: &str,
+    json_key: &str,
+) {
     if let Some(v) = src.get(key).and_then(|v| v.as_str()) {
         if v.is_empty() {
             return;
         }
         if key == "randomtrailers" || key == "disablecookies" {
-            opt.insert(json_key.to_string(), json!(v == "on" || v == "true" || v == "1"));
+            opt.insert(
+                json_key.to_string(),
+                json!(v == "on" || v == "true" || v == "1"),
+            );
             return;
         }
         let int_keys = ["jc", "jmin", "jmax", "s1", "s2", "s3", "s4"];
@@ -471,9 +504,7 @@ mod tests {
     fn parses_plain_wireguard() {
         let conf = conf(
             &format!("PrivateKey = {PRIV}"),
-            &format!(
-                "PublicKey = {PUB}\nEndpoint = 1.2.3.4:51820\nAllowedIPs = 0.0.0.0/0, ::/0"
-            ),
+            &format!("PublicKey = {PUB}\nEndpoint = 1.2.3.4:51820\nAllowedIPs = 0.0.0.0/0, ::/0"),
         );
         let p = parse_wg_conf(&conf).unwrap();
         assert_eq!(p["type"], "wireguard");
@@ -632,9 +663,7 @@ mod tests {
     fn preshared_key_optional() {
         let conf = conf(
             &format!("PrivateKey = {PRIV}"),
-            &format!(
-                "PublicKey = {PUB}\nPresharedKey = {PUB}\nEndpoint = 1.2.3.4:51820"
-            ),
+            &format!("PublicKey = {PUB}\nPresharedKey = {PUB}\nEndpoint = 1.2.3.4:51820"),
         );
         let p = parse_wg_conf(&conf).unwrap();
         assert_eq!(p["pre-shared-key"], PUB);

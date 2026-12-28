@@ -145,13 +145,20 @@ pub(crate) fn startup(s: &Shared) {
     }
     // 60 с, только чтение: détect所有 находки и пишем их в лог, никогда не мутируем ФС.
     // Лечение выполняется только startup (auto && Blocking) или POST /api/system/doctor/apply с confirm.
-    start_timer(s);
+    *s.doctor_timer.lock().unwrap() = Some(start_timer(s));
+}
+
+/// Остановить 60-с цикл детекта при выключении панели.
+pub(crate) fn shutdown(state: &Shared) {
+    if let Some(handle) = state.doctor_timer.lock().unwrap().take() {
+        handle.abort();
+    }
 }
 
 /// 60-с read-only цикл: detect(all) каждый такт, пишет находки в лог.
 /// Никогда не вызывает heal — только observe. Панель не блокируется (слабая ссылка
 /// на состояние, вывод при исчезновении процесса).
-fn start_timer(state: &Shared) {
+fn start_timer(state: &Shared) -> tokio::task::JoinHandle<()> {
     let weak = Arc::downgrade(state);
     tokio::spawn(async move {
         loop {
@@ -163,7 +170,7 @@ fn start_timer(state: &Shared) {
                 continue;
             }
         }
-    });
+    })
 }
 
 /// Allowlisted view of doctor checks for `/api/diagnostics/report`.
@@ -586,5 +593,33 @@ mod tests {
         // Should have multiple checks including the stray_active one
         assert!(!checks.is_empty());
         assert!(checks.iter().any(|c| c["id"] == "awg.receipt.stray_active"));
+    }
+
+    #[tokio::test]
+    async fn doctor_start_stop_cycle() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = crate::http::AppState::open(
+            nfqws2_config::Config {
+                data_dir: tmp.path().join("db").display().to_string(),
+                ..Default::default()
+            },
+            tmp.path(),
+            true,
+        )
+        .unwrap();
+
+        // Запуск цикла со стартом панели: timer handle появляется в AppState.
+        crate::doctor::startup(&state);
+        assert!(
+            state.doctor_timer.lock().unwrap().is_some(),
+            "doctor timer должен быть запущен после startup"
+        );
+
+        // Остановка цикла: handle забирается и отменяется.
+        crate::doctor::shutdown(&state);
+        assert!(
+            state.doctor_timer.lock().unwrap().is_none(),
+            "doctor timer должен быть остановлен после shutdown"
+        );
     }
 }

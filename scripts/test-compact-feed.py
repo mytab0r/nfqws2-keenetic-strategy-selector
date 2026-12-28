@@ -567,6 +567,70 @@ class CompactFeedTest(unittest.TestCase):
         self.assertIn("usr/bin/mihomo", members)
         self.assertEqual(members["usr/bin/mihomo"].mode, 0o755)
 
+    def _awg_engine_binary(self, path):
+        """Synthetic static ELF64 executable (aarch64) for awg-engine hash/ELF tests."""
+        elf = bytearray(64 + 56)
+        elf[:7] = b"\x7fELF\x02\x01\x01"
+        elf[16:20] = b"\x02\x00\xb7\x00"
+        elf[32] = 64
+        elf[54] = 56
+        elf[56] = 1
+        elf[64] = 1  # PT_LOAD
+        path.write_bytes(bytes(elf))
+        return path
+
+    def test_awg_engine_absent_without_binary(self):
+        self.build()
+        self.assertNotIn(builder.AWG_ENGINE, (self.args.out / "Packages").read_text())
+        self.assertEqual(list(self.args.out.glob(f"{builder.AWG_ENGINE}_*.ipk")), [])
+
+    def test_awg_engine_package_created_and_base_pins_it(self):
+        awg_engine = self._awg_engine_binary(self.root / "n2s-awg-engine")
+        digest = hashlib.sha256(awg_engine.read_bytes()).hexdigest()
+        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": (digest,)}):
+            self.args.awg_engine = awg_engine
+            self.build()
+        index = (self.args.out / "Packages").read_text()
+        self.assertIn(f"Package: {builder.AWG_ENGINE}\n", index)
+        ipk = next(self.args.out.glob(f"{builder.AWG_ENGINE}_*.ipk"))
+        payload = contents(contents(ipk.read_bytes())["data.tar.gz"][0], installed=True)
+        self.assertEqual(payload["opt/usr/bin/n2s-awg-engine"], (awg_engine.read_bytes(), 0o755))
+        base = contents(next(self.args.out.glob("nfqws2-strategy-compact_*.ipk")).read_bytes())
+        control = contents(base["control.tar.gz"][0])["control"][0].decode()
+        self.assertIn(f"nfqws2-strategy-awg-engine (= {self.args.version})\n", control)
+
+    def test_awg_engine_sha256_mismatch_rejected(self):
+        awg_engine = self._awg_engine_binary(self.root / "n2s-awg-engine")
+        self.args.awg_engine = awg_engine
+        with self.assertRaisesRegex(ValueError, "SHA256"):
+            self.build()
+        self.assertFalse(self.args.out.exists())
+
+    def test_awg_engine_wrong_elf_rejected(self):
+        awg_engine = self.root / "n2s-awg-engine"
+        awg_engine.write_bytes(b"not an elf")
+        digest = hashlib.sha256(awg_engine.read_bytes()).hexdigest()
+        self.args.awg_engine = awg_engine
+        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": (digest,)}):
+            with self.assertRaisesRegex(ValueError, "not an ELF executable for aarch64"):
+                self.build()
+        self.assertFalse(self.args.out.exists())
+
+    def test_awg_engine_unpinned_arch_rejected(self):
+        awg_engine = self._awg_engine_binary(self.root / "n2s-awg-engine")
+        self.args.awg_engine = awg_engine
+        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": ()}):
+            with self.assertRaisesRegex(ValueError, "not pinned for arch"):
+                self.build()
+        self.assertFalse(self.args.out.exists())
+
+    def test_awg_engine_official_pins_present_for_supported_arches(self):
+        for key in ("aarch64", "armv7", "mipsel"):
+            pins = builder.AWG_ENGINE_SHA256.get(key, ())
+            self.assertTrue(pins, key)
+            for digest in pins:
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
+
 
 def verify_native(feed, binaries):
     """Check unpacked artifacts from the real cross-build, including ELF program headers."""
@@ -575,7 +639,7 @@ def verify_native(feed, binaries):
         raise ValueError("Packages.gz differs from Packages")
     records = [dict(line.split(": ", 1) for line in record.splitlines())
                for record in index.decode().strip().split("\n\n")]
-    expected = {"compact", "runs", "blockcheck", "geo", "strategies", "trace", "tgws"}
+    expected = {"compact", "runs", "blockcheck", "geo", "strategies", "trace", "tgws", "awg-engine"}
     names = {r["Package"].removeprefix("nfqws2-strategy-") for r in records}
     shared = all(r["Version"].endswith("+shared") for r in records)
     if shared:
@@ -604,6 +668,13 @@ def verify_native(feed, binaries):
                 raise ValueError(f"panel manifest does not reference the {module} page")
             if payload[pages[0]][0] in panel:
                 raise ValueError(f"base contains the {module} page")
+        if module == "awg-engine":
+            data, mode = payload["opt/usr/bin/n2s-awg-engine"]
+            executable = binaries / "n2s-awg-engine"
+            if mode != 0o755 or data != executable.read_bytes():
+                raise ValueError("incorrect binary or mode for n2s-awg-engine")
+            builder.check_elf(executable, r["Architecture"], static=True)
+            continue
         if module == "strategies":
             catalog = payload[f"{builder.LIB}/modules/strategies/catalog.json"][0]
             if catalog != builder.CATALOG.read_bytes() or catalog in panel:

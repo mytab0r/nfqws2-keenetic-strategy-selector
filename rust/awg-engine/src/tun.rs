@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
 
-use libc::{c_int, c_ulong, ioctl, IFF_NO_PI, IFF_TUN, IFNAMSIZ, TUNSETIFF};
+use libc::{c_int, ioctl, IFF_NO_PI, IFF_TUN, IFNAMSIZ, TUNSETIFF};
 
 /// Открытое TUN-устройство.
 pub struct TunDevice {
@@ -35,7 +35,7 @@ impl TunDevice {
         let flags: c_int = (IFF_TUN | IFF_NO_PI) as c_int;
         ifr[IFNAMSIZ..IFNAMSIZ + 2].copy_from_slice(&flags.to_le_bytes());
         unsafe {
-            let rc = ioctl(fd.as_raw_fd(), TUNSETIFF as c_ulong, ifr.as_ptr());
+            let rc = ioctl(fd.as_raw_fd(), TUNSETIFF as _, ifr.as_ptr());
             if rc == -1 {
                 return Err(io::Error::last_os_error());
             }

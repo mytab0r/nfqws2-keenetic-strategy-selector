@@ -89,6 +89,15 @@ fi
 if [ -n "${N2S_MIHOMO_BIN:-}" ]; then
     set -- "$@" --mihomo "$N2S_MIHOMO_BIN"
 fi
+# Cross-build n2s-awg-engine (Rust AmneziaWG userspace engine) for the same
+# router target, stage it for the compact feed (aarch64/armv7/mipsel).
+engine_bin="$target_dir/$target/release/n2s-awg-engine"
+cargo build --release --locked --target "$target" --target-dir "$target_dir" -p n2s-awg-engine
+if [ ! -x "$engine_bin" ]; then
+    echo "$1: engine binary not built at $engine_bin" >&2; exit 2
+fi
+set -- "$@" --awg-engine "$engine_bin"
+
 python3 scripts/build-compact-feed.py "$@" --native-rust --panel "$bin/nfqws2-strategy" \
     --trace "$bin/nfqws2-trace" --tgws "$bin/nfqws2-tgws" \
     --version "$version" --arch "$arch" --out "$out"

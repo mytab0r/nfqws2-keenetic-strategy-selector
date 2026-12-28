@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### AWG: кросс-сборка n2s-awg-engine под aarch64/armv7/mipsel (пункт 2.5.1 change `rust-awg-engine`)
+
+- `scripts/build-rust-compact.sh` собирает `n2s-awg-engine` под те же три арки, что и панель, и передаёт бинарник в `build-compact-feed.py` (`--awg-engine`).
+- `scripts/build-compact-feed.py` принимает `--awg-engine` с фиксированным SHA256 по арке и ELF-проверкой (`rust_release_elf.py`); CI-шаг `awg-engine` в `.github/workflows/compact.yml` собирает тарболы `n2s-awg-engine-<arch>.tar.gz` + `.sha256`.
+- Тест preflight `preflight_engine_present_reports_rust_userspace` (`rust/awg-profile/tests/preflight_engine_present.rs`) с mock-раннером: наличие бинарника `n2s-awg-engine` в ресурсах сборки → `engine == "rust-userspace"`; отсутствие → `engine == "none"`, `Runner` не вызывается.
+
 ### AWG: отказ от Go-движка `amneziawg-go` (пункт 2.6.1 change `rust-awg-selfheal`)
 
 - `docs/rust-native.md`: Go-движок больше не поддерживается — управление туннелями AWG доверено Rust-движку `awgtun` и интерфейсу прошивки/ядра (`awgtun` по умолчанию, `amneziawg-go` удалён из поставки и из кода; read-only детектор `awg.engine.foreign_go` остался в `GET /api/system/doctor` как отчёт `Manual`). Порядок и миграция с работы на Go зафиксированы в разделе «Отказ от Go-движка / миграция».

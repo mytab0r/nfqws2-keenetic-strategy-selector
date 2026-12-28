@@ -373,6 +373,73 @@ jobs:
           path: dist/rust-feeds/
           if-no-files-found: error
 
+  awg-engine:
+    # Кросс-сборка n2s-awg-engine (пункт 2.5.1 change rust-awg-engine) под
+    # aarch64/armv7/mipsel с ELF-проверкой и фиксированным SHA256.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect changed areas
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ -n "${BASE//0/}" ]; then
+            python3 scripts/ci-scope.py "$BASE" HEAD
+          else
+            python3 scripts/ci-scope.py
+          fi
+      - name: Install Rust targets and cross toolchains
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          rustup component add rust-docs rust-src
+          rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
+          rustup toolchain install nightly-2026-07-11 --profile minimal --component rust-src,rust-docs
+          python3 -m pip install ziglang==0.14.1
+          sudo apt-get update
+          sudo apt-get install -y clang llvm qemu-user
+      - name: Build n2s-awg-engine for aarch64/armv7/mipsel
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          CC_aarch64_unknown_linux_musl: clang
+          AR_aarch64_unknown_linux_musl: llvm-ar
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CC_armv7_unknown_linux_musleabihf: clang
+          AR_armv7_unknown_linux_musleabihf: llvm-ar
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER: rust-lld
+          N2S_MIPS_TARGET: mipsel
+        run: |
+          set -e
+          export CC_mipsel_unknown_linux_musl="$PWD/scripts/rust-mips-cc.py"
+          export AR_mipsel_unknown_linux_musl=llvm-ar
+          export CARGO_TARGET_MIPSEL_UNKNOWN_LINUX_MUSL_LINKER="$PWD/scripts/rust-mips-cc.py"
+          mkdir -p dist/awg-engine
+          for target in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf mipsel-unknown-linux-musl; do
+            case "$target" in
+              mipsel*)
+                cargo +nightly-2026-07-11 build --release --locked -Zbuild-std=std,panic_abort \
+                  -Ctarget-feature=+crt-static -Clink-self-contained=no \
+                  --target "$target" --target-dir target/awg-engine -p n2s-awg-engine ;;
+              *)
+                cargo build --release --locked --target "$target" --target-dir target/awg-engine -p n2s-awg-engine ;;
+            esac
+            bin="target/awg-engine/$target/release/n2s-awg-engine"
+            test -x "$bin"
+            python3 -c "import sys; sys.path.insert(0,'scripts'); from rust_release_elf import check_elf; from pathlib import Path; check_elf(Path('$bin'), '$target', static=True)"
+            name="$(echo "$target" | sed 's/_unknown_linux_musleabihf/-/;s/_unknown_linux_musl/-/')"
+            tar -C "$(dirname "$bin")" -czf "dist/awg-engine/n2s-awg-engine-$name.tar.gz" n2s-awg-engine
+            (cd dist/awg-engine && sha256sum "n2s-awg-engine-$name.tar.gz" > "n2s-awg-engine-$name.tar.gz.sha256")
+          done
+          ls -la dist/awg-engine/
+      - name: Save engine artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-awg-engine
+          path: dist/awg-engine/
+          if-no-files-found: error
+
   test:
     if: always()
     needs: [test-host, mips]

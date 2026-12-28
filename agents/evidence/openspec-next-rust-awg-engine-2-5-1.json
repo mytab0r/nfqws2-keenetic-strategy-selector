@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-rust-awg-engine-2-5-1",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-awg-profile --test preflight_engine_present",
+  "base_rev": "a70fe6d07ec57b42596823251fffe512fd71f058",
+  "head_rev": "a70fe6d07ec57b42596823251fffe512fd71f058",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "error: no test target named `preflight_engine_present` in `nfqws2-awg-profile` package\nhelp: available test targets:\n    missing_artifact\n    native_engine_not_started\n",
+  "green_log_tail": "test preflight_engine_absent_reports_none ... ok\ntest preflight_engine_present_reports_rust_userspace ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T22:39:18Z"
+}

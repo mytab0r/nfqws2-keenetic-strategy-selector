@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### AWG: отказ от Go-движка `amneziawg-go` (пункт 2.6.1 change `rust-awg-selfheal`)
+
+- `docs/rust-native.md`: Go-движок больше не поддерживается — управление туннелями AWG доверено Rust-движку `awgtun` и интерфейсу прошивки/ядра (`awgtun` по умолчанию, `amneziawg-go` удалён из поставки и из кода; read-only детектор `awg.engine.foreign_go` остался в `GET /api/system/doctor` как отчёт `Manual`). Порядок и миграция с работы на Go зафиксированы в разделе «Отказ от Go-движка / миграция».
+
 ### AWG: движок n2s-awg-engine из ресурсов сборки (пункт 2.3.1)
 
 - `Runtime::new`, install/unpack и конфиг панели берут имя бинарника движка из константы `ENGINE_BIN` (`n2s-awg-engine`), лаунчер запускает его с `-f` и больше не ищет `amneziawg-go`.

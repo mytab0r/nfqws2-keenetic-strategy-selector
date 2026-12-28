@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-2-6-1",
+  "cmd": "python3 scripts/agent/tests/test_rust_native_no_go_engine.py",
+  "base_rev": "800ef63203a271ac542277d4cf25cc475a4b08e2",
+  "head_rev": "800ef63203a271ac542277d4cf25cc475a4b08e2",
+  "red_rc": 2,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "python3: can't open file '/tmp/rg-base-18ejrW/scripts/agent/tests/test_rust_native_no_go_engine.py': [Errno 2] No such file or directory\n",
+  "green_log_tail": "OK: Go-\u0434\u0432\u0438\u0436\u043e\u043a \u043d\u0435 \u0437\u0430\u044f\u0432\u043b\u0435\u043d \u043a\u0430\u043a \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u043c\u044b\u0439, \u0440\u0430\u0437\u0434\u0435\u043b \u043c\u0438\u0433\u0440\u0430\u0446\u0438\u0438 \u0435\u0441\u0442\u044c\n",
+  "weak": null,
+  "self_review": "Перепроверено по коду: ссылка docs/change-migration-awg.md не существует — убрана; утверждение про deps.sh/install.sh не соответствовало коду (packaging/compact/deps.sh содержит ensure_awg_engine и качает amneziawg-go, cleanup_go_hooks нет, install.sh не качает go-движок) — формулировка приведена к коду; CHANGELOG: секция 2.3.1 отделена от 2.6.1 в自己的 заголовки.",
+  "generated_at": "2026-12-28T19:44:17Z"
+}

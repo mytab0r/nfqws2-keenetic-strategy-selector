@@ -66,6 +66,11 @@
   логируются (`SecretString` с маской `***`). Проверка: unit-тесты
   `rust/awg-engine/tests/crypto.rs` на тестовых векторах KDF/обфускации и
   сквозном handshake IKpsk2.
+- **Data-транспорт, таймеры, переотправка** (пункт 2.2.2 change `rust-awg-engine`):
+  `src/transport.rs` с `TransportSession` (шифрование/дешифрование через
+  `snow::TransportState`) и `PeerTimers` (handshake/rekey/keepalive, счётчик
+  переотправок). Проверка: loopback-тест двух экземпляров движка
+  (handshake + ping-эхо) в `rust/awg-engine/tests/transport.rs`.
 
 ### Инфраструктура
 

@@ -467,3 +467,17 @@
 - **Проверка:** `sh -n packaging/install.sh`, `scripts/agent/check.sh --fast` зелёный,
   тест `packaging/test-install-go-removal.sh` отсутствует на базе и проходит с фиксом
   (red→green через `red_green.sh`).
+
+## L-040 Data-транспорт awg-engine: таймеры + peer-сессия поверх snow
+- **Область:** rust,awg-engine
+- **Наблюдение:** `crypto.rs` даёт handshake Noise IKpsk2 и `into_transport()`, но
+  нет обёртки для шифрования/дешифрования пользовательских пакетов и таймеров
+  handshake/rekey/keepalive/переотправок (задача 2.2.2 change `rust-awg-engine`).
+- **Правило:** Data-транспорт построен на `snow::TransportState` (ChaCha20-Poly1305)
+  без самописной криптографии. `TransportSession` инкапсулирует пара tx/rx +
+  таймеры; `PeerTimers` ведёт handshake/rekey/keepalive и счётчик переотправок.
+  Ключи не логируются (Debug маскируется).
+- **Проверка:** `rust/awg-engine/tests/transport.rs` — loopback-тест двух
+  экземпляров движка (handshake + ping-эхо через зашифрованный транспорт), все
+  тесты зелёные, `cargo clippy -p n2s-awg-engine --all-targets -- -D warnings`
+  и `cargo fmt --check` чистые.

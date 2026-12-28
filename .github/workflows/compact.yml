@@ -392,12 +392,14 @@ jobs:
             python3 scripts/ci-scope.py
           fi
       - name: Install Rust targets and cross toolchains
+        id: zig
         if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true' || github.event_name == 'workflow_dispatch'
         run: |
           rustup component add rust-docs rust-src
           rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
           rustup toolchain install nightly-2026-07-11 --profile minimal --component rust-src,rust-docs
           python3 -m pip install ziglang==0.14.1
+          echo "path=$(python3 -c 'import pathlib,ziglang;print(pathlib.Path(ziglang.__file__).parent / "zig")')" >> "$GITHUB_OUTPUT"
           sudo apt-get update
           sudo apt-get install -y clang llvm qemu-user
       - name: Build n2s-awg-engine for aarch64/armv7/mipsel
@@ -410,6 +412,7 @@ jobs:
           AR_armv7_unknown_linux_musleabihf: llvm-ar
           CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER: rust-lld
           N2S_MIPS_TARGET: mipsel
+          ZIG: ${{ steps.zig.outputs.path }}
         run: |
           set -e
           export CC_mipsel_unknown_linux_musl="$PWD/scripts/rust-mips-cc.py"
@@ -419,8 +422,8 @@ jobs:
           for target in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf mipsel-unknown-linux-musl; do
             case "$target" in
               mipsel*)
-                cargo +nightly-2026-07-11 build --release --locked -Zbuild-std=std,panic_abort \
-                  -Ctarget-feature=+crt-static -Clink-self-contained=no \
+                RUSTFLAGS="-Ctarget-feature=+crt-static -Clink-self-contained=no" \
+                  cargo +nightly-2026-07-11 build --release --locked -Zbuild-std=std,panic_abort \
                   --target "$target" --target-dir target/awg-engine -p n2s-awg-engine ;;
               *)
                 cargo build --release --locked --target "$target" --target-dir target/awg-engine -p n2s-awg-engine ;;

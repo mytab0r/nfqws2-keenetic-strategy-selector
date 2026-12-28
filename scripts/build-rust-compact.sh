@@ -63,6 +63,7 @@ case "$target" in
         set -- +nightly-2026-07-11 build -Zbuild-std=std,panic_abort ;;
     *) set -- build ;;
 esac
+cargo_base="$*"
 npm --prefix frontend run build:compact
 if [ "$layout" = shared ]; then
     set -- "$@" -p nfqws2-tools
@@ -92,7 +93,8 @@ fi
 # Cross-build n2s-awg-engine (Rust AmneziaWG userspace engine) for the same
 # router target, stage it for the compact feed (aarch64/armv7/mipsel).
 engine_bin="$target_dir/$target/release/n2s-awg-engine"
-cargo build --release --locked --target "$target" --target-dir "$target_dir" -p n2s-awg-engine
+# shellcheck disable=SC2086 # cargo_base intentionally word-split
+cargo $cargo_base --release --locked --target "$target" --target-dir "$target_dir" -p n2s-awg-engine
 if [ ! -x "$engine_bin" ]; then
     echo "$1: engine binary not built at $engine_bin" >&2; exit 2
 fi

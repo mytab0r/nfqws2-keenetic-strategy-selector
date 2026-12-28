@@ -476,24 +476,6 @@ ensure_compact_feed() {
   return 0
 }
 
-cleanup_go_hooks() {
-  root=${1:-}
-  for dir in "$root/opt/etc/ndm/netfilter.d" "$root/etc/nfqws2-strategy"; do
-    for file in "$dir/90-awg2.sh" "$dir/91-awg2-multi.sh" "$dir/92-awg2-fw4.sh" "$dir/93-nfqws-dns.sh"; do
-      [ -f "$file" ] && [ ! -L "$file" ] || continue
-      case "${file##*/}" in
-        90-awg2.sh) sig='# AWG2 split-routing firewall hook — managed by nfqws2-strategy. DO NOT EDIT.' ;;
-        91-awg2-multi.sh) sig='# AWG2 multi-tunnel policy routing hook - managed by nfqws2-strategy.' ;;
-        92-awg2-fw4.sh) sig='# OpenWrt firewall4 forward accepts for AWG2 (managed).' ;;
-        93-nfqws-dns.sh) sig='# NFQWS DNS Server: managed private socket routes' ;;
-      esac
-      if grep -Fq "$sig" "$file" 2>/dev/null; then
-        rm -f "$file" || return 1
-      fi
-    done
-  done
-}
-
 stage_compact() {
   stage_path=$1
   compact_dir=${COMPACT_BIN%/*}
@@ -1527,7 +1509,6 @@ fi
 # leave old files for cleanup, but must never reactivate the old package set.
 rollback_go=0 go_preparing=0 rollback_compact=0 snapshot_started=0 accepted_cleanup=1
 cleanup_accepted_install || cleanup_accepted_install || die "new service confirmed but cleanup failed"
-cleanup_go_hooks || say "warning: some obsolete Go hooks could not be removed"
 if [ "$active_profile" = compact ] && [ "$profile" = full ]; then
   selected=$(compact_packages) || die "cannot list compact packages for removal"
   # compact_packages emits names from a fixed allowlist. The base prerm

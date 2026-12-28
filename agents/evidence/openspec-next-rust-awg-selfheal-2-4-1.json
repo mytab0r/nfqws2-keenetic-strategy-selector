@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-2-4-1",
+  "cmd": "sh -c 'if grep -n cleanup_go_hooks packaging/install.sh; then exit 1; fi; sh -n packaging/install.sh && echo ok'",
+  "base_rev": "f14f79a75890172a122065eb22b3841063189e10",
+  "head_rev": "35f28d6cdf510c66f4e07cb2e1503f19c662a7c8",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "479:cleanup_go_hooks() {\n1530:cleanup_go_hooks || say \"warning: some obsolete Go hooks could not be removed\"\n",
+  "green_log_tail": "ok\n",
+  "weak": null,
+  "generated_at": "2026-12-28T08:04:29Z",
+  "self_review": "перепроверено: cleanup_go_hooks и её вызов удалены из packaging/install.sh, sh -n и packaging/test-install-go-removal.sh, packaging/test-rust-migration.sh зелёные; red→green снят red_green.sh (cleanup_go_hooks находим на базе, отсутствует в ветке); запретные пути/секреты не затронуты"
+}

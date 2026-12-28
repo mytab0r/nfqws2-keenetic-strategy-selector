@@ -454,3 +454,16 @@
 - **Правило:** После успешного создания PR задача снимается с метки `agent:queue`; повторно в очередь её ставит только человек.
 - **Проверка:** `gh issue list --label agent:queue` не содержит номеров с открытым PR.
 - **Источник:** авто-урок `scripts/agent/learn.py`, порог 3 повторов.
+
+## L-039 Выпиливание Go-движка из поставки — функциям инсталлятора, а не только коду
+- **Область:** packaging,install.sh
+- **Наблюдение:** `amneziawg-go` устанавливается `deps.sh`, но `packaging/install.sh`
+  ещё содержал `cleanup_go_hooks()` и её вызов — обратную совместимость со старыми
+  Go-хуками. При полном отказе от Go (change `rust-awg-selfheal`, пункты G3/G4)
+  оба места нужно чистить: и установку в `deps.sh`, и очистку хуков в `install.sh`.
+- **Правило:** удаление движка из поставки — это изменение `install.sh` (убрать
+  `cleanup_go_hooks()` + вызов) и `deps.sh` (убрать `ensure_awg_engine`/скачивание
+  `amneziawg-go`); каждая часть — отдельная задача change с собственным тестом.
+- **Проверка:** `sh -n packaging/install.sh`, `scripts/agent/check.sh --fast` зелёный,
+  тест `packaging/test-install-go-removal.sh` отсутствует на базе и проходит с фиксом
+  (red→green через `red_green.sh`).

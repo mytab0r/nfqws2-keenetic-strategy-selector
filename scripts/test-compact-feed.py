@@ -636,7 +636,7 @@ def verify_native(feed, binaries):
         raise ValueError("Packages.gz differs from Packages")
     records = [dict(line.split(": ", 1) for line in record.splitlines())
                for record in index.decode().strip().split("\n\n")]
-    expected = {"compact", "runs", "blockcheck", "geo", "strategies", "trace", "tgws"}
+    expected = {"compact", "runs", "blockcheck", "geo", "strategies", "trace", "tgws", "awg-engine"}
     names = {r["Package"].removeprefix("nfqws2-strategy-") for r in records}
     shared = all(r["Version"].endswith("+shared") for r in records)
     if shared:
@@ -665,6 +665,13 @@ def verify_native(feed, binaries):
                 raise ValueError(f"panel manifest does not reference the {module} page")
             if payload[pages[0]][0] in panel:
                 raise ValueError(f"base contains the {module} page")
+        if module == "awg-engine":
+            data, mode = payload["opt/usr/bin/n2s-awg-engine"]
+            executable = binaries / "n2s-awg-engine"
+            if mode != 0o755 or data != executable.read_bytes():
+                raise ValueError("incorrect binary or mode for n2s-awg-engine")
+            builder.check_elf(executable, r["Architecture"], static=True)
+            continue
         if module == "strategies":
             catalog = payload[f"{builder.LIB}/modules/strategies/catalog.json"][0]
             if catalog != builder.CATALOG.read_bytes() or catalog in panel:

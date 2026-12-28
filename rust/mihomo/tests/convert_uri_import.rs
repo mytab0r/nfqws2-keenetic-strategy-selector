@@ -8,14 +8,16 @@
 //! проходит — зелёный.
 
 use nfqws2_mihomo::convert::{
-    parse_hysteria2_uri, parse_mieru_uri, parse_ovpn, parse_ss_uri,
-    parse_trojan_uri, parse_trusttunnel_conf, parse_trusttunnel_uri,
-    parse_vless_uri,
+    parse_hysteria2_uri, parse_mieru_uri, parse_ovpn, parse_ss_uri, parse_trojan_uri,
+    parse_trusttunnel_conf, parse_trusttunnel_uri, parse_vless_uri,
 };
 
 #[test]
 fn vless_uri_parses() {
-    let p = parse_vless_uri("vless://a419983f-6b5e-4c2a-9d1e-7f3b8c2a1d4e@1.2.3.4:443?security=tls&type=tcp#n").unwrap();
+    let p = parse_vless_uri(
+        "vless://a419983f-6b5e-4c2a-9d1e-7f3b8c2a1d4e@1.2.3.4:443?security=tls&type=tcp#n",
+    )
+    .unwrap();
     assert_eq!(p["type"], "vless");
     assert_eq!(p["server"], "1.2.3.4");
     assert_eq!(p["port"], 443);

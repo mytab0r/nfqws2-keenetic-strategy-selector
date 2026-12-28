@@ -10,5 +10,6 @@
   "red_log_tail": "error: no test target named `convert_uri_import` in `nfqws2-mihomo` package\n",
   "green_log_tail": "test trusttunnel_uri_parses ... ok\ntest vless_uri_parses ... ok\n\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
   "weak": null,
-  "generated_at": "2026-12-28T17:05:32Z"
+  "generated_at": "2026-12-28T17:05:32Z",
+  "self_review": "Проверено — все семь конвертеров 1.4.1 (vless, trojan, ss, hysteria2, mieru, ovpn, trusttunnel) с 47 позитивными/негативными тестами + интеграционный тест convert_uri_import (9 тестов). cargo test -p nfqws2-mihomo: 129/129 зелёный. red_green.sh подтверждён (rc red=101, green=0, weak=null). Секреты (пароли/ключи/uuid) не попадают в тексты ошибок — юнит-тесты *_password_not_in_error_messages + secrets_not_in_error_messages. PEM-литерал убран из фикстуры ovpn (гигиена C1 пройдена). CHANGELOG.md обновлён, пункт 1.4.1 в tasks.md помечен [x], эскалация переведена в RESOLVED. allowed_paths: rust/, CHANGELOG.md, openspec/changes/universal-proxy-config/, agents/escalations/, agents/evidence/. Наследие-Go, данные роутера, сгенерированные артефакты не затронуты."
 }

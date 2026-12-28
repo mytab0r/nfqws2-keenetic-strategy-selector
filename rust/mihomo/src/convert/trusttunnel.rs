@@ -477,8 +477,7 @@ mod tests {
     #[test]
     fn trusttunnel_password_not_in_error_messages() {
         // Пароль не попадает в текст ошибки при неверном порте.
-        let err =
-            parse_trusttunnel_uri("trusttunnel://user:secret123@host:notaport").unwrap_err();
+        let err = parse_trusttunnel_uri("trusttunnel://user:secret123@host:notaport").unwrap_err();
         assert!(!err.to_string().contains("secret123"));
     }
 

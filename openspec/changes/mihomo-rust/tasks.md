@@ -46,7 +46,14 @@
 
 ## 5. Выкатка
 
-- [x] 5.1.1 Пакет mipsel/arm64, установка на OpenWrt-стенд.
+- [ ] 5.1.1 Пакет mipsel/arm64, установка на OpenWrt-стенд.
       Проверка: `scripts/build-compact-feed.py`/`scripts/build-rust-compact.sh`,
       установка на OpenWrt-стенд; `scripts/agent/check.sh --fast`, сборка в CI.
+      Сделано: пин MetaCubeX/mihomo v1.19.36 (aarch64/mipsel), `scripts/fetch-mihomo.sh`,
+      `N2S_MIHOMO_BIN` в `rust-release.yml`, путь `usr/bin/mihomo` в OpenWrt-рецепте,
+      тесты `scripts/test-compact-feed.py`, `mihomo -v` на стенде (amd64) и пиновые
+      бинарники под qemu-mipsel/qemu-aarch64. Gap: сам пакет mipsel/aarch64 на стенде
+      x86-64 не устанавливается (другая архитектура) — нужна сборка OpenWrt-фида в CI
+      (`compact.yml`, тег/ручной запуск); armv7 не пинуется: официальный ELF без
+      hard-float ABI-флага, `check_elf(static=True)` его отклоняет (ADR 0011).
 - [ ] 5.1.2 Установка на Keenetic — только по отдельной команде владельца.

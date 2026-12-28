@@ -543,11 +543,29 @@ class CompactFeedTest(unittest.TestCase):
 
     def test_mihomo_unpinned_arch_rejected(self):
         mihomo = self._mihomo_binary(self.root / "mihomo")
-        # default arch aarch64 has no pin → must fail before touching the output dir
         self.args.mihomo = mihomo
-        with self.assertRaisesRegex(ValueError, "not pinned for arch"):
-            self.build()
+        with mock.patch.dict(builder.MIHOMO_SHA256, {"aarch64": ""}):
+            with self.assertRaisesRegex(ValueError, "not pinned for arch"):
+                self.build()
         self.assertFalse(self.args.out.exists())
+
+    def test_mihomo_official_pins_present_for_supported_arches(self):
+        for key in ("aarch64", "mipsel"):
+            self.assertRegex(builder.MIHOMO_SHA256[key], r"^[0-9a-f]{64}$")
+        for key in ("aarch64", "armv7", "mipsel"):
+            self.assertIn(key, builder.MIHOMO_ASSET)
+
+    def test_mihomo_openwrt_payload_path(self):
+        binary = self.root / "mihomo"
+        binary.write_bytes(b"mihomo")
+        stage = self.root / "recipe"
+        stage.mkdir()
+        recipe = Recipe("aarch64_generic", "aarch64", "1.8.7-2+shared", True, builder.pack)
+        recipe.add(stage, builder.MIHOMO, "", "", "Mihomo", [("opt/usr/bin/mihomo", binary, 0o755)])
+        with tarfile.open(stage / "payload" / f"{builder.MIHOMO}.tar.gz") as archive:
+            members = {p.name.removeprefix("./"): p for p in archive if not p.isdir()}
+        self.assertIn("usr/bin/mihomo", members)
+        self.assertEqual(members["usr/bin/mihomo"].mode, 0o755)
 
 
 def verify_native(feed, binaries):

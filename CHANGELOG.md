@@ -32,6 +32,9 @@
   ошибки с повтором и пустых списков; пункт меню `Mihomo` в разделе
   «Сервисы».
 - **Кнопка повтора mihomo не уходит в бесконечную занятость** (пункт 4.2.2 change `mihomo-rust`): при ручном обновлении статуса кнопка «Повторить» блокируется и показывает «Повторяю…», пока запрос не закончится (ui-checklist: busy control). Браузерная проверка не выполнялась в этом прогоне (пропущена, нет установленного puppeteer-core/node_modules для запуска тестов test_puppeteer*.mjs; chromium `/usr/bin/chromium` присутствует).
+- **Пакет `nfqws2-strategy-mihomo`** (пункт 5.1.1 change `mihomo-rust`): компактный фид пакует официальный бинарник MetaCubeX/mihomo v1.19.36 с SHA256-пином по архитектуре (`aarch64`, `mipsel`; armv7 не пинуется — ELF без hard-float ABI-флага), проверкой статического ELF и зависимостью базового пакета. Доставка — `scripts/fetch-mihomo.sh` в `rust-release.yml` (`N2S_MIHOMO_BIN`).
+
+### AWG-движок (Rust)
 
 - **Каркас CLI `n2s-awg-engine`** (пункт 2.1.1 change `rust-awg-engine`): новый
   userspace- crate `rust/awg-engine` с бинарником `n2s-awg-engine`, `-f/--config`,

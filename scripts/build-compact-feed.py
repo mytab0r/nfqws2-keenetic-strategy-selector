@@ -35,13 +35,21 @@ AWGTUN_SHA256 = {
     "mipsel": "95e63862b948737f7a903ae450d918c237e7d6832150bf13dbbd9fc4c5002597",
 }
 
-# Mihomo external binary, pinned by the normalized router arch.
-# Real hashes must be filled in from the actual mihomo binaries shipped for each arch.
+# Mihomo external binary (MetaCubeX/mihomo), pinned to an official release.
+# SHA256 pins are of the decompressed binary, keyed by the normalized router arch.
 MIHOMO = "nfqws2-strategy-mihomo"
+MIHOMO_VERSION = "v1.19.36"
+MIHOMO_ASSET = {
+    "aarch64": "mihomo-linux-arm64",
+    "armv7": "mihomo-linux-armv7",
+    "mipsel": "mihomo-linux-mipsle-softfloat",
+}
 MIHOMO_SHA256 = {
-    "aarch64": "",
+    "aarch64": "12cbf5bb870769a50ca876c75220569ccb415e2aac1c2a0c23c289a1a5c778f5",
+    # Upstream armv7 is a static Go EABI5 binary without EF_ARM_ABI_FLOAT_HARD;
+    # check_elf(static=True) rejects it, so armv7 stays unpinned (build fails loud).
     "armv7": "",
-    "mipsel": "",
+    "mipsel": "263da66adc5fba943d82f98db3c4636d4192bb44680808a7935e16cd1dfbee0d",
 }
 
 

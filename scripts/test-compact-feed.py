@@ -587,7 +587,7 @@ class CompactFeedTest(unittest.TestCase):
     def test_awg_engine_package_created_and_base_pins_it(self):
         awg_engine = self._awg_engine_binary(self.root / "n2s-awg-engine")
         digest = hashlib.sha256(awg_engine.read_bytes()).hexdigest()
-        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": digest}):
+        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": (digest,)}):
             self.args.awg_engine = awg_engine
             self.build()
         index = (self.args.out / "Packages").read_text()
@@ -611,7 +611,7 @@ class CompactFeedTest(unittest.TestCase):
         awg_engine.write_bytes(b"not an elf")
         digest = hashlib.sha256(awg_engine.read_bytes()).hexdigest()
         self.args.awg_engine = awg_engine
-        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": digest}):
+        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": (digest,)}):
             with self.assertRaisesRegex(ValueError, "not an ELF executable for aarch64"):
                 self.build()
         self.assertFalse(self.args.out.exists())
@@ -619,14 +619,17 @@ class CompactFeedTest(unittest.TestCase):
     def test_awg_engine_unpinned_arch_rejected(self):
         awg_engine = self._awg_engine_binary(self.root / "n2s-awg-engine")
         self.args.awg_engine = awg_engine
-        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": ""}):
+        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": ()}):
             with self.assertRaisesRegex(ValueError, "not pinned for arch"):
                 self.build()
         self.assertFalse(self.args.out.exists())
 
     def test_awg_engine_official_pins_present_for_supported_arches(self):
         for key in ("aarch64", "armv7", "mipsel"):
-            self.assertRegex(builder.AWG_ENGINE_SHA256.get(key, ""), r"^[0-9a-f]{64}$")
+            pins = builder.AWG_ENGINE_SHA256.get(key, ())
+            self.assertTrue(pins, key)
+            for digest in pins:
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
 
 def verify_native(feed, binaries):

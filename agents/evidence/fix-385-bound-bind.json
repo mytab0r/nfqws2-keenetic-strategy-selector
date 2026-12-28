@@ -1,0 +1,15 @@
+{
+  "task": "fix-385-bound-bind",
+  "cmd": "cd rust && cargo test --locked --bin nfqws2-strategy dnsserver::runtime::bind_tests",
+  "base_rev": "8ece1b1841c62f173895e5d6c704333cbcd42eca",
+  "head_rev": "816076e86165b1c4ae3439662588d4b7d7c4b8ca",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    dnsserver::runtime::bind_tests::ephemeral_port_bind_matches_tcp_and_udp\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 483 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `-p nfqws2-strategy --bin nfqws2-strategy`\n",
+  "green_log_tail": "test dnsserver::runtime::bind_tests::fixed_port_bind_conflict_returns_addr_in_use_immediately ... ok\ntest dnsserver::runtime::bind_tests::ephemeral_port_bind_matches_tcp_and_udp ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 483 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T07:39:48Z",
+  "self_review": "Bound::bind: при эфемерном порте до 8 повторов после AddrInUse на UDP, для фиксированного порта ошибка сразу; red→green на bind_tests; check.sh --fast зелёный; полный check.sh падает только на C10 (kernel-тесты, CAP_NET_ADMIN) — не регрессия; запретные пути/секреты не затронуты"
+}

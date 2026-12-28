@@ -7,18 +7,13 @@
 
 use nfqws2_awg_profile::runtime::{run_userspace_engine, EngineChoice};
 use nfqws2_router_command::Runner;
-use std::{io, sync::Mutex};
 use std::time::{Duration, Instant};
+use std::{io, sync::Mutex};
 
 struct Recorded(Mutex<Vec<(String, Vec<String>)>>);
 
 impl Runner for Recorded {
-    fn run(
-        &self,
-        program: &str,
-        args: &[&str],
-        _: Instant,
-    ) -> io::Result<String> {
+    fn run(&self, program: &str, args: &[&str], _: Instant) -> io::Result<String> {
         self.0.lock().unwrap().push((
             program.to_owned(),
             args.iter().map(|s| (*s).to_owned()).collect(),

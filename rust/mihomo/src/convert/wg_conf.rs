@@ -382,7 +382,7 @@ pub(crate) fn decode_base64(input: &str) -> Result<Vec<u8>, ()> {
         t
     }
     let s = input.trim();
-    if s.is_empty() || s.len() % 4 != 0 {
+    if s.is_empty() || !s.len().is_multiple_of(4) {
         return Err(());
     }
     let bytes = s.as_bytes();

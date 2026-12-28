@@ -98,7 +98,7 @@ Keenetic — только по отдельной команде владель�
       `awg-profile/src/client/linux/launcher.rs` и сообщения про go из `client/linux.rs`.
 - [x] 2.5.2 Оставить read-only детектор foreign-движка; тест на подставном раннере.
 - [x] 2.6.1 `docs/rust-native.md`: Go-движок больше не поддерживается, порядок и миграция.
-- [ ] 2.6.2 `CHANGELOG.md`: запись об отказе от Go-движка.
+- [x] 2.6.2 `CHANGELOG.md`: запись об отказе от Go-движка.
 
 ## Фаза 3 — merge с прошивкой
 

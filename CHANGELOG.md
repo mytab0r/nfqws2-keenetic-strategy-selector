@@ -5,7 +5,7 @@
 
 ## [Unreleased]
 
-### AWG: отказ от Go-движка `amneziawg-go` (пункт 2.6.1 change `rust-awg-selfheal`)
+### AWG: отказ от Go-движка `amneziawg-go` (пункт 2.6.2 change `rust-awg-selfheal`)
 
 - `docs/rust-native.md`: Go-движок больше не поддерживается — управление туннелями AWG доверено Rust-движку `awgtun` и интерфейсу прошивки/ядра (`awgtun` по умолчанию, `amneziawg-go` удалён из поставки и из кода; read-only детектор `awg.engine.foreign_go` остался в `GET /api/system/doctor` как отчёт `Manual`). Порядок и миграция с работы на Go зафиксированы в разделе «Отказ от Go-движка / миграция».
 

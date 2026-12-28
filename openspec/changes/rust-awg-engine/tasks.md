@@ -55,7 +55,7 @@
       переотправка; проверка: loopback-тест двух экземпляров движка
       (handshake + ping-эхо через TUN в netns)
       (`rust/awg-engine/tests/transport.rs`).
-- [ ] 2.3.1 `Runtime::new` получает путь к `n2s-awg-engine` из ресурсов
+- [x] 2.3.1 `Runtime::new` получает путь к `n2s-awg-engine` из ресурсов
       сборки; `launcher`/install/archive принимают Rust-движок и не требуют
       `amneziawg-go` (`rust/panel/src/awg_profiles/install.rs:43`,
       `rust/awg-profile/src/client/linux/launcher.rs:79`,

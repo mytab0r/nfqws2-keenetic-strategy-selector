@@ -40,7 +40,7 @@ fn unpack(mut archive: File, digest: [u8; 32], dst: &Path) -> io::Result<()> {
         let mut entry = entry?;
         let name = entry.path()?;
         let name = name.strip_prefix(".").unwrap_or(&name);
-        if name != Path::new("amneziawg-go") || !entry.header().entry_type().is_file() || found {
+        if name != Path::new("n2s-awg-engine") || !entry.header().entry_type().is_file() || found {
             return Err(bad("неожиданный файл в архиве движка"));
         }
         let size = entry.size();
@@ -161,9 +161,9 @@ mod tests {
     #[test]
     fn verified_archive_atomically_replaces_engine() {
         let dir = tempfile::tempdir().unwrap();
-        let dst = dir.path().join("amneziawg-go");
+        let dst = dir.path().join("n2s-awg-engine");
         fs::write(&dst, b"previous").unwrap();
-        let name = "amneziawg-go";
+        let name = "n2s-awg-engine";
         let good = bundle(&[(name, blob())]);
         let duplicate = bundle(&[(name, blob()), (name, blob())]);
         for bytes in [

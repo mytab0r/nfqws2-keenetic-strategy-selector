@@ -98,7 +98,7 @@ impl AppState {
             router_root,
             nfqws2_config::Resolver::new_at(router_root)
                 .path(nfqws2_config::Key::AwgEngineDir)
-                .join("amneziawg-go"),
+                .join(nfqws2_awg_profile::runtime::ENGINE_BIN),
         ));
         let dnsserver = match redirect_runner {
             Some(runner) => crate::dnsserver::Service::new_with_runner(

@@ -112,6 +112,8 @@ mod ipv6;
 
 pub(crate) const TARGET: &str = "v3.1.20260828";
 pub(crate) const REV: &str = "b5928efb6ca19f0153958460c3d141f04abc5c2e";
+/// Имя бинарника userspace-движка, доставляемого ресурсами сборки (n2s-awg-engine).
+pub const ENGINE_BIN: &str = "n2s-awg-engine";
 const MAGIC: &[u8] = b"\xff Go buildinf:";
 fn string(r: &mut impl Read, max: usize) -> io::Result<Vec<u8>> {
     let mut n = 0usize;
@@ -1690,6 +1692,16 @@ mod tests {
             vec![String::from("firmware"), String::from("awgtun")]
         );
         assert!(!order.iter().any(|n| n == "amneziawg-go"));
+    }
+
+    /// engine_path() берёт имя из ресурсов сборки (n2s-awg-engine), а не
+    /// amneziawg-go.
+    #[test]
+    fn engine_path_uses_build_resource_binary_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = Runtime::new(dir.path(), dir.path().join(ENGINE_BIN));
+        assert_eq!(rt.engine_path(), dir.path().join(ENGINE_BIN).as_path());
+        assert!(!rt.engine_path().to_string_lossy().contains("amneziawg-go"));
     }
 
     #[test]

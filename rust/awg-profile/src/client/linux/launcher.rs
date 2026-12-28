@@ -172,13 +172,24 @@ mod tests {
     #[test]
     fn nwg_interface_is_rejected_without_go_path_check() {
         // amneziawg-go больше не валидируется по пути — отказ вызывается только
-        // именем интерфейса, а не семейством движка.
-        let engine = Path::new("/opt/usr/bin/amneziawg-go");
+        // именем интерфейса, а не семейством движка. Бинарник движка передаётся
+        // вызывающей стороной (n2s-awg-engine), внутри лаунчера его пути нет.
+        let engine = Path::new("/opt/usr/bin/n2s-awg-engine");
         let refused = run_launcher(engine, "nwg9").unwrap_err();
         assert_eq!(refused.to_string(), "неверный интерфейс AWG");
         // awg* проходит валидацию имени и падает позже на унаследованном канале.
         let passed_validation = run_launcher(engine, "awg9").unwrap_err();
         assert_ne!(passed_validation.to_string(), "неверный интерфейс AWG");
+    }
+
+    #[test]
+    fn launcher_starts_n2s_awg_engine_not_amneziawg_go() {
+        // Путь к бинарнику движка берётся из ресурсов сборки (n2s-awg-engine);
+        // amneziawg-go не ищется внутри лаунчера.
+        let engine = Path::new("n2s-awg-engine");
+        let passed_validation = run_launcher(engine, "awg9").unwrap_err();
+        assert_ne!(passed_validation.to_string(), "неверный интерфейс AWG");
+        assert!(!passed_validation.to_string().contains("amneziawg-go"));
     }
 
     #[test]

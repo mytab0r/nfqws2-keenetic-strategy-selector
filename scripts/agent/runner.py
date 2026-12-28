@@ -143,6 +143,19 @@ def save_branch(branch: str, message: str) -> list[str]:
     return paths
 
 
+def detach_worktree(branch: str) -> None:
+    """Освободить task-ветку в worktree-режиме, чтобы её могли удалить/пересоздать.
+
+    Вызывать только в конце прогона: до save_branch/red_green/review нельзя —
+    has_agent_changes, зелёный прогон и diff ревью смотрят на HEAD с фиксом.
+    """
+    if os.environ.get("N2S_IN_WORKTREE") != "1":
+        return
+    cur = sh(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
+    if cur == branch:
+        sh(["git", "switch", "-q", "--detach", "origin/n2s"], check=False)
+
+
 def escalation_text(slug: str, branch: str, why: list[str], stage: str = "runner/verifier") -> str:
     tmpl_p = ROOT / "agents" / "escalations" / "TEMPLATE.md"
     tmpl = tmpl_p.read_text(errors="ignore") if tmpl_p.is_file() else "# E-<slug>: <короткое имя конфликта>\n\n- **STATUS:** OPEN\n"
@@ -194,6 +207,7 @@ def fail_task(issue_no: int, slug: str, branch: str, reason: str, why: list[str]
     sh(["git", "add", "--", rel])
     sh(["git", *OWNER, "commit", "-q", "-m", f"task: эскалация по {slug}"], check=False)
     sh(["git", "push", "-q", "-u", "origin", branch], timeout=300, check=False)
+    detach_worktree(branch)
     sh(["gh", "issue", "comment", str(issue_no), "--body",
         "Раннер: PR не открыт. " + "; ".join(why)
         + f". Ветка `{branch}` сохранена, эскалация `agents/escalations/E-{slug}.md`."])
@@ -377,8 +391,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         res = sh(claude_cmd(prompt, args.model), timeout=args.timeout)
     except subprocess.TimeoutExpired:
         print("claude превысил таймаут", file=sys.stderr)
-        if os.environ.get("N2S_IN_WORKTREE") == "1":
-            sh(["git", "switch", "-q", "--detach", "origin/n2s"], check=False)
         return fail_task(issue["number"], slug, branch, "timeout",
                          [f"`claude` превысил таймаут {args.timeout} с"], commit_first=True)
     (ROOT / "agents" / "evidence").mkdir(parents=True, exist_ok=True)
@@ -399,12 +411,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         fh.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                              "slug": slug, "issue": issue["number"], "model": args.model,
                              "cost_usd": round(cost, 4), "session_id": session_id}) + "\n")
-
-    # --- detach from task branch in worktree mode so other slots can use it
-    if os.environ.get("N2S_IN_WORKTREE") == "1":
-        cur = sh(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
-        if cur == branch:
-            sh(["git", "switch", "-q", "--detach", "origin/n2s"], check=False)
 
     gate = sh(["scripts/agent/check.sh", "--fast"], timeout=600)
     print(gate.stdout[-4000:])
@@ -502,6 +508,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     record_outcome(slug=slug, issue=issue["number"], ok=True, reason="pr_created", cost=cost,
                    test_cmd=test_cmd, files=paths[:40])
     remember_skill(res.stdout, slug, issue["number"])
+    detach_worktree(branch)
     return 0
 
 

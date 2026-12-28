@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Тесты branch-защиты раннера: pick_branch + detach после claude."""
+"""Тесты branch-защиты раннера: pick_branch + detach в конце прогона."""
 from __future__ import annotations
 
 import importlib.util
@@ -82,6 +82,61 @@ class DetachTest(unittest.TestCase):
             cur = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"],
                                  cwd=self.root, capture_output=True, text=True).stdout.strip()
             self.assertEqual(cur, "n2s")
+
+
+class DetachWorktreeHelperTest(DetachTest):
+    """detach_worktree освобождает ветку только в worktree-режиме и только с неё."""
+
+    def setUp(self):
+        super().setUp()
+        self._orig_root = runner.ROOT
+        runner.ROOT = self.root
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/n2s", "HEAD"],
+                       cwd=self.root, check=True)
+
+    def tearDown(self):
+        runner.ROOT = self._orig_root
+        super().tearDown()
+
+    def _git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.root, capture_output=True, text=True).stdout.strip()
+
+    def test_detach_on_task_branch_in_worktree(self):
+        self._checkout_branch("task/xyz")
+        with mock.patch.dict("os.environ", {"N2S_IN_WORKTREE": "1"}, clear=False):
+            runner.detach_worktree("task/xyz")
+        self.assertEqual(self._git("rev-parse", "--abbrev-ref", "HEAD"), "HEAD")
+
+    def test_no_detach_outside_worktree_mode(self):
+        self._checkout_branch("task/xyz")
+        with mock.patch.dict("os.environ", {"N2S_IN_WORKTREE": "0"}, clear=False):
+            runner.detach_worktree("task/xyz")
+        self.assertEqual(self._git("rev-parse", "--abbrev-ref", "HEAD"), "task/xyz")
+
+    def test_no_detach_on_other_branch(self):
+        self._checkout_branch("task/xyz")
+        with mock.patch.dict("os.environ", {"N2S_IN_WORKTREE": "1"}, clear=False):
+            runner.detach_worktree("task/other")
+        self.assertEqual(self._git("rev-parse", "--abbrev-ref", "HEAD"), "task/xyz")
+
+
+class DetachOrderingTest(unittest.TestCase):
+    """Регрессия #341: detach до red_green/save_branch терял закоммиченный фикс."""
+
+    def test_main_detaches_after_red_green_and_save_branch(self):
+        src = RUNNER.read_text()
+        main_src = src[src.index("def cmd_run("):]
+        pos_rg = main_src.index("red_green.sh")
+        pos_save = main_src.index("save_branch(branch,")
+        pos_detach = main_src.index("detach_worktree(branch)")
+        self.assertLess(pos_rg, pos_detach)
+        self.assertLess(pos_save, pos_detach)
+
+    def test_no_detach_before_gate(self):
+        src = RUNNER.read_text()
+        main_src = src[src.index("def cmd_run("):]
+        gate = main_src.index('check.sh", "--fast')
+        self.assertNotIn('"--detach", "origin/n2s"', main_src[:gate])
 
 
 if __name__ == "__main__":

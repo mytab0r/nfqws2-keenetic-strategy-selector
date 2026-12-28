@@ -19,6 +19,7 @@
 
 ### Universal proxy config
 
+- **WG/AWG `.conf` и `wg://`/`wireguard://`/`awg://` → `type: wireguard`** (пункт 1.3.1): новые модули `rust/mihomo/src/convert/wg_conf.rs` и `wg_uri.rs` parсят WG и AmneziaWG 1/2/3/3.1 в узел mihomo `type: wireguard`; AWG-поля собираются под `amnezia-wg-option` с `version`. Неизвестные поля — ошибка с именем поля без значения секретов; ключи валидируются (base64 32 байта), порт 1..65535, лимит 64 KiБ. `mihomo -t` проверка отложена — бинарник mihomo не установлен в окружении.
 - **Безопасный импорт документа** (пункт 1.2.1): `POST /api/mihomo/import` разбирает Mihomo/Clash YAML/JSON с лимитами размера (2 MiB) и глубины (32) без алиасов/анкоров, валидирует `mihomo -t`, сохраняет атомарно и возвращает предпросмотр имён/типов узлов без секретов; ошибки разбора не раскрывают значения полей.
 
 - **Canonical document** (пункт 1.1.1 change `universal-proxy-config`): канонический документ `MihomoState` хранится в `<data>/mihomo/config.yaml` (0600), атомарная запись через `.tmp`, валидация через `mihomo -t -f`; secret-поля маскируются в логах ошибок; `GET /api/mihomo/config` читает состояние; `POST /api/mihomo/apply` применяет/reload с откатом.

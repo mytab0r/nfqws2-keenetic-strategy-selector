@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-3-1",
+  "cmd": "export CARGO_TARGET_DIR=/mnt/data/caches/n2s-target-fix393; export CARGO_HOME=$HOME/.cargo; export PATH=\"$HOME/.cargo/bin:$PATH\"; if [ -f rust/mihomo/src/convert/wg_conf.rs ]; then cargo clean -p nfqws2-mihomo >/dev/null 2>&1; cargo test --locked --manifest-path /mnt/data/n2s-lab/worktrees/fix-393/rust/mihomo/Cargo.toml --lib wg 2>&1 | tee /dev/stderr | grep -q \"26 passed\"; else exit 1; fi",
+  "base_rev": "e3139e587bf8ab1373c6816818ad72dcafd3bd9e",
+  "head_rev": "50e9e28a0c2f8edcd88be0b512dd4dc48ba033ef",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test convert::wg_uri::tests::wireguard_scheme_accepted ... ok\ntest convert::wg_uri::tests::awg_base64_body_decoded_and_parsed ... ok\n\ntest result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 56 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T11:07:03Z",
+  "self_review": "Проверено: unit-тесты wg_conf (14) и wg_uri (12) — plain WG, AWG 3 (Jc/Jmin/Jmax/S1..S4/H1..H4/I1..I5/HeaderProtectionKey), AWG 3.1 (RandomTrailers/DisableCookies bool), ошибки: BadAWGVersion (версия 4, поле без ProtocolVersion), UnknownField (только имя поля, без значения), BadKey (секрет не в тексте ошибки), MissingField, MultiplePeers, Empty, TooLarge, secret never leaks. URI: wg:///wireguard:///awg://, obfs=amneziawg+obfsParam JSON, bad obfs/obfsParam, unknown query param, missing privateKey, bad port/bad scheme. red_green: base без фикса падает (0 тестов в базовом worktree), фикс — 26 passed. Не проверено: mihomo -t (бинарник mihomo не установлен в окружении — проверка отложена на установленную сборку), AWG версии 1/2 отдельно (version мапится 3.1→3, логика общая), целостность с apply_config (входит в 1.4+). Риск: если установленная mihomo не принимает amnezia-wg-option — mihomo -t вернёт ошибку и импорт не применится (по design — явная ошибка, не тихая потеря)."
+}

@@ -50,8 +50,8 @@ ts_dir=$(ls -1dt "$PRE_RUST_ROOT"/pre-rust-* | head -n1)
 [ -n "$ts_dir" ] || { echo "backup dir not created in $PRE_RUST_ROOT" >&2; exit 1; }
 case "$ts_dir" in "$PRE_RUST_ROOT"/pre-rust-*) ;; *) echo "bad backup dir name: $ts_dir" >&2; exit 1 ;; esac
 
-# Все сервисные файлы скопированы в бэкап.
-for f in init/S52nfqws2-strategy bin/n2s bin/nfqws2-strategy run/nfqws2-strategy.pid log/nfqws2-strategy.log; do
+# Все сервисные файлы скопированы в бэкап (плоско, по имени файла; все имена уникальны).
+for f in S52nfqws2-strategy n2s nfqws2-strategy nfqws2-strategy.pid nfqws2-strategy.log; do
   [ -f "$ts_dir/$f" ] || { echo "missing in backup: $f" >&2; exit 1; }
 done
 # Компректные артефакты скопированы.
@@ -65,10 +65,11 @@ done
 
 # Бэкап создаётся только для существующих файлов: отсутствующий не ломает прогон.
 rm -f "$OLD_BIN"
+sleep 1  # разные секунды: второй бэкап — в свою директорию
 pre_rust_backup
 ts_dir=$(ls -1dt "$PRE_RUST_ROOT"/pre-rust-* | head -n1)
-[ -f "$ts_dir/init/S52nfqws2-strategy" ] || { echo "second backup missing init" >&2; exit 1; }
-[ ! -e "$ts_dir/bin/nfqws2-strategy" ] || { echo "removed file reappeared in backup" >&2; exit 1; }
+[ -f "$ts_dir/S52nfqws2-strategy" ] || { echo "second backup missing init" >&2; exit 1; }
+[ ! -e "$ts_dir/nfqws2-strategy" ] || { echo "removed file reappeared in backup" >&2; exit 1; }
 
 sh -n "$script_dir/uninstall.sh"
 printf 'uninstall pre-rust backup: passed\n'

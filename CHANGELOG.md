@@ -33,8 +33,6 @@
   «Сервисы».
 - **Кнопка повтора mihomo не уходит в бесконечную занятость** (пункт 4.2.2 change `mihomo-rust`): при ручном обновлении статуса кнопка «Повторить» блокируется и показывает «Повторяю…», пока запрос не закончится (ui-checklist: busy control). Браузерная проверка не выполнялась в этом прогоне (пропущена, нет установленного puppeteer-core/node_modules для запуска тестов test_puppeteer*.mjs; chromium `/usr/bin/chromium` присутствует).
 
-### AWG-движок (Rust)
-
 - **Каркас CLI `n2s-awg-engine`** (пункт 2.1.1 change `rust-awg-engine`): новый
   userspace- crate `rust/awg-engine` с бинарником `n2s-awg-engine`, `-f/--config`,
   `--socket PATH` и позиционный аргумент имени интерфейса AmneziaWG; 0 зависимостей,

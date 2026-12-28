@@ -435,3 +435,10 @@
 - **Наблюдение:** `cargo test -p n2s-awg-engine uapi::...` на базе даёт rc=0 (фильтр без совпадений = «0 тестов», успех), поэтому красный не зафиксировался. Только `cargo test --test uapi` упадёт на базе с rc=101 (цель не найдена) и пройдёт с фиксом.
 - **Правило:** для нового модуля/теста команду red_green строить как `cargo test --test <имя_файла_в_tests/>`, а не фильтром по имени теста.
 - **Проверка:** `agents/evidence/openspec-next-rust-awg-engine-2-1-2.json`: `red_rc=101`, `green_rc=0`, `red_failed=true`, `green_passed=true`. (feat(awg-engine): UAPI-протокол и TUN-устройство (2.1.2))
+
+## L-037 Внешний бинарник в фид пакуется как awgtun: pin SHA256 + ELF + закрепление зависимости в базе
+- **Область:** scripts,packaging,openwrt-feed
+- **Наблюдение:** Mihomo — внешний процесс-чёрный ящик (не собирается cargo). Поддержка `--mihomo` отсутствовала в `scripts/build-compact-feed.py`/`build-rust-compact.sh`, хотя `mihomo-rust` 5.1.1 требует пакет mipsel/arm64 для OpenWrt. По образцу `nfqws2-strategy-awgtun` (`--awgtun`) добавлен `--mihomo`: SHA256-пин по архи (awgtun_arch), `check_elf` (статический ELF), пакет `nfqws2-strategy-mihomo` в `opt/usr/bin/mihomo`, и зависимость `nfqws2-strategy-mihomo (= версия)` в базе фида.
+- **Правило:** новый внешний бинарник в компактный фид добавляется только с (a) SHA256-пином на каждую arch (пустой пин = отказ до заполнения), (b) `check_elf(... static=True)`, (c) записью в `base_modules`/`pinned` базового пакета, (d) тестами в `test-compact-feed.py` (отсутствует/пакет/несовпадение SHA256/не-ELF/непinned arch).
+- **Проверка:** `python3 scripts/test-compact-feed.py` (24 passed, 4 новых mihomo-теста), `cargo test -p nfqws2-mihomo` (45 passed), `scripts/agent/hygiene.py` чисто.
+

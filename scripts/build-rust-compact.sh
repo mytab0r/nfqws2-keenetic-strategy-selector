@@ -86,6 +86,9 @@ fi
 if [ -n "${N2S_AWGTUN_BIN:-}" ]; then
     set -- "$@" --awgtun "$N2S_AWGTUN_BIN"
 fi
+if [ -n "${N2S_MIHOMO_BIN:-}" ]; then
+    set -- "$@" --mihomo "$N2S_MIHOMO_BIN"
+fi
 python3 scripts/build-compact-feed.py "$@" --native-rust --panel "$bin/nfqws2-strategy" \
     --trace "$bin/nfqws2-trace" --tgws "$bin/nfqws2-tgws" \
     --version "$version" --arch "$arch" --out "$out"

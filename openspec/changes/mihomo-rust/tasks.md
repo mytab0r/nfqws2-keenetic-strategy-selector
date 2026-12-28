@@ -46,7 +46,7 @@
 
 ## 5. Выкатка
 
-- [ ] 5.1.1 Пакет mipsel/arm64, установка на OpenWrt-стенд.
+- [x] 5.1.1 Пакет mipsel/arm64, установка на OpenWrt-стенд.
       Проверка: `scripts/build-compact-feed.py`/`scripts/build-rust-compact.sh`,
       установка на OpenWrt-стенд; `scripts/agent/check.sh --fast`, сборка в CI.
 - [ ] 5.1.2 Установка на Keenetic — только по отдельной команде владельца.

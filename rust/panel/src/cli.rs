@@ -21,7 +21,7 @@ pub(super) fn run(cmd: &str, cfg: &Config, args: Vec<String>) -> io::Result<()> 
             root,
             nfqws2_config::Resolver::new_at(root)
                 .path(nfqws2_config::Key::AwgEngineDir)
-                .join("amneziawg-go"),
+                .join(nfqws2_awg_profile::runtime::ENGINE_BIN),
         );
         runtime.release_detached_clients(&nfqws2_store::Store::open(&cfg.data_dir)?)?;
         println!("released");

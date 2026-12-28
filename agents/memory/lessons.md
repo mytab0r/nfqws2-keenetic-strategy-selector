@@ -481,3 +481,17 @@
   экземпляров движка (handshake + ping-эхо через зашифрованный транспорт), все
   тесты зелёные, `cargo clippy -p n2s-awg-engine --all-targets -- -D warnings`
   и `cargo fmt --check` чистые.
+
+## L-041 Пользовательский Rust-движок n2s-awg-engine вместо amneziawg-go
+- **Область:** rust,awg-profile,panel
+- **Наблюдение:** 2026-12-28 путь к бинарнику userspace-движка (`amneziawg-go`) был
+  вкопан в cinco местах (`Runtime::new` в panel/http.rs, panel/dnsserver/http.rs,
+  panel/cli.rs, `install.rs` имя в архиве, `launcher.rs` комментарий), хотя
+  build-ресурсы поставляют `n2s-awg-engine`. Движок не искался по имени сборки.
+- **Правило:** один источник имени бинарника — константа `ENGINE_BIN = "n2s-awg-engine"`
+  в `nfqws2_awg_profile::runtime`; все четыре вызова `Runtime::new` и распаковка
+  архива в `install.rs` используют её; внутри лаунчера пути к `amneziawg-go` нет
+  (бинарник передаётся вызывающей стороной).
+- **Проверка:** unit-тесты `launcher_starts_n2s_awg_engine_not_amneziawg_go` и
+  `engine_path_uses_build_resource_binary_name`, `cargo test -p nfqws2-awg-profile`,
+  `cargo test -p nfqws2-strategy`, полный `scripts/agent/check.sh` зелёный.

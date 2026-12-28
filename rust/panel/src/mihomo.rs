@@ -70,8 +70,8 @@ async fn config_replace(
             })?;
         let binary = Binary::discover()
             .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e.to_string()))?;
-        nfqws2_mihomo::deploy::apply_config(&binary.path, &data_dir, controller, &state)
-            .map_err(|e| {
+        nfqws2_mihomo::deploy::apply_config(&binary.path, &data_dir, controller, &state).map_err(
+            |e| {
                 let msg = e.to_string();
                 match e {
                     nfqws2_mihomo::ApplyError::Validation(_) => {
@@ -79,7 +79,8 @@ async fn config_replace(
                     }
                     _ => io::Error::other(msg),
                 }
-            })?;
+            },
+        )?;
         Ok(Json(json!({
             "ok": true,
             "path": path.display().to_string(),
@@ -797,7 +798,9 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             nfqws2_mihomo::generate_yaml(&nfqws2_mihomo::MihomoState {
-                proxies: vec![json!({"name": "node-a", "type": "ss", "server": "1.2.3.4", "port": 443, "password": "pw123"})],
+                proxies: vec![
+                    json!({"name": "node-a", "type": "ss", "server": "1.2.3.4", "port": 443, "password": "pw123"})
+                ],
                 proxy_groups: vec![],
                 rules: vec!["MATCH,DIRECT".into()],
                 dns: json!({}),
@@ -842,8 +845,7 @@ mod tests {
         fake_mihomo(&bin_dir);
         let _guard = PathGuard::with(&bin_dir);
         let (controller, _server) = mock_controller(vec![(204, "")]);
-        let (app, data_dir) = setup(tmp.path(), Some(&controller));
-        let data_dir = PathBuf::from(data_dir);
+        let (app, _) = setup(tmp.path(), Some(&controller));
 
         let state = state_json("export-node", None);
         let (code, _) = post_json(&app, "/api/mihomo/apply", state.clone()).await;
@@ -856,18 +858,21 @@ mod tests {
         let response = app.clone().oneshot(req).await.unwrap();
         assert_eq!(response.status().as_u16(), 200);
         assert_eq!(
-            response.headers().get("content-type").unwrap().to_str().unwrap(),
-            "application/x-yaml"
-        );
-        assert!(
             response
                 .headers()
-                .get("content-disposition")
+                .get("content-type")
                 .unwrap()
                 .to_str()
-                .unwrap()
-                .contains("attachment; filename=\"mihomo.yaml\"")
+                .unwrap(),
+            "application/x-yaml"
         );
+        assert!(response
+            .headers()
+            .get("content-disposition")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("attachment; filename=\"mihomo.yaml\""));
         let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
         let body = String::from_utf8_lossy(&bytes);
         assert!(body.contains("export-node"), "{body}");

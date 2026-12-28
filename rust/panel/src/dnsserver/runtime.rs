@@ -1015,13 +1015,28 @@ static BIND_FORCE_ADDRIN_USE: AtomicUsize = AtomicUsize::new(0);
 
 impl Bound {
     pub async fn bind(addr: SocketAddr) -> io::Result<Self> {
-        let tcp = TcpListener::bind(addr).await?;
+        let mut tcp = TcpListener::bind(addr).await?;
         let mut attempts = 0;
-        let udp = match Self::inject_bind_conflict(addr, &mut attempts) {
-            Some(res) => res?,
-            None => UdpSocket::bind(tcp.local_addr()?).await?,
-        };
-        Ok(Self { udp: Arc::new(udp), tcp })
+        loop {
+            let udp_result = match Self::inject_bind_conflict(addr, &mut attempts) {
+                Some(res) => res,
+                None => UdpSocket::bind(tcp.local_addr()?).await,
+            };
+            match udp_result {
+                Ok(udp) => return Ok(Self { udp: Arc::new(udp), tcp }),
+                Err(e)
+                    if addr.port() == 0
+                        && e.kind() == io::ErrorKind::AddrInUse
+                        && attempts < BIND_RETRIES =>
+                {
+                    // Эфемерный порт: другой процесс успел занять этот порт UDP.
+                    // Перебиндим TCP на свежий эфемерный порт и повторим UDP.
+                    tcp = TcpListener::bind(addr).await?;
+                    attempts += 1;
+                }
+                Err(e) => return Err(e),
+            }
+        }
     }
 
     fn inject_bind_conflict(addr: SocketAddr, attempts: &mut usize) -> Option<io::Result<UdpSocket>> {

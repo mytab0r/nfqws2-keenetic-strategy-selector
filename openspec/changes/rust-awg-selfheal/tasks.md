@@ -90,7 +90,7 @@ Keenetic — только по отдельной команде владель�
 - [x] 2.3.2 awgtun-cli в фиде под mipsel/arm: фиксированный commit `738ce7e`, SHA256, ELF-check;
       файлы: `scripts/build-compact-feed.py`, `.github/workflows/rust-release.yml`, `packaging/compact/deps.sh`;
       проверка: `python3 scripts/test-compact-feed.py` (команда из CI compact.yml) + проверка SHA256/ELF в скрипте сборки (`rust_release_elf.check_elf`).
-- [ ] 2.4.1 Удалить `amneziawg-go` из `packaging/install.sh` (сокеты и Go-хуки);
+- [x] 2.4.1 Удалить `amneziawg-go` из `packaging/install.sh` (сокеты и Go-хуки);
       проверка: `sh -n packaging/install.sh`.
 - [ ] 2.4.2 Бэкап в `/opt/root/pre-rust-*` при удалении, пользовательские данные не трогать;
       прогон установки в chroot/каталог-стенд.

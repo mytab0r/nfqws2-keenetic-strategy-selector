@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-2-4-1",
+  "cmd": "sh packaging/test-install-go-removal.sh",
+  "base_rev": "f14f79a75890172a122065eb22b3841063189e10",
+  "head_rev": "f14f79a75890172a122065eb22b3841063189e10",
+  "red_rc": 2,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "install.sh not found",
+  "green_log_tail": "amneziawg-go sockets and Go hooks removed",
+  "weak": null,
+  "generated_at": "2026-12-28T07:16:17Z"
+}
+

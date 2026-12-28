@@ -27,7 +27,11 @@ pub enum ParseError {
     /// Неподдерживаемый синтаксис YAML (алиасы, сложные ключи, тэги и т.п.).
     Unsupported { detail: String },
     /// Синтаксическая ошибка на строке/столбце.
-    Syntax { line: usize, col: usize, detail: String },
+    Syntax {
+        line: usize,
+        col: usize,
+        detail: String,
+    },
     /// IO ошибка чтения источника.
     Io(String),
 }
@@ -55,7 +59,11 @@ impl From<io::Error> for ParseError {
 }
 
 /// Безопасный разбор документа Mihomo/Clash YAML или JSON.
-pub fn parse_document(input: &str, max_bytes: usize, max_depth: usize) -> Result<Value, ParseError> {
+pub fn parse_document(
+    input: &str,
+    max_bytes: usize,
+    max_depth: usize,
+) -> Result<Value, ParseError> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return Ok(Value::Null);
@@ -168,7 +176,9 @@ impl<'a> Parser<'a> {
     fn parse_map(&mut self, base_indent: usize) -> Result<Value, ParseError> {
         self.depth += 1;
         if self.depth > self.max_depth {
-            return Err(ParseError::TooDeep { limit: self.max_depth });
+            return Err(ParseError::TooDeep {
+                limit: self.max_depth,
+            });
         }
         let mut map = Map::new();
         while !self.at_end() {
@@ -223,7 +233,9 @@ impl<'a> Parser<'a> {
     fn parse_sequence(&mut self, base_indent: usize) -> Result<Value, ParseError> {
         self.depth += 1;
         if self.depth > self.max_depth {
-            return Err(ParseError::TooDeep { limit: self.max_depth });
+            return Err(ParseError::TooDeep {
+                limit: self.max_depth,
+            });
         }
         let mut items = Vec::new();
         while !self.at_end() {
@@ -483,7 +495,10 @@ mod tests {
 
     #[test]
     fn empty_document_is_null() {
-        assert_eq!(parse_document("", DEFAULT_MAX_BYTES, DEFAULT_MAX_DEPTH).unwrap(), Value::Null);
+        assert_eq!(
+            parse_document("", DEFAULT_MAX_BYTES, DEFAULT_MAX_DEPTH).unwrap(),
+            Value::Null
+        );
         assert_eq!(
             parse_document("   \n# comment\n", DEFAULT_MAX_BYTES, DEFAULT_MAX_DEPTH).unwrap(),
             Value::Null

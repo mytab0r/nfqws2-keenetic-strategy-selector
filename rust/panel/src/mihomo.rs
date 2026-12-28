@@ -8,8 +8,8 @@ use axum::{
     Json, Router,
 };
 use nfqws2_mihomo::{
-    is_process_running, Binary, ControlClient, MihomoState, Subscription, Subscriptions,
     convert::{parse_document, DEFAULT_MAX_BYTES, DEFAULT_MAX_DEPTH},
+    is_process_running, Binary, ControlClient, MihomoState, Subscription, Subscriptions,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -95,10 +95,7 @@ async fn config_replace(
 /// Import a Mihomo/Clash YAML or JSON document.
 /// Разбирает текст документа безопасно (лимит размера/глубины, без алиасов),
 /// возвращает предпросмотр (имена/типы узлов) без секретов.
-async fn config_import(
-    State(s): State<Shared>,
-    document: Bytes,
-) -> Result<Json<Value>, ApiError> {
+async fn config_import(State(s): State<Shared>, document: Bytes) -> Result<Json<Value>, ApiError> {
     blocking(move || {
         let data_dir = PathBuf::from(&s.config.data_dir);
         let path = data_dir.join("mihomo/config.yaml");
@@ -974,10 +971,7 @@ mod tests {
         let response = app.clone().oneshot(req).await.unwrap();
         let code = response.status().as_u16();
         let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
-        (
-            code,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        (code, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
     #[tokio::test]
@@ -1000,7 +994,10 @@ mod tests {
         assert_eq!(body["proxies"][0]["type"], "ss");
 
         let path = data_dir.join("mihomo/config.yaml");
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert!(fs::read_to_string(&path).unwrap().contains("node-a"));
         assert!(fs::read_to_string(&path).unwrap().contains("MATCH,DIRECT"));
     }

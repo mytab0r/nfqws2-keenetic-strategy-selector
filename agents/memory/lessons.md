@@ -52,6 +52,12 @@
   существующие тесты, команды гейта и уроки. Не хватает — эскалация, не поиск.
 - **Проверка:** гейт этапа plan в `agents/pipeline.yml` + `scripts/agent/task_packet.py`.
 
+## L-007 Секретные строки не попадают в логи через Debug/Display
+- **Область:** rust,awg-engine,security
+- **Наблюдение:** `UapiSet::private_key` и `preshared_key` были `String`, а `#[derive(Debug)]` на команде UAPI позволяет ключу попасть в отладочные логи и stderr.
+- **Правило:** секретные значения хранятся в `SecretString` (`zeroize.rs`), `Debug`/`Display` выдают маску `***`, а `drop` затирает буфер нулями; значение раскрывается только через `expose_secret()` для передачи по протоколу.
+- **Проверка:** `cargo test -p n2s-awg-engine --test zeroize` (ключ не в Debug-выводе, протокол whole) + `cargo clippy -p n2s-awg-engine --all-targets -- -D warnings`.
+
 ## L-006 Автономный конвейер обязан иметь предел траты и dead-man switch
 - **Область:** agents,pipeline,cost
 - **Наблюдение:** 2026-12-20 первый запуск `claude -p` на тривиальный запрос стоил

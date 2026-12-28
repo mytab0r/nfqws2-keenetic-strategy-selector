@@ -36,6 +36,11 @@
 
 ### AWG-движок (Rust)
 
+- **Zeroize приватных ключей и запрет вывода в логи** (пункт 2.1.3 change `rust-awg-engine`):
+  приватный и preshared-ключи AWG живут в `SecretString` (`src/zeroize.rs`), `Debug`/`Display`
+  выдают маску `***` вместо значения, а при `drop` буфер затирается нулями; ключ передаётся
+  только по UAPI-сокету движку, никогда не попадая в логи/стderr. Тест `tests/zeroize.rs`
+  проверяет, что ключ не попадает в отладочный вывод.
 - **Каркас CLI `n2s-awg-engine`** (пункт 2.1.1 change `rust-awg-engine`): новый
   userspace- crate `rust/awg-engine` с бинарником `n2s-awg-engine`, `-f/--config`,
   `--socket PATH` и позиционный аргумент имени интерфейса AmneziaWG; 0 зависимостей,

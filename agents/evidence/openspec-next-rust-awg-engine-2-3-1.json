@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-2-3-1",
+  "cmd": "CARGO_INCREMENTAL=0 cargo test --locked -p nfqws2-awg-profile launcher_starts_n2s 2>&1 | grep -q \"1 passed\"",
+  "base_rev": "ac74282ce0cb5fd8e39d20fd8cc15c6a114c5299",
+  "head_rev": "844ca4c08c1bed683c26ca9cac7d46a078e337db",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "на базе тест launcher_starts_n2s отсутствует → grep '1 passed' не находит",
+  "green_log_tail": "test client::linux::launcher::tests::launcher_starts_n2s_awg_engine_not_amneziawg_go ... ok\n1 passed",
+  "weak": null,
+  "generated_at": "2026-12-28T14:52:34Z",
+  "self_review": "перепроверено: launcher запускает n2s-awg-engine с -f и не вспоминает amneziawg-go; Runtime::new берёт путь движка из ENGINE_BIN; install/http/cli/dnsserver используют ENGINE_BIN; тест на базе отсутствует (red), на ветке зелёный; секретов не вносилось."
+}

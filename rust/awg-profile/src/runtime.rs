@@ -520,7 +520,7 @@ impl Runtime {
     pub fn engine_path(&self) -> &Path {
         &self.engine
     }
-    pub(crate) fn engine_order(&self, doc: &Value) -> Vec<String> {
+    pub fn engine_order(&self, doc: &Value) -> Vec<String> {
         crate::engine_order_with_default(&doc["engine_order"])
     }
     pub(crate) fn probe_cached(&self, key: &str) -> Option<bool> {

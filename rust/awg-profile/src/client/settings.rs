@@ -442,7 +442,7 @@ pub struct RoutedEndpointPredecessor {
     pub peer: RoutedMtuPeer,
 }
 
-pub(super) struct RoutedMtuSample {
+pub struct RoutedMtuSample {
     pub endpoint: SocketAddr,
     pub effective_mtu: u16,
     pub socket_mark: u32,

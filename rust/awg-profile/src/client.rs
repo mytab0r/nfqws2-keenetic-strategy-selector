@@ -101,7 +101,7 @@ impl NestedMtu {
     }
 }
 
-pub(in crate::client) struct NestedOuterPeer {
+pub struct NestedOuterPeer {
     pub endpoint: Option<SocketAddr>,
     pub socket_mark: u32,
 }
@@ -111,7 +111,7 @@ mod legacy;
 mod nested;
 pub use failover::{Failover, Graph as FailoverGraph};
 #[cfg(target_os = "linux")]
-mod linux;
+pub mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::run_launcher;
 #[cfg(target_os = "linux")]
@@ -163,7 +163,7 @@ pub use wan::{inspect_physical_wan, physical_wan};
 
 type RouteWithdrawal<'a> = dyn Fn(RoutedDisable<'_>) -> io::Result<()> + 'a;
 
-pub(crate) type RefreshTransport<'a> = dyn Fn(TransportBypassProof<'_>) -> io::Result<()> + 'a;
+pub type RefreshTransport<'a> = dyn Fn(TransportBypassProof<'_>) -> io::Result<()> + 'a;
 
 fn resolve_endpoint(text: &str) -> io::Result<std::net::SocketAddr> {
     use std::time::{Duration, Instant};
@@ -567,7 +567,7 @@ struct Managed {
     fingerprint: [u8; 32],
     recovery: supervisor::Recovery,
 }
-trait Tunnel: Send {
+pub trait Tunnel: Send {
     fn resumed(&self) -> bool {
         false
     }
@@ -658,9 +658,10 @@ trait Tunnel: Send {
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-struct NestedOuter {
-    iface: String,
-    peer_hex: String,
+/// Внешний (вложенный) туннель, с которым настройки профиля связаны.
+pub struct NestedOuter {
+    pub iface: String,
+    pub peer_hex: String,
 }
 impl NestedOuter {
     fn from_spec(spec: &Spec) -> io::Result<Self> {
@@ -681,14 +682,15 @@ impl NestedOuter {
     }
 }
 #[derive(Clone)]
-struct Spec {
-    id: String,
-    iface: String,
-    conf: String,
-    endpoint: String,
-    outer: Option<NestedOuter>,
-    permanent: bool,
-    warp_probe: bool,
+/// Спецификация профиля для запуска туннеля (ядерный или userspace-движок).
+pub struct Spec {
+    pub id: String,
+    pub iface: String,
+    pub conf: String,
+    pub endpoint: String,
+    pub outer: Option<NestedOuter>,
+    pub permanent: bool,
+    pub warp_probe: bool,
 }
 #[cfg(any(target_os = "linux", test))]
 fn uapi_message(text: &str, endpoint: std::net::SocketAddr) -> io::Result<String> {

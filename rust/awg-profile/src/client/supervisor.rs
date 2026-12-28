@@ -265,12 +265,12 @@ pub struct TransportBypassProof<'a> {
 
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub(super) struct InheritedTransports {
-    addresses: Vec<SocketAddr>,
-    expires: Instant,
+pub struct InheritedTransports {
+    pub addresses: Vec<SocketAddr>,
+    pub expires: Instant,
 }
 
-pub(super) type TransportPreparation<'a> = (&'a RefreshTransport<'a>, &'a InheritedTransports);
+pub type TransportPreparation<'a> = (&'a RefreshTransport<'a>, &'a InheritedTransports);
 
 impl InheritedTransports {
     pub(super) fn collect(read: impl FnOnce() -> io::Result<Vec<SocketAddr>>) -> io::Result<Self> {

@@ -1,5 +1,5 @@
 //! Local WireGuard/AmneziaWG profile import and export.
-mod client;
+pub mod client;
 pub use client::run_launcher;
 pub use client::{
     active_client_iface, active_named_replacement_fingerprint, active_replacement_allowed,

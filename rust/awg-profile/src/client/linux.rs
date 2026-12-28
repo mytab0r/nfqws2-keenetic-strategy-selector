@@ -2147,8 +2147,8 @@ pub(super) fn start(
 }
 
 /// Testable variant of [`start`] accepting the runner used for the native path.
-#[allow(clippy::too_many_arguments)]
-fn start_router(
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn start_router(
     runtime: &Runtime,
     mut spec: Spec,
     wan: &[String],
@@ -3366,25 +3366,14 @@ mod tests {
             let spec = kernel_spec("awg3");
             let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
             let (mock, calls) = KernelMock::new(vec![], vec![]);
-            let error = match start_router(
-                &runtime,
-                spec,
-                &[],
-                false,
-                false,
-                None,
-                Box::new(mock),
-                &db,
-            ) {
-                Err(error) => error,
-                Ok(_) => panic!("expected engine-unavailable error"),
-            };
+            let error =
+                match start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db) {
+                    Err(error) => error,
+                    Ok(_) => panic!("expected engine-unavailable error"),
+                };
             let message = error.to_string();
             let arch = std::env::consts::ARCH;
-            assert!(
-                message.contains("движок недоступен"),
-                "{message}"
-            );
+            assert!(message.contains("движок недоступен"), "{message}");
             assert!(
                 message.contains("артефакт n2s-awg-engine отсутствует"),
                 "{message}"

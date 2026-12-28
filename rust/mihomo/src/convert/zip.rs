@@ -67,7 +67,7 @@ pub fn parse_zip(data: &[u8]) -> Result<Vec<Value>, ZipError> {
     }
 
     let cursor = std::io::Cursor::new(data);
-    let mut archive = zip::ZipArchive::new(cursor).map_err(|e| ZipError::Io(format!("{e:?}")))?;
+    let mut archive = zip::ZipArchive::new(cursor).map_err(|e| ZipError::Io(e.to_string()))?;
 
     if archive.len() > MAX_ZIP_FILES {
         return Err(ZipError::TooManyFiles {
@@ -84,7 +84,7 @@ pub fn parse_zip(data: &[u8]) -> Result<Vec<Value>, ZipError> {
             .map_err(|e| ZipError::Io(e.to_string()))?;
         let name = entry
             .name()
-            .map_err(|e| ZipError::Io(format!("{e:?}")))?
+            .map_err(|e| ZipError::Io(e.to_string()))?
             .to_string();
 
         if entry.is_dir() {
@@ -132,7 +132,7 @@ fn parse_entry(name: &str, text: &str) -> Result<Vec<Value>, ZipError> {
             })?;
         // Массив на верхнем уровне — каждый элемент — отдельный узел.
         if doc.is_array() {
-            return Ok(doc.as_array().unwrap().iter().cloned().collect());
+            return Ok(doc.as_array().unwrap().to_vec());
         }
         // Полный MihomoState документ — берём его proxies.
         let state: MihomoState = serde_json::from_value(doc).map_err(|e| ZipError::ParseError {
@@ -388,10 +388,8 @@ mod tests {
 
     #[test]
     fn zip_uri_link_parsed() {
-        let uri = format!(
-            "vless://a419983f-6b5e-4c2a-9d1e-7f3b8c2a1d4e@1.2.3.4:443?security=tls&type=tcp#node"
-        );
-        let data = make_zip(&[("link.txt", &uri)]);
+        let uri = "vless://a419983f-6b5e-4c2a-9d1e-7f3b8c2a1d4e@1.2.3.4:443?security=tls&type=tcp#node";
+        let data = make_zip(&[("link.txt", uri)]);
         let proxies = parse_zip(&data).unwrap();
         let merged = merge_proxies(proxies);
         assert_eq!(merged.len(), 1);

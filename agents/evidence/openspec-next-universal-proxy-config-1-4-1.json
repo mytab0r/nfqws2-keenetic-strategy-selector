@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-4-1",
+  "cmd": "cargo test --locked -p nfqws2-mihomo --test convert_uri_import",
+  "base_rev": "f02f96a195768bd3daf20b8e82dae10a8bbc4d11",
+  "head_rev": "4e6507ea9bec37c81b139a70fd2078ba5f93e522",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "error: no test target named `convert_uri_import` in `nfqws2-mihomo` package\n",
+  "green_log_tail": "test trusttunnel_uri_parses ... ok\ntest vless_uri_parses ... ok\n\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T17:05:32Z"
+}

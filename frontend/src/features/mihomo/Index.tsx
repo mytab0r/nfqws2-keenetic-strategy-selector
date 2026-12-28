@@ -19,10 +19,11 @@ interface ContentProps {
   status: MihomoStatus | null;
   loading: boolean;
   error: string | null;
+  busy: boolean;
   onRetry: () => void;
 }
 
-export function MihomoContent({ status, loading, error, onRetry }: ContentProps) {
+export function MihomoContent({ status, loading, error, busy, onRetry }: ContentProps) {
   if (loading && !status) {
     return (
       <Card title="Mihomo" sub="Загрузка статуса">
@@ -40,8 +41,8 @@ export function MihomoContent({ status, loading, error, onRetry }: ContentProps)
         <p className="text-xs text-warn" role="status">
           {error}
         </p>
-        <Button variant="default" className="mt-3" onClick={onRetry}>
-          Повторить
+        <Button variant="default" className="mt-3" disabled={busy} onClick={onRetry}>
+          {busy ? "Повторяю…" : "Повторить"}
         </Button>
       </Card>
     );
@@ -103,6 +104,7 @@ export default function MihomoIndex() {
   const [status, setStatus] = useState<MihomoStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const refresh = async (signal?: AbortSignal) => {
     try {
@@ -119,11 +121,12 @@ export default function MihomoIndex() {
 
   usePoll(refresh, 10000);
 
-  const retry = () => {
+  const retry = async () => {
+    setBusy(true);
     setLoading(true);
     setError(null);
-    void refresh();
+    try { await refresh(); } finally { setBusy(false); }
   };
 
-  return <MihomoContent status={status} loading={loading} error={error} onRetry={retry} />;
+  return <MihomoContent status={status} loading={loading} error={error} busy={busy} onRetry={retry} />;
 }

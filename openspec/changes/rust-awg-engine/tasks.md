@@ -73,7 +73,7 @@
       никогда; проверка: unit-тесты `engine_refuses_foreign_interface`,
       `engine_skips_occupied_name` на временном sysfs + mock `Runner`
       (`rust/awg-engine/tests/iface.rs`).
-- [ ] 2.4.2 Симметричный тест: `NativeFirmware`-режим не вызывает запуск
+- [x] 2.4.2 Симметричный тест: `NativeFirmware`-режим не вызывает запуск
       движка; проверка: unit-тест, launcher не вызван (mock Runner:
       ожидаемый набор команд пуст).
 - [ ] 2.5.1 Кросс-сборка `n2s-awg-engine` под `aarch64`/`armv7`/`mipsel` с

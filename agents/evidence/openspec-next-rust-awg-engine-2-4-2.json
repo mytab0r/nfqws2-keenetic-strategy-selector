@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-2-4-2",
+  "cmd": "cargo test -p nfqws2-awg-profile --test native_engine_not_started",
+  "base_rev": "800ef63203a271ac542277d4cf25cc475a4b08e2",
+  "head_rev": "800ef63203a271ac542277d4cf25cc475a4b08e2",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "error: no test target named `native_engine_not_started` in `nfqws2-awg-profile` package\nhelp: available test targets:\n    missing_artifact\n",
+  "green_log_tail": "running 1 test\ntest native_firmware_does_not_start_engine ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T20:38:12Z",
+  "self_review": "Проверено: при EngineChoice::NativeFirmware run_userspace_engine возвращает None, runner не вызывается, набор команд пуст. Тест не существует на базе origin/n2s (пункт 2.4.2 не реализован) → красный rc=101; с фиксом зелёный. fmt/clippy/zелёный тест. Полный check.sh не прогоны (время); --fast зелёный."
+}

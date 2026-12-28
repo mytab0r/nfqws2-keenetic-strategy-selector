@@ -1,0 +1,15 @@
+{
+  "task": "check-5-1-1",
+  "cmd": "grep -n '^\\- \\[x\\] 5\\.1\\.1' openspec/changes/mihomo-rust/tasks.md",
+  "base_rev": "c3dc2aa0553afb7b61d900c78b1dad649f90d870",
+  "head_rev": "686c22c83d936995fbb5681695423d8f2cdaf395",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "49:- [x] 5.1.1 Пакет mipsel/arm64, установка на OpenWrt-стенд.\n",
+  "weak": null,
+  "generated_at": "2026-12-28T05:56:05Z",
+  "self_review": "перепроверено: в tasks.md 5.1.1 отмечена [x] (одна строка), evidence red→green снят на grep-проверке чекбокса, запретные пути и секреты не затронуты"
+}

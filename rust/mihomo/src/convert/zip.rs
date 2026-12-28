@@ -388,7 +388,8 @@ mod tests {
 
     #[test]
     fn zip_uri_link_parsed() {
-        let uri = "vless://a419983f-6b5e-4c2a-9d1e-7f3b8c2a1d4e@1.2.3.4:443?security=tls&type=tcp#node";
+        let uri =
+            "vless://a419983f-6b5e-4c2a-9d1e-7f3b8c2a1d4e@1.2.3.4:443?security=tls&type=tcp#node";
         let data = make_zip(&[("link.txt", uri)]);
         let proxies = parse_zip(&data).unwrap();
         let merged = merge_proxies(proxies);

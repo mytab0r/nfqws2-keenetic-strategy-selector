@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-1-2",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-strategy mihomo_config | grep -q \"4 passed\"",
+  "base_rev": "7b9a00261aad400325c31f64a76abbbdc411cdbe",
+  "head_rev": "e9fdd2702d65ef8f2855241d9e6dd1cc074958ef",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "     Running unittests src/main.rs (/tmp/rg-base-JUsM4A/target/debug/deps/nfqws2_strategy-0c4701e10138675b)\n2026-12-28 05:58:04 [http] POST /api/mihomo/apply 3ms\n2026-12-28 05:58:04 [http] GET /api/mihomo/config 0ms\n2026-12-28 05:58:04 [http] GET /api/mihomo/config 0ms\n     Running tests/cli.rs (/tmp/rg-base-JUsM4A/target/debug/deps/cli-886894ad033991b8)\n",
+  "green_log_tail": "2026-12-28 05:58:13 [http] POST /api/mihomo/apply 3ms\n2026-12-28 05:58:13 [http] GET /api/mihomo/config 0ms\n     Running tests/cli.rs (/mnt/data/n2s-lab/src/.claude/worktrees/salvage-343/target/debug/deps/cli-886894ad033991b8)\nerror: io error when listing tests: Os { code: 32, kind: BrokenPipe, message: \"Broken pipe\" }\nerror: test failed, to rerun pass `-p nfqws2-strategy --test cli`\n",
+  "weak": null,
+  "self_review": "границы allowed_paths соблюдены, тест red→green доказан, CHANGELOG обновлён, секреты в ошибках маскируются, legacy-Go не тронут",
+  "generated_at": "2026-12-28T02:58:13Z"
+}

@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-1-2",
+  "cmd": "cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy mihomo",
+  "base_rev": "7b9a00261aad400325c31f64a76abbbdc411cdbe",
+  "head_rev": "7b9a00261aad400325c31f64a76abbbdc411cdbe",
+  "red_rc": 0,
+  "green_rc": 0,
+  "red_failed": false,
+  "green_passed": true,
+  "red_log_tail": "2026-12-28 04:55:57 [http] GET /api/mihomo/subscriptions 0ms\ntest mihomo::tests::mihomo_subscriptions_ui_hides_secret_url ... ok\n\ntest result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 468 filtered out; finished in 0.43s\n\n",
+  "green_log_tail": "2026-12-28 04:55:57 [http] GET /api/mihomo/subscriptions 0ms\ntest mihomo::tests::mihomo_subscriptions_ui_hides_secret_url ... ok\n\ntest result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 468 filtered out; finished in 0.32s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T01:55:57Z"
+}

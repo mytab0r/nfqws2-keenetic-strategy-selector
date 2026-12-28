@@ -1,6 +1,6 @@
 # E-openspec-next-universal-proxy-config-1-2-1: автоматический прогон не прошёл проверку
 
-- **STATUS:** OPEN            <!-- OPEN | RESOLVED | REJECTED -->
+- **STATUS:** RESOLVED            <!-- OPEN | RESOLVED | REJECTED -->
 - **Дата:** 2026-12-28
 - **Кто поднял:** runner/verifier
 - **Связанная задача:** agents/tasks/openspec-next-universal-proxy-config-1-2-1.md

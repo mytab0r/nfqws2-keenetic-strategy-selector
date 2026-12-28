@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-2-1",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-mihomo --lib convert 2>&1 | grep 'convert::tests::'",
+  "base_rev": "1312873b85f03e51d5de0918d270fc4526b1e3b3",
+  "head_rev": "c4c2a5ff65f089de7901dee279c1be72a082c391",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test convert::tests::read_limited_enforces_cap ... ok\ntest convert::tests::scalars ... ok\ntest convert::tests::nested_depth_limit ... ok\ntest convert::tests::yaml_map_and_list ... ok\ntest convert::tests::size_limit ... ok\n",
+  "weak": null,
+  "generated_at": "2026-12-28T08:09:52Z",
+  "self_review": "перепроверено: convert/mod.rs — лимиты 2 MiB/глубина 32, алиасы/анкоры отклоняются, ошибки без значений; POST /api/mihomo/import валидирует через mihomo -t и пишет атомарно, предпросмотр без секретов; cargo test nfqws2-mihomo (56) и mihomo_import* (3) зелёные; red→green снят red_green.sh; запретные пути/секреты не затронуты"
+}

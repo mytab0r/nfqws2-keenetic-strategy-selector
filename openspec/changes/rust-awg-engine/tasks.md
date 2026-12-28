@@ -51,7 +51,7 @@
       на проверенных крейтах, без самописной криптографии; проверка:
       unit-тесты KDF/обфускации на тестовых векторах
       (`rust/awg-engine/tests/crypto.rs`).
-- [ ] 2.2.2 Data-транспорт, таймеры (handshake/rekey/keepalive),
+- [x] 2.2.2 Data-транспорт, таймеры (handshake/rekey/keepalive),
       переотправка; проверка: loopback-тест двух экземпляров движка
       (handshake + ping-эхо через TUN в netns)
       (`rust/awg-engine/tests/transport.rs`).

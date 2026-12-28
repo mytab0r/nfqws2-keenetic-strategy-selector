@@ -1,6 +1,6 @@
 # E-openspec-next-rust-awg-engine-2-5-1: автоматический прогон не прошёл проверку
 
-- **STATUS:** OPEN            <!-- OPEN | RESOLVED | REJECTED -->
+- **STATUS:** RESOLVED            <!-- OPEN | RESOLVED | REJECTED -->
 - **Дата:** 2026-12-29
 - **Кто поднял:** runner/verifier
 - **Связанная задача:** agents/tasks/openspec-next-rust-awg-engine-2-5-1.md
@@ -28,3 +28,7 @@
 `STATUS: RESOLVED` + запись в `agents/memory/decisions/` (что решено и почему) +
 обновление исходного пакета задачи или его закрытие.
 Открытая эскалация — сигнал владельцу/planner; она НЕ блокирует конвейер: агент продолжает остальную работу и другие задачи.
+
+## Решение
+
+Доделал вручную: ветка `task/openspec-next-rust-awg-engine-2-5-1` перебазирована на `origin/n2s`, PR открыт с `TEST_CMD: cd rust && cargo test --locked -p nfqws2-awg-profile --test preflight_engine_present`. Проверено: `python3 scripts/test-compact-feed.py` (32 OK), `cargo test --locked -p nfqws2-awg-profile --test preflight_engine_present` (2 passed), `scripts/agent/check.sh --fast` зелёный. Доказательство red→green — `agents/evidence/openspec-next-rust-awg-engine-2-5-1.json`.

@@ -5,7 +5,7 @@ use std::{
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     sync::Mutex,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 /// Выбор движка AmneziaWG.
@@ -14,7 +14,7 @@ use std::{
     dead_code,
     reason = "public API for engine selection, used by launcher and tests"
 )]
-pub(crate) enum EngineChoice {
+pub enum EngineChoice {
     /// Нативный путь прошивки (Keenetic nwg* или kernel amneziawg).
     NativeFirmware,
     /// Userspace Rust-движок (n2s-awg-engine).
@@ -105,6 +105,22 @@ pub(crate) fn select_engine(
     occupied: &[String],
 ) -> EngineChoice {
     select_engine_ordered(native, kernel, artifact, occupied, &default_order(), true)
+}
+
+/// Запустить userspace-движок, только если выбран `RustUserspace`.
+/// При `NativeFirmware` собственный движок не стартует — `runner` не
+/// вызывается, набор выполненных команд пуст.
+pub fn run_userspace_engine(
+    choice: &EngineChoice,
+    runner: &dyn nfqws2_router_command::Runner,
+    program: &str,
+    args: &[&str],
+    deadline: Instant,
+) -> io::Result<Option<String>> {
+    match choice {
+        EngineChoice::RustUserspace => runner.run(program, args, deadline).map(Some),
+        _ => Ok(None),
+    }
 }
 
 #[cfg(any(test, target_os = "linux"))]

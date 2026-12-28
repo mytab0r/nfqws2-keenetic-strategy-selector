@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-2-5-2",
+  "cmd": "cargo test -p nfqws2-awg-profile --lib doctor::tests::foreign_go_heal_is_manual_and_read_only 2>&1 | grep -q \"1 passed\" && echo PASS || { echo \"test absent on base\"; exit 1; }",
+  "base_rev": "f02f96a195768bd3daf20b8e82dae10a8bbc4d11",
+  "head_rev": "f02f96a195768bd3daf20b8e82dae10a8bbc4d11",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "test absent on base\n",
+  "green_log_tail": "PASS\n",
+  "weak": null,
+  "generated_at": "2026-12-28T17:52:38Z",
+  "self_review": "2.5.2: leave read-only detector of foreign amneziawg-go engine (awg.engine.foreign_go); heal changed to heal_manual (detect-only, no kill/ip link del/rm socket/start). Adopt code (heal_foreign_go_adopt, foreign_go_with_iface, engine_path) removed. New test doctor::tests::foreign_go_heal_is_manual_and_read_only: detects foreign process, heal is `manual` and makes zero runner calls / no FS mutation. Diff only rust/awg-profile/src/doctor.rs, tasks.md, CHANGELOG.md, agents/evidence/*.json. cargo test doctor 52 passed, clippy -D warnings зелёный, check.sh --fast зелёный."
+}

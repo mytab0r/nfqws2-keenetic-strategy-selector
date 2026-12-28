@@ -8,6 +8,10 @@
 ### AWG: движок n2s-awg-engine из ресурсов сборки (пункт 2.3.1)
 
 - `Runtime::new`, install/unpack и конфиг панели берут имя бинарника движка из константы `ENGINE_BIN` (`n2s-awg-engine`), лаунчер запускает его с `-f` и больше не ищет `amneziawg-go`.
+
+### AWG: read-only детектор foreign-движка (пункт 2.5.2)
+
+- Проверка `awg.engine.foreign_go` (`GET /api/system/doctor`) остаётся только отчётом: лечение изменено на `Manual` (`heal_manual`) — никаких `kill`, `ip link del`, удаления сокета или запуска своего движка. Код adoption (`heal_foreign_go_adopt`, `foreign_go_with_iface`, `engine_path`) удалён.
 ### Panel: Bound::bind устойчив к гонке на эфемерном порту
 
 - **Bind не падает с AddrInUse при гонке TCP/UDP** (fix `fix-385-bound-bind`): `Bound::bind` при эфемерном порте (`port == 0`) перебиндит TCP на новый эфемерный порт и повторит UDP при `AddrInUse` (до 8 попыток); для фиксированного порта ошибка возвращается сразу. Публичный API не меняется.

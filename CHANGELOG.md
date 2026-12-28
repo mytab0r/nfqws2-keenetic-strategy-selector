@@ -26,6 +26,10 @@
   логи/трейс/UI. Сетевой запрос через curl мокируется в тестах.
   `GET/POST /api/mihomo/subscriptions`, `DELETE /api/mihomo/subscriptions/{id}`,
   `POST /api/mihomo/subscriptions/fetch-now`.
+- **Вкладка mihomo в UI** (пункт 4.2.1 change `mihomo-rust`): статус
+  (запущен/версия/ошибка), узлы, группы, правила, состояния загрузки,
+  ошибки с повтором и пустых списков; пункт меню `Mihomo` в разделе
+  «Сервисы».
 
 ### AWG-движок (Rust)
 

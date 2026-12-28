@@ -44,7 +44,10 @@ fn set_device_only_round_trips() {
         replace_allowed_ips: true,
         peer: None,
     };
-    assert_eq!(round_trip(&UapiCommand::Set(set.clone())), UapiCommand::Set(set));
+    assert_eq!(
+        round_trip(&UapiCommand::Set(set.clone())),
+        UapiCommand::Set(set)
+    );
 }
 
 #[test]
@@ -63,7 +66,10 @@ fn set_with_peer_round_trips() {
             allowed_ips: vec!["0.0.0.0/0".into(), "::/0".into()],
         }),
     };
-    assert_eq!(round_trip(&UapiCommand::Set(set.clone())), UapiCommand::Set(set));
+    assert_eq!(
+        round_trip(&UapiCommand::Set(set.clone())),
+        UapiCommand::Set(set)
+    );
 }
 
 #[test]
@@ -141,7 +147,10 @@ fn unknown_command_errors() {
 fn rendered_set_has_trailing_blank_line() {
     let set = UapiSet::default();
     let rendered = render(&UapiCommand::Set(set));
-    assert!(rendered.ends_with("\n\n"), "set=1 must end with blank line: {rendered:?}");
+    assert!(
+        rendered.ends_with("\n\n"),
+        "set=1 must end with blank line: {rendered:?}"
+    );
 }
 
 #[test]
@@ -151,5 +160,8 @@ fn rendered_set_never_emits_listen_port() {
         ..Default::default()
     };
     let rendered = render(&UapiCommand::Set(set));
-    assert!(!rendered.contains("listen_port"), "set must not emit listen_port: {rendered:?}");
+    assert!(
+        !rendered.contains("listen_port"),
+        "set must not emit listen_port: {rendered:?}"
+    );
 }

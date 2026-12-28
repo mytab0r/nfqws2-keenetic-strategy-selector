@@ -1,8 +1,8 @@
 {
   "task": "openspec-next-rust-awg-engine-2-1-2",
   "cmd": "cargo test --locked -p n2s-awg-engine --test uapi",
-  "base_rev": "7b9a00261aad400325c31f64a76abbbdc411cdbe",
-  "head_rev": "7b9a00261aad400325c31f64a76abbbdc411cdbe",
+  "base_rev": "955215138a81b03a1e84816ae61fde8d2a96f55b",
+  "head_rev": "f011cd21b4f3b915afca90d435cc02abbe0aa61c",
   "red_rc": 101,
   "green_rc": 0,
   "red_failed": true,
@@ -10,5 +10,6 @@
   "red_log_tail": "error: no test target named `uapi` in `n2s-awg-engine` package\n",
   "green_log_tail": "test set_with_peer_round_trips ... ok\ntest unknown_command_errors ... ok\n\ntest result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
   "weak": null,
-  "generated_at": "2026-12-28T02:56:33Z"
+  "self_review": "allowed_paths: только файлы задачи 2.1.2 (rust/awg-engine/src/{tun,uapi,lib}.rs, tests/uapi.rs, Cargo.toml, CHANGELOG, openspec/tasks.md, evidence, lessons); тесты red→green через --test uapi (не фильтр имени); CHANGELOG запись есть; секретов нет; legacy-Go не тронут; clippy/fmt пройдены.",
+  "generated_at": "2026-12-28T03:15:28Z"
 }

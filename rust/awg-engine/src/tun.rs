@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
 
-use libc::{c_int, c_ulong, ioctl, IFNAMSIZ, IFF_NO_PI, IFF_TUN, TUNSETIFF};
+use libc::{c_int, c_ulong, ioctl, IFF_NO_PI, IFF_TUN, IFNAMSIZ, TUNSETIFF};
 
 /// Открытое TUN-устройство.
 pub struct TunDevice {

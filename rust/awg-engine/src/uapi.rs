@@ -265,7 +265,10 @@ mod tests {
                 allowed_ips: vec!["0.0.0.0/0".to_string(), "::/0".to_string()],
             }),
         };
-        assert_eq!(round_trip(&UapiCommand::Set(set.clone())), UapiCommand::Set(set));
+        assert_eq!(
+            round_trip(&UapiCommand::Set(set.clone())),
+            UapiCommand::Set(set)
+        );
     }
 
     #[test]
@@ -301,7 +304,10 @@ mod tests {
                 assert!(set.replace_peers);
                 assert!(set.replace_allowed_ips);
                 let p = set.peer.unwrap();
-                assert_eq!(p.public_key.as_deref(), Some("1111111111111111111111111111111111111111111111111111111111111111"));
+                assert_eq!(
+                    p.public_key.as_deref(),
+                    Some("1111111111111111111111111111111111111111111111111111111111111111")
+                );
                 assert_eq!(p.endpoint.as_deref(), Some("192.0.2.1:51820"));
                 assert_eq!(p.allowed_ips, vec!["0.0.0.0/0", "::/0"]);
             }

@@ -856,6 +856,7 @@ pub async fn restore(state: &Shared) {
     });
 }
 pub async fn shutdown(state: &Shared) {
+    crate::doctor::shutdown(state);
     let s = state.clone();
     if let Err(e) = blocking(move || s.awg_runtime.shutdown_clients()).await {
         state

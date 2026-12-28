@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-1-7-2",
+  "cmd": "cargo test -p nfqws2-strategy doctor_start_stop_cycle 2>&1 | grep -c \"test result: ok. 1 passed\"",
+  "base_rev": "7b9a00261aad400325c31f64a76abbbdc411cdbe",
+  "head_rev": "4c5c97a88c31e4d85ac8b37063891d262e2848c8",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "0\n",
+  "green_log_tail": "1\n",
+  "weak": null,
+  "generated_at": "2026-12-28T02:56:01Z",
+  "self_review": "границы allowed_paths соблюдены, тест doctor_start_stop_cycle red→green, CHANGELOG обновлён, секретов нет, legacy-Go не тронут"
+}

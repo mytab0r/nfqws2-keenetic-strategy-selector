@@ -1023,7 +1023,12 @@ impl Bound {
                 None => UdpSocket::bind(tcp.local_addr()?).await,
             };
             match udp_result {
-                Ok(udp) => return Ok(Self { udp: Arc::new(udp), tcp }),
+                Ok(udp) => {
+                    return Ok(Self {
+                        udp: Arc::new(udp),
+                        tcp,
+                    })
+                }
                 Err(e)
                     if addr.port() == 0
                         && e.kind() == io::ErrorKind::AddrInUse
@@ -1039,7 +1044,10 @@ impl Bound {
         }
     }
 
-    fn inject_bind_conflict(addr: SocketAddr, attempts: &mut usize) -> Option<io::Result<UdpSocket>> {
+    fn inject_bind_conflict(
+        addr: SocketAddr,
+        attempts: &mut usize,
+    ) -> Option<io::Result<UdpSocket>> {
         if addr.port() != 0 || *attempts != 0 {
             return None;
         }

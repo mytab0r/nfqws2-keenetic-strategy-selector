@@ -40,7 +40,7 @@
       (конфиг), имя интерфейса, UAPI-сокет в изолированном каталоге движка;
       проверка: `cargo build -p n2s-awg-engine` и
       `target/debug/n2s-awg-engine --help` с кодом 0.
-- [ ] 2.1.2 `src/tun.rs` + `src/uapi.rs`: TUN-устройство, UAPI-сокет в
+- [x] 2.1.2 `src/tun.rs` + `src/uapi.rs`: TUN-устройство, UAPI-сокет в
       изолированном каталоге, протокол `get`/`set`/`listen_port`/`fwmark`;
       проверка: unit-тесты парсера/сериализатора UAPI на фикстурах
       `amneziawg-go` (`rust/awg-engine/tests/uapi.rs`).

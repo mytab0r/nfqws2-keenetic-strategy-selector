@@ -1,0 +1,15 @@
+{
+  "task": "mihomo-ui-4-2-1",
+  "cmd": "npm --prefix frontend test -- --run 2>&1 | tee /dev/stderr | grep -q \"MihomoContent renders loading state\"",
+  "base_rev": "b02d46d6b1dab6d508556daeb7593c5d90f9184a",
+  "head_rev": "ac3b1461700425bbf6d6df616604a2cecb88af40",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    at ModuleJob._link (node:internal/modules/esm/module_job:182:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.23.5\n",
+  "green_log_tail": "  ---\n  duration_ms: 0.731785\n  type: 'test'\n  ...\n# Subtest: MihomoContent renders error state with retry button\n",
+  "weak": null,
+  "generated_at": "2026-12-28T00:34:08Z",
+  "self_review": "перепроверено: usePoll вызывается на верхнем уровне (фикс Invalid hook call), api() вместо fetch, импорты Spinner/Toast, тексты состояний не раскрывают секретов, тесты 366/366, tsc --noEmit чистый"
+}

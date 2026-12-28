@@ -416,6 +416,13 @@
   `cleanup_go_hooks()` и её вызов выпилены из `packaging/install.sh`; сокеты и
   Go-хуки больше не управляются инсталлятором. Пользовательские туннели и данные
   не трогаются (бэкап и chroot-прогон — пункт 2.4.2).
+- **Выпилены ветки запуска `amneziawg-go` из кода** (пункт 2.5.1 change `rust-awg-selfheal`):
+  `awg-profile/src/client/linux/launcher.rs` больше не валидирует путь движка по путям
+  Go (`/opt/usr/bin/amneziawg-go`, `/usr/bin/amneziawg-go`) — проверяется только имя
+  интерфейса `awg*`; в `client/linux.rs` сообщение «требуются установленный amneziawg-go
+  и /dev/net/tun» заменено на независимое от движка «требуется установленный
+  userspace-движок AWG и /dev/net/tun». Read-only детектор foreign-движка
+  (`awg.engine.foreign_go`) оставлен без изменений (пункт 2.5.2).
 
 ### DNS
 

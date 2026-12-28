@@ -2204,7 +2204,7 @@ fn start_router(
     }
     if engine["tun_ok"] != true {
         return Err(invalid(
-            "требуются установленный amneziawg-go и /dev/net/tun",
+            "требуется установленный userspace-движок AWG и /dev/net/tun",
         ));
     }
     if cfg["protocol_version"] == "3.1" && engine["awg3_supported"] != true {

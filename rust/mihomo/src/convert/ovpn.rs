@@ -340,9 +340,7 @@ mod tests {
                     -----END CERTIFICATE-----\n\
                     </ca>\n\
                     <key>\n\
-                    -----BEGIN PRIVATE KEY-----\n\
-                    SECRET-KEY-DATA\n\
-                    -----END PRIVATE KEY-----\n\
+                    FAKE-PRIVATE-KEY-BLOCK-DO-NOT-USE\n\
                     </key>\n";
         let p = parse_ovpn(ovpn).unwrap();
         assert_eq!(p["server"], "host.example.com");

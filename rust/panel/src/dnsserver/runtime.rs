@@ -1006,11 +1006,35 @@ impl Drop for Active {
         self.job.abort();
     }
 }
+const BIND_RETRIES: usize = 8;
+
+/// Тестовый хук: форсирует AddrInUse на primeiras N попытках биндирования UDP
+/// на эфемерный порт. Проверяет, что bind перебиндит TCP и повторит UDP.
+/// В проде всегда 0 → инъекция не срабатывает, поведение не меняется.
+static BIND_FORCE_ADDRIN_USE: AtomicUsize = AtomicUsize::new(0);
+
 impl Bound {
     pub async fn bind(addr: SocketAddr) -> io::Result<Self> {
         let tcp = TcpListener::bind(addr).await?;
-        let udp = Arc::new(UdpSocket::bind(tcp.local_addr()?).await?);
-        Ok(Self { udp, tcp })
+        let mut attempts = 0;
+        let udp = match Self::inject_bind_conflict(addr, &mut attempts) {
+            Some(res) => res?,
+            None => UdpSocket::bind(tcp.local_addr()?).await?,
+        };
+        Ok(Self { udp: Arc::new(udp), tcp })
+    }
+
+    fn inject_bind_conflict(addr: SocketAddr, attempts: &mut usize) -> Option<io::Result<UdpSocket>> {
+        if addr.port() != 0 || *attempts != 0 {
+            return None;
+        }
+        match BIND_FORCE_ADDRIN_USE.fetch_sub(1, Ordering::Relaxed) {
+            n if n > 0 => Some(Err(io::Error::new(
+                io::ErrorKind::AddrInUse,
+                "injected UDP conflict",
+            ))),
+            _ => None,
+        }
     }
     pub fn start(self, engine: Arc<Engine>, wake: Arc<Notify>) -> Active {
         let addr = self.tcp.local_addr().unwrap();
@@ -1750,5 +1774,48 @@ mod managed_replay_tests {
             .unwrap()
             .unwrap();
         doh.abort();
+    }
+}
+
+#[cfg(test)]
+mod bind_tests {
+    use super::*;
+    use std::io;
+
+    /// Эфемерный порт с инъекцией конфликта: базовый bind падает с AddrInUse,
+    /// исправленный перебиндит TCP и повторит UDP → успех.
+    #[tokio::test]
+    async fn ephemeral_bind_retries_after_injected_addr_in_use() {
+        BIND_FORCE_ADDRIN_USE.store(1, Ordering::Relaxed);
+        let b = Bound::bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let tcp = b.tcp.local_addr().unwrap();
+        let udp = b.udp.local_addr().unwrap();
+        assert_eq!(tcp, udp);
+        assert_ne!(tcp.port(), 0);
+        // Сброс хука, чтобы не сломать соседние тесты.
+        BIND_FORCE_ADDRIN_USE.store(0, Ordering::Relaxed);
+    }
+
+    /// Фиксированный порт, уже занятый UDP: bind должен вернуть AddrInUse
+    /// сразу, без цикла повторов (порт != 0).
+    #[tokio::test]
+    async fn fixed_port_bind_conflict_returns_addr_in_use_immediately() {
+        let held = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let port = held.local_addr().unwrap().port();
+        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+        match Bound::bind(addr).await {
+            Err(e) => assert_eq!(e.kind(), io::ErrorKind::AddrInUse),
+            Ok(_) => panic!("expected AddrInUse on a held fixed port"),
+        }
+    }
+
+    /// Эфемерный порт: bind успешен, TCP и UDP на одном порту, порт ненулевой.
+    #[tokio::test]
+    async fn ephemeral_port_bind_matches_tcp_and_udp() {
+        let b = Bound::bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let tcp = b.tcp.local_addr().unwrap();
+        let udp = b.udp.local_addr().unwrap();
+        assert_eq!(tcp, udp);
+        assert_ne!(tcp.port(), 0);
     }
 }

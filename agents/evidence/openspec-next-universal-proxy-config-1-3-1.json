@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-3-1",
+  "cmd": "cd rust && cargo test -p nfqws2-mihomo wg_conf wg_uri --lib",
+  "base_rev": "e3139e587bf8ab1373c6816818ad72dcafd3bd9e",
+  "head_rev": "e3139e587bf8ab1373c6816818ad72dcafd3bd9e",
+  "red_rc": 1,
+  "green_rc": 1,
+  "red_failed": true,
+  "green_passed": false,
+  "red_log_tail": "error: unexpected argument 'wg_uri' found\n\nUsage: cargo test [OPTIONS] [TESTNAME] [-- [ARGS]...]\n\nFor more information, try '--help'.\n",
+  "green_log_tail": "error: unexpected argument 'wg_uri' found\n\nUsage: cargo test [OPTIONS] [TESTNAME] [-- [ARGS]...]\n\nFor more information, try '--help'.\n",
+  "weak": "логи красного и зелёного совпадают — тест не зависит от фикса",
+  "generated_at": "2026-12-28T10:03:14Z",
+  "self_review": "пока не готово (идёт компиляция)"
+}

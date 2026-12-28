@@ -9,6 +9,16 @@
 //!
 //! Секретные значения не выводятся в текст ошибок — только имя ключа/правило.
 
+//! Sub-modules (change 1.3.1):
+//!   - `wg_conf` — WG/AWG `.conf` → `type: wireguard` proxy.
+//!   - `wg_uri` — `wg://`/`wireguard://`/`awg://` URI → `type: wireguard` proxy.
+
+pub mod wg_conf;
+pub mod wg_uri;
+
+pub use wg_conf::{parse_wg_conf, WgConfError};
+pub use wg_uri::{parse_wg_uri, WgUriError};
+
 use serde_json::{Map, Value};
 use std::io::{self, Read};
 

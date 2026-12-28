@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-2-2-2",
+  "cmd": "cargo test -p n2s-awg-engine --test transport",
+  "base_rev": "ac74282ce0cb5fd8e39d20fd8cc15c6a114c5299",
+  "head_rev": "8bf4453edb4ae8bbe1aa6ab3fe41cab0048bb7f8",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "error: no test target named `transport` in `n2s-awg-engine` package\nhelp: available test targets:\n    crypto\n    uapi\n    zeroize\n",
+  "green_log_tail": "\nrunning 3 tests\ntest transport_timers_track_activity ... ok\ntest transport_peer_timers_default_and_events ... ok\ntest handshake_then_ping_echo ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s\n     Running tests/transport.rs (target/debug/build/n2s-awg-engine/f6e5fd4db4315252/out/transport-f6e5fd4db4315252)\n",
+  "weak": null,
+  "generated_at": "2026-12-28T13:50:53Z",
+  "self_review": "перепроверено: транспорт в rust/awg-engine/src/transport.rs реализует data-транспорт с таймерами handshake/rekey/keepalive и переотправкой; интеграционный тест transport проходит на ветке (3/3) и отсутствует на базе (red); секретов нет; формат AWG-пакетов не менялся."
+}

@@ -1,6 +1,6 @@
 # E-openspec-next-rust-awg-engine-2-2-2: автоматический прогон не прошёл проверку
 
-- **STATUS:** OPEN            <!-- OPEN | RESOLVED | REJECTED -->
+- **STATUS:** RESOLVED            <!-- OPEN | RESOLVED | REJECTED -->
 - **Дата:** 2026-12-28
 - **Кто поднял:** runner/verifier
 - **Связанная задача:** agents/tasks/openspec-next-rust-awg-engine-2-2-2.md

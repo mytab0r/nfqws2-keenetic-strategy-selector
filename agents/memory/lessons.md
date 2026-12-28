@@ -58,6 +58,12 @@
 - **Правило:** секретные значения хранятся в `SecretString` (`zeroize.rs`), `Debug`/`Display` выдают маску `***`, а `drop` затирает буфер нулями; значение раскрывается только через `expose_secret()` для передачи по протоколу.
 - **Проверка:** `cargo test -p n2s-awg-engine --test zeroize` (ключ не в Debug-выводе, протокол whole) + `cargo clippy -p n2s-awg-engine --all-targets -- -D warnings`.
 
+## L-008 Отсутствие артефакта Rust-движка — явная ошибка со ссылкой на сборку
+- **Область:** rust,awg-profile,awg-engine
+- **Наблюдение:** 2026-12-28 отсутствие бинарника `n2s-awg-engine` давало неинформативный `engine_unavailable_text` («нужен kmod-amneziawg или awgtun-cli»), а не отсылку к сборке под архитектуру; пользователь не мог понять, какую именно артефактную версию нужно собрать.
+- **Правило:** когда userspace-движок выбран, но артефакта нет на диске, ошибка называет архитектуру и константу `ENGINE_BIN` (`n2s-awg-engine`) и предлагает собрать выпуск для этой архитектуры; Runner не вызывается (фальшивых команд нет).
+- **Проверка:** unit-тест `missing_artifact_reports_build_for_architecture` с mock `Runner` + `cargo clippy -p nfqws2-awg-profile --all-targets -- -D warnings`.
+
 ## L-006 Автономный конвейер обязан иметь предел траты и dead-man switch
 - **Область:** agents,pipeline,cost
 - **Наблюдение:** 2026-12-20 первый запуск `claude -p` на тривиальный запрос стоил

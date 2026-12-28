@@ -74,6 +74,7 @@
   `snow::TransportState`) и `PeerTimers` (handshake/rekey/keepalive, счётчик
   переотправок). Проверка: loopback-тест двух экземпляров движка
   (handshake + ping-эхо) в `rust/awg-engine/tests/transport.rs`.
+- **Ошибка при отсутствии артефакта** (пункт 2.3.2 change `rust-awg-engine`): отсутствие бинарника `n2s-awg-engine` даёт явную ошибку «движок недоступен для <арка>: артефакт n2s-awg-engine отсутствует, соберите выпуск для архитектуры <арка>» вместо пустого fallback; покрыто unit-тестом отказа `missing_artifact_reports_build_for_architecture` с mock `Runner`.
 
 ### Инфраструктура
 

@@ -10,5 +10,6 @@
   "red_log_tail": "error: no test target named `preflight_engine_present` in `nfqws2-awg-profile` package\nhelp: available test targets:\n    missing_artifact\n    native_engine_not_started\n",
   "green_log_tail": "test preflight_engine_absent_reports_none ... ok\ntest preflight_engine_present_reports_rust_userspace ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
   "weak": null,
-  "generated_at": "2026-12-28T22:39:18Z"
+  "generated_at": "2026-12-28T22:39:18Z",
+  "self_review": "Перепроверено: кросс-сборка n2s-awg-engine под aarch64/armv7/mipsel в .github/workflows/compact.yml с ELF-check; build-rust-compact.sh передаёт --awg-engine в build-compact-feed.py с проверкой SHA256 по арке и ELF; preflight-тест на наличии/отсутствии бинаря проходит; python3 scripts/test-compact-feed.py — 32 OK; поправлен тип req в ioctl(TUNSETIFF) для musl-таргетов; scripts/agent/check.sh полный — зелёный."
 }

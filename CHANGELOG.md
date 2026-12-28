@@ -57,6 +57,15 @@
   совместимым с `amneziawg-go` (`listen_port` не эмитится в `set=1`, см. задачу 5.1);
   `src/tun.rs` создаёт `/dev/net/tun` через `ioctl(TUNSETIFF)` и отдаёт имя
   интерфейса; unit-тесты фикстур `amneziawg-go` в `rust/awg-engine/tests/uapi.rs`.
+- **Handshake Noise IKpsk2 + обфускация AWG** (пункт 2.2.1 change `rust-awg-engine`):
+  `src/crypto.rs` реализует handshake Noise IKpsk2 через крейт `snow` (25519 +
+  ChaChaPoly + BLAKE2s) с preshared-ключом на позиции 2 и обфускацию AWG
+  (Jc/Jmin/Jmax/S1/S2/H1–H4): магические заголовки, junk-пакеты и padding
+  handshake-пакетов. Вся криптография — через проверенные крейты
+  (`snow`, `blake2`, `x25519-dalek`), самописной криптографии нет. Ключи не
+  логируются (`SecretString` с маской `***`). Проверка: unit-тесты
+  `rust/awg-engine/tests/crypto.rs` на тестовых векторах KDF/обфускации и
+  сквозном handshake IKpsk2.
 
 ### Инфраструктура
 
@@ -78,8 +87,7 @@
 - **UI doctor: карточка «Состояние» в разделе «Система»** (пункт 1.8 change `rust-awg-selfheal`): показывает находки `GET /api/system/doctor` с severity/outcome, кнопку «Исправить» только для `auto`-проверок, подтверждение перед лечением (`POST /api/system/doctor/apply`), состояния загрузки, пустого и ошибки. Ручные проверки отображаются без кнопки.
 
 - **Doctor: ручные лечения с отчётом** (пункт 1.5 change `rust-awg-selfheal`):
-  `awg.rules.orphan_route` удаляет осиротевшие fwmark-правила/таблицы;
-  `nfqws.go_hooks` переносит Go-хуки в `var/quarantine/`; `awg.address.foreign_owner`,
+  `awg.rules.orphan_route` удаляет осиротевшие fwmark-правила/таблицы;  `nfqws.go_hooks` переносит Go-хуки в `var/quarantine/`; `awg.address.foreign_owner`,
   `panel.duplicate`, `awg.active_id.dangling` выдают отчёт с рекомендацией. Без
   `confirm` лечение не выполняется (`manual`), с `confirm` — журнал в
   `var/doctor/journal.jsonl`.
@@ -418,6 +426,13 @@
   `cleanup_go_hooks()` и её вызов выпилены из `packaging/install.sh`; сокеты и
   Go-хуки больше не управляются инсталлятором. Пользовательские туннели и данные
   не трогаются (бэкап и chroot-прогон — пункт 2.4.2).
+- **Выпилены ветки запуска `amneziawg-go` из кода** (пункт 2.5.1 change `rust-awg-selfheal`):
+  `awg-profile/src/client/linux/launcher.rs` больше не валидирует путь движка по путям
+  Go (`/opt/usr/bin/amneziawg-go`, `/usr/bin/amneziawg-go`) — проверяется только имя
+  интерфейса `awg*`; в `client/linux.rs` сообщение «требуются установленный amneziawg-go
+  и /dev/net/tun» заменено на независимое от движка «требуется установленный
+  userspace-движок AWG и /dev/net/tun». Read-only детектор foreign-движка
+  (`awg.engine.foreign_go`) оставлен без изменений (пункт 2.5.2).
 
 ### DNS
 

@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-2-4-2",
+  "cmd": "cd packaging && sh test-uninstall-pre-rust-backup.sh",
+  "base_rev": "e3139e587bf8ab1373c6816818ad72dcafd3bd9e",
+  "head_rev": "c043f435fdee21050d86e4172db58b6f7b0aeb88",
+  "red_rc": 2,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "sh: 0: cannot open test-uninstall-pre-rust-backup.sh: No such file\n",
+  "green_log_tail": "uninstall pre-rust backup: passed\n",
+  "weak": null,
+  "generated_at": "2026-12-28T09:31:48Z",
+  "self_review": "Границы: бэкап касается только сервисных файлов (init, bin, pid, log, .compact-*), DATA и пользовательские данные не входят (проверено на отсутствие в бэкапе и нетроганность). Тест: два прогона (с и без существующего файла), проверка имени каталога pre-rust-<ts>, N2S_PRE_RUST_ROOT переопределяет /opt/root. Контракты: C4 sh -n, C14/C16 нет секретов/роутерных данных. Секреты: нет."
+}

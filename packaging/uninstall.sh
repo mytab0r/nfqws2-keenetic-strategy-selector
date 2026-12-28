@@ -31,6 +31,10 @@ else
   ENGINE_CONF=/opt/etc/nfqws2
 fi
 
+# Куда складываем пре-Rust артефакты сервиса перед удалением (переопределяется
+# тестами через N2S_PRE_RUST_ROOT; пользовательские данные в DATA не входят).
+PRE_RUST_ROOT="${N2S_PRE_RUST_ROOT:-/opt/root}"
+
 remove_compact=0
 active_compact=0
 if [ "$(readlink "$BIN" 2>/dev/null)" = "$compact_dir/n2s-compact" ]; then
@@ -188,6 +192,26 @@ fi
 if [ "$PLATFORM" = openwrt ]; then
   "$INIT" disable 2>/dev/null || true
 fi
+# Бэкап пре-Rust артефактов сервиса перед удалением: бинари, init-скрипт и
+# компректные артефакты, оставившиеся от Go-установки. Пользовательские данные
+# в DATA не трогаются (ни при сохранении, ни при удалении).
+pre_rust_backup() {
+  ts=$(date -u +%Y%m%d-%H%M%S)
+  PRE_RUST_ROOT="${PRE_RUST_ROOT:-${N2S_PRE_RUST_ROOT:-/opt/root}}"
+  backup_dir="$PRE_RUST_ROOT/pre-rust-$ts"
+  mkdir -p "$backup_dir" || { say "cannot create backup dir $backup_dir"; return 1; }
+  for f in "$INIT" "$BIN" "$OLD_BIN" "$PIDFILE" "$LOGFILE" "${LOGFILE}.proxy"; do
+    [ -e "$f" ] && cp -p "$f" "$backup_dir/" 2>/dev/null || true
+  done
+  if [ "$active_compact" = 1 ]; then
+    for f in "$compact_dir/.compact-repair" "$compact_dir/.compact-previous"; do
+      [ -e "$f" ] && cp -p "$f" "$backup_dir/" 2>/dev/null || true
+    done
+  fi
+  say "pre-rust backup saved to $backup_dir"
+}
+
+pre_rust_backup || exit 1
 rm -f "$INIT" "$BIN" "$OLD_BIN" "$PIDFILE" "$LOGFILE" "${LOGFILE}.proxy"
 # Leave the NFQWS2 package, vendor helper, configs and user lists intact.
 remove_bypass_init_hook || true

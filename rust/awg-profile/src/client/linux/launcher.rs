@@ -75,17 +75,14 @@ pub(super) fn spawn(engine: &Path, iface: &str) -> io::Result<Launch> {
 }
 
 pub fn run_launcher(engine: &Path, iface: &str) -> io::Result<()> {
-    if ![
-        Path::new("/opt/usr/bin/amneziawg-go"),
-        Path::new("/usr/bin/amneziawg-go"),
-    ]
-    .contains(&engine)
-        || iface.len() >= libc::IFNAMSIZ
+    // amneziawg-go больше не поддерживается — движок не ограничивается путями Go;
+    // проверяется только имя интерфейса, сам бинарник передаётся вызывающей стороной.
+    if iface.len() >= libc::IFNAMSIZ
         || !iface
             .strip_prefix("awg")
             .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     {
-        return Err(invalid("неверный движок или интерфейс AWG"));
+        return Err(invalid("неверный интерфейс AWG"));
     }
     let mut channel = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
     // SO_PEERCRED on a socketpair records its creator. Only the parent panel
@@ -173,17 +170,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nwg_never_launches_userspace_engine() {
+    fn nwg_interface_is_rejected_without_go_path_check() {
+        // amneziawg-go больше не валидируется по пути — отказ вызывается только
+        // именем интерфейса, а не семейством движка.
         let engine = Path::new("/opt/usr/bin/amneziawg-go");
         let refused = run_launcher(engine, "nwg9").unwrap_err();
-        assert_eq!(refused.to_string(), "неверный движок или интерфейс AWG");
-        // An awg* name passes validation and fails later on the inherited channel,
-        // proving the refusal above is the interface family, not the engine path.
+        assert_eq!(refused.to_string(), "неверный интерфейс AWG");
+        // awg* проходит валидацию имени и падает позже на унаследованном канале.
         let passed_validation = run_launcher(engine, "awg9").unwrap_err();
-        assert_ne!(
-            passed_validation.to_string(),
-            "неверный движок или интерфейс AWG"
-        );
+        assert_ne!(passed_validation.to_string(), "неверный интерфейс AWG");
     }
 
     #[test]

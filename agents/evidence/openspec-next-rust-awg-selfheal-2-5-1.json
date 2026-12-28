@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-2-5-1",
+  "cmd": "cd rust && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target-fix397 CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked -p nfqws2-awg-profile --lib nwg_interface_is_rejected_without_go_path_check 2>&1 | tee /dev/stderr | grep -q \"1 passed\"",
+  "base_rev": "8af7504edf45088b8564662da40c5e8c647e0fc5",
+  "head_rev": "ddf3eeddcf73576ea7834a7a3586ad973ba14ba7",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "   Compiling nfqws2-awg-profile v0.1.0 (/tmp/rg-base-sNRwM3/rust/awg-profile)\nerror: could not compile `nfqws2-awg-profile` (lib test)\n\nCaused by:\n  process didn't exit successfully: `/root/.rustup/toolchains/nightly-2026-07-10-x86_64-unknown-linux-gnu/bin/rustc --crate-name nfqws2_awg_profile --edition=2021 rust/awg-profile/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,",
+  "green_log_tail": "running 1 test\ntest client::linux::launcher::tests::nwg_interface_is_rejected_without_go_path_check ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 377 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T11:26:17Z",
+  "self_review": "Проверено: launcher.rs больше не валидирует пути Go (осталась только проверка имени интерфейса awg*), тест nwg_interface_is_rejected_without_go_path_check зелёный (1 passed); client/linux.rs message про amneziawg-go заменён на независимое от движка. red→green подтверждён скриптом. Не проверено: полный рабочий прогон всех тестов workspace (запускался только --lib клиента/launcher), check.sh полный, review.py, read-only детектор 2.5.2 не троган (вне scope), сборка compact-фида, живой роутер, Go-код не редактировался. Риски: soft_limit/terminate в launcher.rs больше не используются Go-специфично, но функция soft_limit остаётся в linux.rs (используется ailleurs) — не удалена, чтобы не ломать других вызывающих."
+}

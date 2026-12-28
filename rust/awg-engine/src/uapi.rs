@@ -10,6 +10,8 @@
 
 use std::fmt;
 
+use crate::zeroize::SecretString;
+
 /// Команда UAPI, отправляемая движку.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UapiCommand {
@@ -22,7 +24,7 @@ pub enum UapiCommand {
 /// Тело команды `set=1`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UapiSet {
-    pub private_key: Option<String>,
+    pub private_key: Option<SecretString>,
     pub public_key: Option<String>,
     pub fwmark: Option<u32>,
     pub replace_peers: bool,
@@ -34,7 +36,7 @@ pub struct UapiSet {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UapiPeer {
     pub public_key: Option<String>,
-    pub preshared_key: Option<String>,
+    pub preshared_key: Option<SecretString>,
     pub endpoint: Option<String>,
     pub persistent_keepalive_interval: Option<u32>,
     pub allowed_ips: Vec<String>,
@@ -70,7 +72,7 @@ pub fn render(command: &UapiCommand) -> String {
 fn render_set(f: &mut fmt::Formatter<'_>, set: &UapiSet) -> fmt::Result {
     writeln!(f, "set=1")?;
     if let Some(k) = &set.private_key {
-        writeln!(f, "private_key={k}")?;
+        writeln!(f, "private_key={}", k.as_str())?;
     }
     if let Some(k) = &set.public_key {
         writeln!(f, "public_key={k}")?;
@@ -89,7 +91,7 @@ fn render_set(f: &mut fmt::Formatter<'_>, set: &UapiSet) -> fmt::Result {
             writeln!(f, "public_key={k}")?;
         }
         if let Some(k) = &p.preshared_key {
-            writeln!(f, "preshared_key={k}")?;
+            writeln!(f, "preshared_key={}", k.as_str())?;
         }
         if let Some(e) = &p.endpoint {
             writeln!(f, "endpoint={e}")?;
@@ -158,7 +160,7 @@ pub fn parse(input: &str) -> Result<UapiCommand, String> {
                 }
                 let (k, v) = split_kv(line)?;
                 match k {
-                    "private_key" => set.private_key = Some(v.to_string()),
+                    "private_key" => set.private_key = Some(SecretString::new(v)),
                     "public_key" => {
                         if in_peer {
                             peer.public_key = Some(v.to_string());
@@ -178,7 +180,7 @@ pub fn parse(input: &str) -> Result<UapiCommand, String> {
                         set.replace_allowed_ips = v == "true";
                         in_peer = true;
                     }
-                    "preshared_key" => peer.preshared_key = Some(v.to_string()),
+                    "preshared_key" => peer.preshared_key = Some(SecretString::new(v)),
                     "endpoint" => peer.endpoint = Some(v.to_string()),
                     "persistent_keepalive_interval" => {
                         peer.persistent_keepalive_interval = Some(parse_u32(v)?)
@@ -252,14 +254,14 @@ mod tests {
     #[test]
     fn set_round_trips() {
         let set = UapiSet {
-            private_key: Some("aabb".to_string()),
+            private_key: Some(SecretString::new("aabb")),
             public_key: Some("ccdd".to_string()),
             fwmark: Some(2684354567),
             replace_peers: true,
             replace_allowed_ips: true,
             peer: Some(UapiPeer {
                 public_key: Some("eeff".to_string()),
-                preshared_key: Some("1122".to_string()),
+                preshared_key: Some(SecretString::new("1122")),
                 endpoint: Some("192.0.2.1:51820".to_string()),
                 persistent_keepalive_interval: Some(25),
                 allowed_ips: vec!["0.0.0.0/0".to_string(), "::/0".to_string()],
@@ -310,6 +312,14 @@ mod tests {
                 );
                 assert_eq!(p.endpoint.as_deref(), Some("192.0.2.1:51820"));
                 assert_eq!(p.allowed_ips, vec!["0.0.0.0/0", "::/0"]);
+                assert_eq!(
+                    set.private_key.as_ref().map(|k| k.as_str()),
+                    Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                );
+                assert_eq!(
+                    p.preshared_key.as_ref().map(|k| k.as_str()),
+                    Some("2222222222222222222222222222222222222222222222222222222222222222")
+                );
             }
             other => panic!("expected Set, got {other:?}"),
         }

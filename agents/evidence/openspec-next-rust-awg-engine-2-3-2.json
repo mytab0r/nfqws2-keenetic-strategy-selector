@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-2-3-2",
+  "cmd": "cargo test -p nfqws2-awg-profile --test missing_artifact",
+  "base_rev": "f02f96a195768bd3daf20b8e82dae10a8bbc4d11",
+  "head_rev": "ff801a5183d1228c083d9cee838f9e0b78553db8",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "error: no test target named `missing_artifact` in `nfqws2-awg-profile` package\n",
+  "green_log_tail": "running 1 test\ntest missing_artifact_reports_build_for_architecture ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T17:24:11Z",
+  "self_review": "Проверено: отсутствие бинарника n2s-awg-engine возвращает ошибку \"движок недоступен для <арка>: артефакт n2s-awg-engine отсутствует, соберите выпуск для архитектуры <арка>\", Runner не вызывается (пустой набор вызовов), тест проходит с фиксом и не существует на базе (rc=101). Полный check.sh зелёный, fmt/clippy OK."
+}

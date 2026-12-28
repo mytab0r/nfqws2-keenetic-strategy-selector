@@ -2147,8 +2147,8 @@ pub(super) fn start(
 }
 
 /// Testable variant of [`start`] accepting the runner used for the native path.
-#[allow(clippy::too_many_arguments)]
-fn start_router(
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn start_router(
     runtime: &Runtime,
     mut spec: Spec,
     wan: &[String],
@@ -2199,6 +2199,12 @@ fn start_router(
     if userspace_pos.is_none() {
         if firmware_ordered && firmware_capable {
             return Err(kernel_unsupported_error(&runtime.root, &System));
+        }
+        if engine["installed"] != true {
+            let arch = std::env::consts::ARCH;
+            return Err(invalid(&format!(
+                "движок недоступен для {arch}: артефакт n2s-awg-engine отсутствует, соберите выпуск для архитектуры {arch}"
+            )));
         }
         return Err(invalid(&engine_unavailable_text()));
     }
@@ -3340,6 +3346,40 @@ mod tests {
             )
             .unwrap_err();
             assert_eq!(error.to_string(), message);
+        }
+
+        #[test]
+        fn missing_artifact_reports_build_for_architecture() {
+            let root = tempfile::tempdir().unwrap();
+            fs::create_dir_all(root.path().join("proc/sys/kernel")).unwrap();
+            fs::write(
+                root.path().join("proc/version"),
+                "Linux version 6.6.144 (openwrt@builder) #1 SMP\n",
+            )
+            .unwrap();
+            fs::write(
+                root.path().join("proc/modules"),
+                "xt_other 12345 0 - Live 0x00000000\n",
+            )
+            .unwrap();
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
+            let (mock, calls) = KernelMock::new(vec![], vec![]);
+            let error =
+                match start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db) {
+                    Err(error) => error,
+                    Ok(_) => panic!("expected engine-unavailable error"),
+                };
+            let message = error.to_string();
+            let arch = std::env::consts::ARCH;
+            assert!(message.contains("движок недоступен"), "{message}");
+            assert!(
+                message.contains("артефакт n2s-awg-engine отсутствует"),
+                "{message}"
+            );
+            assert!(message.contains(arch), "{message}");
+            assert!(calls.lock().unwrap().is_empty(), "{calls:?}");
         }
 
         #[test]

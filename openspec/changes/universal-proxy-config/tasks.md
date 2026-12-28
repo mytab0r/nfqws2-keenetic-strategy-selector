@@ -9,8 +9,9 @@
       Сделано: `rust/mihomo/src/convert/mod.rs` (лимит 2 MiB, глубина 32, алиасы/анкоры запрещены), `POST /api/mihomo/import` (разбор → валидация `mihomo -t` → атомарная запись, предпросмотр имён/типов без секретов); тесты `convert::tests` (11) и `mihomo::tests::mihomo_import_*` (валидный YAML, битый YAML, алиас).
 - [x] 1.3.1 WG/AWG `.conf` и `wg://`/`wireguard://`/`awg://` → `type: wireguard` с `amnezia-wg-option`; проверка версий AWG 1/2/3/3.1 и ошибок неподдерживаемых полей.
       Проверка: unit-тесты wg_conf (14) + wg_uri (12), red_green подтверждён (evidence). `mihomo -t` отложен — бинарник mihomo не установлен в окружении.
-- [ ] 1.4.1 URI-ссылки Shadowrocket (vless, trojan, ss, hysteria2, mieru), OpenVPN `.ovpn` и TrustTunnel `.vpn`/ссылка.
+- [x] 1.4.1 URI-ссылки Shadowrocket (vless, trojan, ss, hysteria2, mieru), OpenVPN `.ovpn` и TrustTunnel `.vpn`/ссылка.
       Проверка: позитивные/негативные фикстуры, секреты не в ошибках.
+      Сделано: `rust/mihomo/src/convert/{vless_uri,trojan_uri,ss_uri,hysteria2_uri,mieru_uri,ovpn,trusttunnel}.rs` — парсеры с белыми списками параметров, лимитами размера и защитой секретов в тексте ошибок; 47 unit-тестов (позитивные и негативные фикстуры для каждого формата).
 - [ ] 1.5.1 ZIP-импорт с лимитами файлов/размера и объединение узлов из нескольких файлов; политика конфликтов имён.
       Проверка: тесты merge, дублей, zip-бомбы.
 - [ ] 1.6.1 Подключить импорт/экспорт к UI mihomo (в рамках `mihomo-rust` 4.2): предпросмотр имён/типов без секретов, выбор файлов/архива/ссылки, конфликт имён, скачивание YAML.

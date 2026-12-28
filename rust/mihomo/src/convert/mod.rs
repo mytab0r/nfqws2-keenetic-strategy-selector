@@ -9,13 +9,34 @@
 //!
 //! Секретные значения не выводятся в текст ошибок — только имя ключа/правило.
 
-//! Sub-modules (change 1.3.1):
+//! Sub-modules (change 1.3.1 + 1.4.1):
 //!   - `wg_conf` — WG/AWG `.conf` → `type: wireguard` proxy.
 //!   - `wg_uri` — `wg://`/`wireguard://`/`awg://` URI → `type: wireguard` proxy.
+//!   - `vless_uri` — `vless://` URI → `type: vless` proxy.
+//!   - `trojan_uri` — `trojan://` URI → `type: trojan` proxy.
+//!   - `ss_uri` — `ss://` URI → `type: ss` proxy.
+//!   - `hysteria2_uri` — `hysteria2://` URI → `type: hysteria2` proxy.
+//!   - `mieru_uri` — `mieru://` URI → `type: mieru` proxy.
+//!   - `ovpn` — OpenVPN `.ovpn` → `type: openvpn` proxy.
+//!   - `trusttunnel` — TrustTunnel `.vpn` / `trusttunnel://` → `type: trusttunnel` proxy.
 
+pub mod hysteria2_uri;
+pub mod mieru_uri;
+pub mod ovpn;
+pub mod ss_uri;
+pub mod trojan_uri;
+pub mod trusttunnel;
+pub mod vless_uri;
 pub mod wg_conf;
 pub mod wg_uri;
 
+pub use hysteria2_uri::{parse_hysteria2_uri, Hysteria2Error};
+pub use mieru_uri::{parse_mieru_uri, MieruError};
+pub use ovpn::{parse_ovpn, OVPNError};
+pub use ss_uri::{parse_ss_uri, SsError};
+pub use trojan_uri::{parse_trojan_uri, TrojanError};
+pub use trusttunnel::{parse_trusttunnel_conf, parse_trusttunnel_uri, TrustTunnelError};
+pub use vless_uri::{parse_vless_uri, VlessError};
 pub use wg_conf::{parse_wg_conf, WgConfError};
 pub use wg_uri::{parse_wg_uri, WgUriError};
 

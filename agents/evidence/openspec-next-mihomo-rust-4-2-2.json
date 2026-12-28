@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-mihomo-rust-4-2-2",
+  "cmd": "cd frontend && npm test",
+  "base_rev": "7b9a00261aad400325c31f64a76abbbdc411cdbe",
+  "head_rev": "a8ac089b53bb54bf080392316fc2ac5590e47be1",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    at ModuleJob._link (node:internal/modules/esm/module_job:182:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.23.5\n",
+  "green_log_tail": "# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1443.324352\n",
+  "weak": null,
+  "generated_at": "2026-12-28T02:19:38Z",
+  "self_review": "red_failed/green_passed подтверждены: тесты открывают вкладку mihomo (пункт 4.2.2 change `mihomo-rust`), кнопка «Повторить» блокируется в busy-состояние до конца запроса (ui-checklist: busy control). red→green пройден (red_rc=1, green_rc=0). UI состояния loading/empty/error и кнопка busy покрыты тестами вкладки. Фокус/клавиатура busy-кнопки не проверены отдельно. Секреты: в тестах вкладки не используются (покрыты пунктами 4.1.x — mask_url). legacy-Go не тронут (только frontend + CHANGELOG + evidence). Браузерная проверка 4.2.2 (headless chromium, 375/768/1280) не выполнялась — puppeteer-core не установлен (node_modules отсутствует), chromium `/usr/bin/chromium` есть. Не выдумано."
+}

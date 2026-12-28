@@ -39,6 +39,11 @@
   userspace- crate `rust/awg-engine` с бинарником `n2s-awg-engine`, `-f/--config`,
   `--socket PATH` и позиционный аргумент имени интерфейса AmneziaWG; 0 зависимостей,
   только stdlib; `--help` rc=0; unit-тесты на разбор аргументов в `src/main.rs`.
+- **UAPI-протокол + TUN-устройство** (пункт 2.1.2 change `rust-awg-engine`): `src/uapi.rs`
+  с парсером/сериализатором команд `get=1`/`set=1`/`listen_port`/`fwmark`,
+  совместимым с `amneziawg-go` (`listen_port` не эмитится в `set=1`, см. задачу 5.1);
+  `src/tun.rs` создаёт `/dev/net/tun` через `ioctl(TUNSETIFF)` и отдаёт имя
+  интерфейса; unit-тесты фикстур `amneziawg-go` в `rust/awg-engine/tests/uapi.rs`.
 
 ### Инфраструктура
 

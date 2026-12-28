@@ -1,6 +1,8 @@
 use crate::http::{blocking, ApiError, ApiJson, Shared};
 use axum::{
     extract::{Path as AxumPath, State},
+    http::header,
+    response::{IntoResponse, Response},
     routing::{delete, get, post},
     Json, Router,
 };
@@ -17,8 +19,9 @@ use std::{
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/mihomo/status", get(status))
-        .route("/api/mihomo/config", get(config))
+        .route("/api/mihomo/config", get(config).post(config_replace))
         .route("/api/mihomo/apply", post(apply))
+        .route("/api/mihomo/export", get(export))
         .route(
             "/api/mihomo/subscriptions",
             get(list_subscriptions).post(save_subscriptions),
@@ -41,6 +44,73 @@ async fn config(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     })
     .await
 }
+
+/// Replace the mihomo config document with the provided MihomoState.
+/// Atomic write (config.yaml.tmp → config.yaml, mode 0600), validated via
+/// `mihomo -t -f`, secrets never echoed in errors.
+async fn config_replace(
+    State(s): State<Shared>,
+    ApiJson(state): ApiJson<MihomoState>,
+) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let data_dir = PathBuf::from(&s.config.data_dir);
+        let path = data_dir.join("mihomo/config.yaml");
+        let receipt: Option<Value> = std::fs::read(data_dir.join("mihomo/receipt.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        let controller = receipt
+            .as_ref()
+            .and_then(|r| r.get("controller"))
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "mihomo: control API не настроен (нет controller в mihomo/receipt.json)",
+                )
+            })?;
+        let binary = Binary::discover()
+            .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e.to_string()))?;
+        nfqws2_mihomo::deploy::apply_config(&binary.path, &data_dir, controller, &state)
+            .map_err(|e| {
+                let msg = e.to_string();
+                match e {
+                    nfqws2_mihomo::ApplyError::Validation(_) => {
+                        io::Error::new(io::ErrorKind::InvalidInput, msg)
+                    }
+                    _ => io::Error::other(msg),
+                }
+            })?;
+        Ok(Json(json!({
+            "ok": true,
+            "path": path.display().to_string(),
+        })))
+    })
+    .await
+}
+
+/// Export the mihomo config YAML as a downloadable file.
+async fn export(State(s): State<Shared>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let data_dir = PathBuf::from(&s.config.data_dir);
+        let path = data_dir.join("mihomo/config.yaml");
+        let yaml = std::fs::read_to_string(&path)
+            .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e.to_string()))?;
+        Ok((
+            [
+                (header::CONTENT_TYPE, "application/x-yaml"),
+                (
+                    header::CONTENT_DISPOSITION,
+                    "attachment; filename=\"mihomo.yaml\"",
+                ),
+            ],
+            yaml,
+        )
+            .into_response())
+    })
+    .await
+}
+
+/// Read the current mihomo state document from `<data>/mihomo/config.yaml`.
 
 #[derive(Serialize)]
 struct MihomoStatus {
@@ -697,5 +767,120 @@ mod tests {
         assert_eq!(url, "https://sub.example.com/***");
         assert!(!url.contains("SECRET"));
         assert!(!url.contains("/api/v1/subscribe"));
+    }
+
+    #[tokio::test]
+    async fn mihomo_config_post_replaces_document() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, data_dir) = setup(tmp.path(), Some(&controller));
+        let data_dir = PathBuf::from(data_dir);
+
+        let (code, body) = post_json(&app, "/api/mihomo/config", state_json("node-a", None)).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["ok"], true);
+
+        let (code, body) = get(&app, "/api/mihomo/config").await;
+        assert_eq!(code, 200, "{body}");
+        let config = body["config"].as_str().expect("config must be a string");
+        assert!(config.contains("node-a"), "{config}");
+        assert!(config.contains("ss"), "{config}");
+
+        let path = data_dir.join("mihomo/config.yaml");
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            nfqws2_mihomo::generate_yaml(&nfqws2_mihomo::MihomoState {
+                proxies: vec![json!({"name": "node-a", "type": "ss", "server": "1.2.3.4", "port": 443, "password": "pw123"})],
+                proxy_groups: vec![],
+                rules: vec!["MATCH,DIRECT".into()],
+                dns: json!({}),
+                tun: json!({"enable": false}),
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn mihomo_config_post_validation_failure_keeps_old() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, data_dir) = setup(tmp.path(), Some(&controller));
+        let data_dir = PathBuf::from(data_dir);
+
+        let old = nfqws2_mihomo::MihomoState::default();
+        let path = nfqws2_mihomo::write_config(&data_dir, &old).unwrap();
+        let old_yaml = fs::read_to_string(&path).unwrap();
+
+        let mut bad = state_json("node-b", None);
+        bad["rules"] = json!(["VALIDATE_FAIL"]);
+        let (code, body) = post_json(&app, "/api/mihomo/config", bad).await;
+        assert_eq!(code, 400, "{body}");
+        let err = body["error"].as_str().expect("error text");
+        assert!(err.contains("parse error at line 1"), "{err}");
+        assert!(!err.contains("pw123"), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), old_yaml);
+        assert!(!data_dir.join("mihomo/config.yaml.tmp").exists());
+    }
+
+    #[tokio::test]
+    async fn mihomo_export_returns_yaml_attachment() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, data_dir) = setup(tmp.path(), Some(&controller));
+        let data_dir = PathBuf::from(data_dir);
+
+        let state = state_json("export-node", None);
+        let (code, _) = post_json(&app, "/api/mihomo/apply", state.clone()).await;
+        assert_eq!(code, 200);
+
+        let req = Request::builder()
+            .uri("/api/mihomo/export")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(
+            response.headers().get("content-type").unwrap().to_str().unwrap(),
+            "application/x-yaml"
+        );
+        assert!(
+            response
+                .headers()
+                .get("content-disposition")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("attachment; filename=\"mihomo.yaml\"")
+        );
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let body = String::from_utf8_lossy(&bytes);
+        assert!(body.contains("export-node"), "{body}");
+        assert!(body.contains("ss"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn mihomo_export_404_when_missing() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let (app, _) = setup(tmp.path(), None);
+
+        let (code, _) = get(&app, "/api/mihomo/export").await;
+        assert_eq!(code, 404);
     }
 }

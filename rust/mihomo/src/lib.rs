@@ -16,7 +16,7 @@ pub mod secrets;
 pub mod subscription;
 pub mod supervisor;
 pub use config::{generate_yaml, write_config, MihomoState};
-pub use deploy::{apply_config, ApplyError, ApplyOutcome};
+pub use deploy::{apply_config, write_config_atomic, ApplyError, ApplyOutcome};
 pub use subscription::{fetch_response, Subscription, Subscriptions};
 pub use supervisor::{run as run_supervisor, Receipt, SupervisorConfig};
 

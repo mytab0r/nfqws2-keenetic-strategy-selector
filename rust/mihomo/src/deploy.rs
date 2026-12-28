@@ -118,6 +118,54 @@ pub fn apply_config(
     })
 }
 
+/// Write `<data>/mihomo/config.yaml` atomically: validate via `mihomo -t -f`
+/// on a `.tmp` file (mode 0600), then `rename` over the target. Secrets in
+/// mihomo's stderr are redacted before reaching the error. No control API,
+/// no reload — pure document replacement.
+pub fn write_config_atomic(
+    binary: &Path,
+    data_dir: &Path,
+    state: &MihomoState,
+) -> Result<PathBuf, ApplyError> {
+    let dir = data_dir.join("mihomo");
+    config::ensure_dir(&dir)?;
+    let path = dir.join("config.yaml");
+    let tmp = dir.join("config.yaml.tmp");
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    file.write_all(crate::generate_yaml(state).as_bytes())?;
+    drop(file);
+    fs::set_permissions(&tmp, PermissionsExt::from_mode(0o600))?;
+
+    let output = match Command::new(binary).arg("-t").arg("-f").arg(&tmp).output() {
+        Ok(output) => output,
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            return Err(e.into());
+        }
+    };
+    if !output.status.success() {
+        let _ = fs::remove_file(&tmp);
+        let raw = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        return Err(ApplyError::Validation(tail(&redact_secrets(&raw))));
+    }
+
+    if let Err(e) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(ApplyError::Io(e));
+    }
+
+    Ok(path)
+}
+
 /// Mask values of secret-ish keys line by line (mihomo may echo config in stderr).
 pub(crate) fn redact_secrets(text: &str) -> String {
     const KEYS: [&str; 6] = [

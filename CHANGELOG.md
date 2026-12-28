@@ -56,6 +56,15 @@
   совместимым с `amneziawg-go` (`listen_port` не эмитится в `set=1`, см. задачу 5.1);
   `src/tun.rs` создаёт `/dev/net/tun` через `ioctl(TUNSETIFF)` и отдаёт имя
   интерфейса; unit-тесты фикстур `amneziawg-go` в `rust/awg-engine/tests/uapi.rs`.
+- **Handshake Noise IKpsk2 + обфускация AWG** (пункт 2.2.1 change `rust-awg-engine`):
+  `src/crypto.rs` реализует handshake Noise IKpsk2 через крейт `snow` (25519 +
+  ChaChaPoly + BLAKE2s) с preshared-ключом на позиции 2 и обфускацию AWG
+  (Jc/Jmin/Jmax/S1/S2/H1–H4): магические заголовки, junk-пакеты и padding
+  handshake-пакетов. Вся криптография — через проверенные крейты
+  (`snow`, `blake2`, `x25519-dalek`), самописной криптографии нет. Ключи не
+  логируются (`SecretString` с маской `***`). Проверка: unit-тесты
+  `rust/awg-engine/tests/crypto.rs` на тестовых векторах KDF/обфускации и
+  сквозном handshake IKpsk2.
 
 ### Инфраструктура
 

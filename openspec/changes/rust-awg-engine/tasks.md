@@ -47,7 +47,7 @@
 - [x] 2.1.3 Zeroize ключей в памяти и запрет вывода ключей в логи
       (`src/zeroize.rs`, логирование без ключей); проверка: тест
       «приватный ключ не попадает в stderr/журнал».
-- [ ] 2.2.1 Handshake Noise IKpsk2 + обфускация AWG (Jc/Jmin/Jmax/S1/S2/H1–H4)
+- [x] 2.2.1 Handshake Noise IKpsk2 + обфускация AWG (Jc/Jmin/Jmax/S1/S2/H1–H4)
       на проверенных крейтах, без самописной криптографии; проверка:
       unit-тесты KDF/обфускации на тестовых векторах
       (`rust/awg-engine/tests/crypto.rs`).

@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-2-2-1",
+  "cmd": "cargo test -p n2s-awg-engine --test crypto",
+  "base_rev": "e3139e587bf8ab1373c6816818ad72dcafd3bd9e",
+  "head_rev": "7a740b7e0f493e713a6e4dd9b87134e24c7a8dd6",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "error: no test target named `crypto` in `n2s-awg-engine` package\nhelp: available test targets:\n    uapi\n    zeroize\n",
+  "green_log_tail": "test handshake_ikpsk2_round_trip ... ok\ntest handshake_ikpsk2_transport_encrypt_decrypt ... ok\n\ntest result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T09:59:12Z",
+  "self_review": "перепроверены: границы обфускации (H1-H4 валидны, padding только для h1/h2), деобфускация отбрасывает неверный магик и слишком короткий пакет, KDF через blake2s детерминирован, handshake IKpsk2 через snow с psk на позиции 2 — инициатор и резолвер проходят сквозной round-trip и взаимное шифрование/расшифрование в транспортном режиме, секреты не логируются (SecretString маска ***), тест на базе origin/n2s не компилируется (нет целевого теста crypto) = red, с фиксом зелёный"
+}

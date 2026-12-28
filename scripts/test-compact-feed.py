@@ -626,9 +626,7 @@ class CompactFeedTest(unittest.TestCase):
 
     def test_awg_engine_official_pins_present_for_supported_arches(self):
         for key in ("aarch64", "armv7", "mipsel"):
-            want = builder.AWG_ENGINE_SHA256.get(key, "")
-            if want:
-                self.assertRegex(want, r"^[0-9a-f]{64}$")
+            self.assertRegex(builder.AWG_ENGINE_SHA256.get(key, ""), r"^[0-9a-f]{64}$")
 
 
 def verify_native(feed, binaries):

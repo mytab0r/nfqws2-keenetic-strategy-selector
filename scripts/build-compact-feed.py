@@ -40,9 +40,9 @@ AWGTUN_SHA256 = {
 AWG_ENGINE = "nfqws2-strategy-awg-engine"
 AWG_ENGINE_COMMIT = "b5928efb6ca19f0153958460c3d141f04abc5c2e"
 AWG_ENGINE_SHA256 = {
-    "aarch64": "",
-    "armv7": "",
-    "mipsel": "",
+    "aarch64": "ab14f53ab417ee76416c409a666baf629f03c872ecab9b1e317701eb9a30a3e3",
+    "armv7": "0f01171f0f7eb2aa40a69ff801de561173b567767c45514c9a2b1f064a3c49e4",
+    "mipsel": "8cdc197237341ea3ccbe040b31debeb90d809b50b0b8c8b19ff2be9f3cd73d6e",
 }
 
 # Mihomo external binary (MetaCubeX/mihomo), pinned to an official release.

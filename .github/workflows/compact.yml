@@ -431,7 +431,7 @@ jobs:
             bin="target/awg-engine/$target/release/n2s-awg-engine"
             test -x "$bin"
             python3 -c "import sys; sys.path.insert(0,'scripts'); from rust_release_elf import check_elf; from pathlib import Path; check_elf(Path('$bin'), '$target', static=True)"
-            name="$(echo "$target" | sed 's/_unknown_linux_musleabihf/-/;s/_unknown_linux_musl/-/')"
+            name="${target%%-*}"
             tar -C "$(dirname "$bin")" -czf "dist/awg-engine/n2s-awg-engine-$name.tar.gz" n2s-awg-engine
             (cd dist/awg-engine && sha256sum "n2s-awg-engine-$name.tar.gz" > "n2s-awg-engine-$name.tar.gz.sha256")
           done

@@ -197,6 +197,7 @@ fi
 # в DATA не трогаются (ни при сохранении, ни при удалении).
 pre_rust_backup() {
   ts=$(date -u +%Y%m%d-%H%M%S)
+  PRE_RUST_ROOT="${PRE_RUST_ROOT:-${N2S_PRE_RUST_ROOT:-/opt/root}}"
   backup_dir="$PRE_RUST_ROOT/pre-rust-$ts"
   mkdir -p "$backup_dir" || { say "cannot create backup dir $backup_dir"; return 1; }
   for f in "$INIT" "$BIN" "$OLD_BIN" "$PIDFILE" "$LOGFILE" "${LOGFILE}.proxy"; do

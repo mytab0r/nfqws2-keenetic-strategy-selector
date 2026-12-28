@@ -92,7 +92,7 @@ async fn config_replace(
     .await
 }
 
-/// Import a Mihomo/Clash YAML or JSON document.
+/// Import a Mihomo/Clash YAML or JSON document, or a ZIP archive of such files.
 /// Разбирает текст документа безопасно (лимит размера/глубины, без алиасов),
 /// возвращает предпросмотр (имена/типы узлов) без секретов.
 async fn config_import(State(s): State<Shared>, document: Bytes) -> Result<Json<Value>, ApiError> {
@@ -114,25 +114,45 @@ async fn config_import(State(s): State<Shared>, document: Bytes) -> Result<Json<
             })?;
         let binary = Binary::discover()
             .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e.to_string()))?;
-        let text = String::from_utf8_lossy(&document);
-        // 1. безопасный разбор YAML/JSON → MihomoState
-        let state: MihomoState =
-            serde_json::from_value(parse_document(&text, DEFAULT_MAX_BYTES, DEFAULT_MAX_DEPTH)
-                .map_err(|e| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("failed to parse document: {e}"),
-                    )
-                })?)
+
+        // ZIP-архив — парсит каждую запись и объединяет узлы.
+        // Обычный документ — берётся целиком (включая proxy-groups, rules, dns, tun).
+        let state: MihomoState = if document.len() >= 4
+            && (&document[..4] == b"PK\x03\x04" || &document[..4] == b"PK\x05\x06")
+        {
+            let parsed = nfqws2_mihomo::parse_zip(&document).map_err(|e| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("failed to parse zip archive: {e}"),
+                )
+            })?;
+            let proxies = nfqws2_mihomo::merge_proxies(parsed);
+            MihomoState {
+                proxies,
+                ..Default::default()
+            }
+        } else {
+            let text = String::from_utf8_lossy(&document);
+            serde_json::from_value(
+                parse_document(&text, DEFAULT_MAX_BYTES, DEFAULT_MAX_DEPTH)
+                    .map_err(|e| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("failed to parse document: {e}"),
+                        )
+                    })?,
+            )
             .map_err(|e| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!("invalid mihomo document shape: {e}"),
                 )
-            })?;
-        // 2. валидация через mihomo -t и атомарная запись
-        nfqws2_mihomo::deploy::apply_config(&binary.path, &data_dir, controller, &state).map_err(
-            |e| {
+            })?
+        };
+
+        // 2. валидация через mihomo -t и атомарная запись.
+        nfqws2_mihomo::deploy::apply_config(&binary.path, &data_dir, controller, &state)
+            .map_err(|e| {
                 let msg = e.to_string();
                 match e {
                     nfqws2_mihomo::ApplyError::Validation(_) => {
@@ -140,8 +160,8 @@ async fn config_import(State(s): State<Shared>, document: Bytes) -> Result<Json<
                     }
                     _ => io::Error::other(msg),
                 }
-            },
-        )?;
+            })?;
+
         // Предпросмотр: имена и типы узлов, секреты не выводятся.
         let preview: Vec<Value> = state
             .proxies
@@ -1037,5 +1057,145 @@ mod tests {
         let err = body["error"].as_str().expect("error text");
         assert!(err.contains("alias"), "{err}");
         assert!(!err.contains("value"), "{err}");
+    }
+
+    fn make_zip(entries: &[(&str, &str)]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+            let options: zip::write::FileOptions<'_, '_, ()> = zip::write::FileOptions::default();
+            for (name, content) in entries {
+                zip.start_file(name, options).unwrap();
+                use std::io::Write;
+                zip.write_all(content.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        buf
+    }
+
+    async fn post_zip(app: &Router, path: &str, body: &[u8]) -> (u16, Value) {
+        let req = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/zip")
+            .body(axum::body::Body::from(body.to_vec()))
+            .unwrap();
+        let response = app.clone().oneshot(req).await.unwrap();
+        let code = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (code, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn mihomo_import_zip_merges_multiple_files() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, data_dir) = setup(tmp.path(), Some(&controller));
+        let data_dir = PathBuf::from(data_dir);
+
+        let yaml1 =
+            "proxies:\n  - name: node-a\n    type: ss\n    server: 1.1.1.1\n    port: 443\n";
+        let yaml2 =
+            "proxies:\n  - name: node-b\n    type: ss\n    server: 2.2.2.2\n    port: 8443\n";
+        let data = make_zip(&[("a.yaml", yaml1), ("b.yaml", yaml2)]);
+        let (code, body) = post_zip(&app, "/api/mihomo/import", &data).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["proxies"].as_array().unwrap().len(), 2);
+
+        let config = fs::read_to_string(data_dir.join("mihomo/config.yaml")).unwrap();
+        assert!(config.contains("node-a"), "{config}");
+        assert!(config.contains("node-b"), "{config}");
+    }
+
+    #[tokio::test]
+    async fn mihomo_import_zip_name_conflict_suffix() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, _) = setup(tmp.path(), Some(&controller));
+
+        let yaml1 =
+            "proxies:\n  - name: node-a\n    type: ss\n    server: 1.1.1.1\n    port: 443\n";
+        let yaml2 =
+            "proxies:\n  - name: node-a\n    type: ss\n    server: 2.2.2.2\n    port: 8443\n";
+        let data = make_zip(&[("a.yaml", yaml1), ("b.yaml", yaml2)]);
+        let (code, body) = post_zip(&app, "/api/mihomo/import", &data).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["proxies"].as_array().unwrap().len(), 2);
+        let names: Vec<String> = body["proxies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_string())
+            .collect();
+        assert!(names.iter().any(|n| n == "node-a"), "{names:?}");
+        assert!(names.iter().any(|n| n == "node-a #2"), "{names:?}");
+    }
+
+    #[tokio::test]
+    async fn mihomo_import_zip_duplicates_deduped() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, _) = setup(tmp.path(), Some(&controller));
+
+        let yaml = "proxies:\n  - name: node-a\n    type: ss\n    server: 1.1.1.1\n    port: 443\n";
+        let data = make_zip(&[("a.yaml", yaml), ("b.yaml", yaml)]);
+        let (code, body) = post_zip(&app, "/api/mihomo/import", &data).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["proxies"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn mihomo_import_zip_bomb_rejected() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, _) = setup(tmp.path(), Some(&controller));
+
+        let big = "x: ".to_string() + &"a".repeat(DEFAULT_MAX_BYTES + 1);
+        let data = make_zip(&[("big.yaml", &big)]);
+        let (code, body) = post_zip(&app, "/api/mihomo/import", &data).await;
+        assert_ne!(code, 200, "{body}");
+        let err = body["error"].as_str().expect("error text");
+        assert!(err.contains("exceeds"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn mihomo_import_not_a_zip_rejected() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, _) = setup(tmp.path(), Some(&controller));
+
+        // Начинается с ZIP-магики, но невалидный архив.
+        let bad: Vec<u8> = b"PK\x03\x04garbage".to_vec();
+        let (code, body) = post_zip(&app, "/api/mihomo/import", &bad).await;
+        assert_ne!(code, 200, "{body}");
+        let err = body["error"].as_str().expect("error text");
+        assert!(err.contains("zip"), "{err}");
     }
 }

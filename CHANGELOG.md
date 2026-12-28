@@ -19,6 +19,8 @@
 
 ### Universal proxy config
 
+- **Безопасный импорт документа** (пункт 1.2.1): `POST /api/mihomo/import` разбирает Mihomo/Clash YAML/JSON с лимитами размера (2 MiB) и глубины (32) без алиасов/анкоров, валидирует `mihomo -t`, сохраняет атомарно и возвращает предпросмотр имён/типов узлов без секретов; ошибки разбора не раскрывают значения полей.
+
 - **Canonical document** (пункт 1.1.1 change `universal-proxy-config`): канонический документ `MihomoState` хранится в `<data>/mihomo/config.yaml` (0600), атомарная запись через `.tmp`, валидация через `mihomo -t -f`; secret-поля маскируются в логах ошибок; `GET /api/mihomo/config` читает состояние; `POST /api/mihomo/apply` применяет/reload с откатом.
 - **API чтения/замены/экспорта** (пункт 1.1.2): `GET /api/mihomo/config` читает документ, `POST /api/mihomo/config` идемпотентно заменяет его с валидацией `mihomo -t -f` и откатом при ошибке, `GET /api/mihomo/export` отдаёт `config.yaml` вложением `mihomo.yaml` (no-store). Секреты маскируются в ошибках.
 

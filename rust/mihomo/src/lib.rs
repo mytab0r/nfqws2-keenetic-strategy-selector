@@ -11,11 +11,15 @@ use std::{
 };
 
 pub mod config;
+pub mod convert;
 pub mod deploy;
 pub mod secrets;
 pub mod subscription;
 pub mod supervisor;
 pub use config::{generate_yaml, write_config, MihomoState};
+pub use convert::{
+    parse_document, parse_yaml, read_limited, ParseError, DEFAULT_MAX_BYTES, DEFAULT_MAX_DEPTH,
+};
 pub use deploy::{apply_config, write_config_atomic, ApplyError, ApplyOutcome};
 pub use subscription::{fetch_response, Subscription, Subscriptions};
 pub use supervisor::{run as run_supervisor, Receipt, SupervisorConfig};

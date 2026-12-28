@@ -4,8 +4,9 @@
       Проверка: unit-тесты API и отсутствия секретов в логах.
 - [x] 1.1.2 API чтения/замены/экспорта: `GET /api/mihomo/config`, `POST /api/mihomo/config`, `GET /api/mihomo/export` с атомарной записью.
       Проверка: unit-тесты API и отсутствия секретов в логах.
-- [ ] 1.2.1 Безопасный разбор Mihomo/Clash YAML/JSON (лимит размера и глубины, без алиасов) и импорт полного документа.
+- [x] 1.2.1 Безопасный разбор Mihomo/Clash YAML/JSON (лимит размера и глубины, без алиасов) и импорт полного документа.
       Проверка: тесты валидного/битого YAML и `mihomo -t`.
+      Сделано: `rust/mihomo/src/convert/mod.rs` (лимит 2 MiB, глубина 32, алиасы/анкоры запрещены), `POST /api/mihomo/import` (разбор → валидация `mihomo -t` → атомарная запись, предпросмотр имён/типов без секретов); тесты `convert::tests` (11) и `mihomo::tests::mihomo_import_*` (валидный YAML, битый YAML, алиас).
 - [ ] 1.3.1 WG/AWG `.conf` и `wg://`/`awg://` → `type: wireguard` с `amnezia-wg-option`; проверка версий AWG 1/2/3/3.1 и ошибок неподдерживаемых полей.
       Проверка: фикстуры и `mihomo -t` на установленной сборке.
 - [ ] 1.4.1 URI-ссылки Shadowrocket (vless, trojan, ss, hysteria2, mieru), OpenVPN `.ovpn` и TrustTunnel `.vpn`/ссылка.

@@ -1,5 +1,6 @@
 use crate::http::{blocking, ApiError, ApiJson, Shared};
 use axum::{
+    body::Bytes,
     extract::{Path as AxumPath, State},
     http::header,
     response::{IntoResponse, Response},
@@ -8,6 +9,7 @@ use axum::{
 };
 use nfqws2_mihomo::{
     is_process_running, Binary, ControlClient, MihomoState, Subscription, Subscriptions,
+    convert::{parse_document, DEFAULT_MAX_BYTES, DEFAULT_MAX_DEPTH},
 };
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -20,6 +22,7 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/mihomo/status", get(status))
         .route("/api/mihomo/config", get(config).post(config_replace))
+        .route("/api/mihomo/import", post(config_import))
         .route("/api/mihomo/apply", post(apply))
         .route("/api/mihomo/export", get(export))
         .route(
@@ -84,6 +87,78 @@ async fn config_replace(
         Ok(Json(json!({
             "ok": true,
             "path": path.display().to_string(),
+        })))
+    })
+    .await
+}
+
+/// Import a Mihomo/Clash YAML or JSON document.
+/// Разбирает текст документа безопасно (лимит размера/глубины, без алиасов),
+/// возвращает предпросмотр (имена/типы узлов) без секретов.
+async fn config_import(
+    State(s): State<Shared>,
+    document: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let data_dir = PathBuf::from(&s.config.data_dir);
+        let path = data_dir.join("mihomo/config.yaml");
+        let receipt: Option<Value> = std::fs::read(data_dir.join("mihomo/receipt.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        let controller = receipt
+            .as_ref()
+            .and_then(|r| r.get("controller"))
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "mihomo: control API не настроен (нет controller в mihomo/receipt.json)",
+                )
+            })?;
+        let binary = Binary::discover()
+            .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e.to_string()))?;
+        let text = String::from_utf8_lossy(&document);
+        // 1. безопасный разбор YAML/JSON → MihomoState
+        let state: MihomoState =
+            serde_json::from_value(parse_document(&text, DEFAULT_MAX_BYTES, DEFAULT_MAX_DEPTH)
+                .map_err(|e| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("failed to parse document: {e}"),
+                    )
+                })?)
+            .map_err(|e| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("invalid mihomo document shape: {e}"),
+                )
+            })?;
+        // 2. валидация через mihomo -t и атомарная запись
+        nfqws2_mihomo::deploy::apply_config(&binary.path, &data_dir, controller, &state).map_err(
+            |e| {
+                let msg = e.to_string();
+                match e {
+                    nfqws2_mihomo::ApplyError::Validation(_) => {
+                        io::Error::new(io::ErrorKind::InvalidInput, msg)
+                    }
+                    _ => io::Error::other(msg),
+                }
+            },
+        )?;
+        // Предпросмотр: имена и типы узлов, секреты не выводятся.
+        let preview: Vec<Value> = state
+            .proxies
+            .iter()
+            .filter_map(|p| {
+                p.get("name")
+                    .and_then(|n| n.as_str())
+                    .map(|name| json!({"name": name, "type": p.get("type").and_then(|t| t.as_str()).unwrap_or("")}))
+            })
+            .collect();
+        Ok(Json(json!({
+            "ok": true,
+            "path": path.display().to_string(),
+            "proxies": preview,
         })))
     })
     .await
@@ -887,5 +962,83 @@ mod tests {
 
         let (code, _) = get(&app, "/api/mihomo/export").await;
         assert_eq!(code, 404);
+    }
+
+    async fn post_raw(app: &Router, path: &str, body: &str) -> (u16, Value) {
+        let req = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/x-yaml")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let response = app.clone().oneshot(req).await.unwrap();
+        let code = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (
+            code,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn mihomo_import_valid_yaml_saves_and_previews() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, data_dir) = setup(tmp.path(), Some(&controller));
+        let data_dir = PathBuf::from(data_dir);
+
+        let yaml = "proxies:\n  - name: node-a\n    type: ss\n    server: 1.2.3.4\n    port: 443\nrules:\n  - MATCH,DIRECT\n";
+        let (code, body) = post_raw(&app, "/api/mihomo/import", yaml).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["proxies"][0]["name"], "node-a");
+        assert_eq!(body["proxies"][0]["type"], "ss");
+
+        let path = data_dir.join("mihomo/config.yaml");
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(fs::read_to_string(&path).unwrap().contains("node-a"));
+        assert!(fs::read_to_string(&path).unwrap().contains("MATCH,DIRECT"));
+    }
+
+    #[tokio::test]
+    async fn mihomo_import_invalid_yaml_errors() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, _) = setup(tmp.path(), Some(&controller));
+
+        // невалидный YAML (отсутствует ':' у ключа верхнего уровня)
+        let (code, body) = post_raw(&app, "/api/mihomo/import", "proxies\n  - name: a\n").await;
+        assert_ne!(code, 200, "{body}");
+        let err = body["error"].as_str().expect("error text");
+        assert!(!err.contains("secret"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn mihomo_import_alias_rejected() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fake_mihomo(&bin_dir);
+        let _guard = PathGuard::with(&bin_dir);
+        let (controller, _server) = mock_controller(vec![(204, "")]);
+        let (app, _) = setup(tmp.path(), Some(&controller));
+
+        let yaml = "a: &alias value\nb: *alias\n";
+        let (code, body) = post_raw(&app, "/api/mihomo/import", yaml).await;
+        assert_ne!(code, 200, "{body}");
+        let err = body["error"].as_str().expect("error text");
+        assert!(err.contains("alias"), "{err}");
+        assert!(!err.contains("value"), "{err}");
     }
 }

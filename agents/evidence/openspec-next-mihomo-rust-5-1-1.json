@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-mihomo-rust-5-1-1",
+  "cmd": "python3 scripts/test-compact-feed.py CompactFeedTest.test_mihomo_package_created_and_base_pins_it",
+  "base_rev": "1ee9b20da25ff296fe17b10345ebb482bc711def",
+  "head_rev": "470ae2f4925c1e80740650568a02e739f0183086",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+  "green_log_tail": ".\n----------------------------------------------------------------------\nRan 1 test in 0.022s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-28T04:49:02Z",
+  "self_review": "перепроверены SHA256 декомпрессированных релизов mihomo v1.19.36 (aarch64/mipsel) и отказ armv7 по check_elf(static=True); red→green сгенерирован red_green.sh (weak=null); check.sh --fast и полный check.sh зелёные; запретные пути не тронуты; секретов нет"
+}

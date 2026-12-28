@@ -492,6 +492,81 @@ class CompactFeedTest(unittest.TestCase):
                 self.build()
         self.assertFalse(self.args.out.exists())
 
+    def _mihomo_binary(self, path):
+        """Synthetic static ELF64 executable (aarch64) for mihomo hash/ELF tests."""
+        elf = bytearray(64 + 56)
+        elf[:7] = b"\x7fELF\x02\x01\x01"
+        elf[16:20] = b"\x02\x00\xb7\x00"
+        elf[32] = 64
+        elf[54] = 56
+        elf[56] = 1
+        elf[64] = 1  # PT_LOAD
+        path.write_bytes(bytes(elf))
+        return path
+
+    def test_mihomo_absent_without_binary(self):
+        self.build()
+        self.assertNotIn(builder.MIHOMO, (self.args.out / "Packages").read_text())
+        self.assertEqual(list(self.args.out.glob(f"{builder.MIHOMO}_*.ipk")), [])
+
+    def test_mihomo_package_created_and_base_pins_it(self):
+        mihomo = self._mihomo_binary(self.root / "mihomo")
+        digest = hashlib.sha256(mihomo.read_bytes()).hexdigest()
+        with mock.patch.dict(builder.MIHOMO_SHA256, {"aarch64": digest}):
+            self.args.mihomo = mihomo
+            self.build()
+        index = (self.args.out / "Packages").read_text()
+        self.assertIn(f"Package: {builder.MIHOMO}\n", index)
+        ipk = next(self.args.out.glob(f"{builder.MIHOMO}_*.ipk"))
+        payload = contents(contents(ipk.read_bytes())["data.tar.gz"][0], installed=True)
+        self.assertEqual(payload["opt/usr/bin/mihomo"], (mihomo.read_bytes(), 0o755))
+        base = contents(next(self.args.out.glob("nfqws2-strategy-compact_*.ipk")).read_bytes())
+        control = contents(base["control.tar.gz"][0])["control"][0].decode()
+        self.assertIn(f"nfqws2-strategy-mihomo (= {self.args.version})\n", control)
+
+    def test_mihomo_sha256_mismatch_rejected(self):
+        mihomo = self._mihomo_binary(self.root / "mihomo")
+        self.args.mihomo = mihomo
+        with self.assertRaisesRegex(ValueError, "SHA256"):
+            self.build()
+        self.assertFalse(self.args.out.exists())
+
+    def test_mihomo_wrong_elf_rejected(self):
+        mihomo = self.root / "mihomo"
+        mihomo.write_bytes(b"not an elf")
+        digest = hashlib.sha256(mihomo.read_bytes()).hexdigest()
+        self.args.mihomo = mihomo
+        with mock.patch.dict(builder.MIHOMO_SHA256, {"aarch64": digest}):
+            with self.assertRaisesRegex(ValueError, "not an ELF executable for aarch64"):
+                self.build()
+        self.assertFalse(self.args.out.exists())
+
+    def test_mihomo_unpinned_arch_rejected(self):
+        mihomo = self._mihomo_binary(self.root / "mihomo")
+        self.args.mihomo = mihomo
+        with mock.patch.dict(builder.MIHOMO_SHA256, {"aarch64": ""}):
+            with self.assertRaisesRegex(ValueError, "not pinned for arch"):
+                self.build()
+        self.assertFalse(self.args.out.exists())
+
+    def test_mihomo_official_pins_present_for_supported_arches(self):
+        for key in ("aarch64", "mipsel"):
+            self.assertRegex(builder.MIHOMO_SHA256[key], r"^[0-9a-f]{64}$")
+        for key in ("aarch64", "armv7", "mipsel"):
+            self.assertIn(key, builder.MIHOMO_ASSET)
+
+    def test_mihomo_openwrt_payload_path(self):
+        binary = self.root / "mihomo"
+        binary.write_bytes(b"mihomo")
+        stage = self.root / "recipe"
+        stage.mkdir()
+        recipe = Recipe("aarch64_generic", "aarch64", "1.8.7-2+shared", True, builder.pack)
+        recipe.add(stage, builder.MIHOMO, "", "", "Mihomo", [("opt/usr/bin/mihomo", binary, 0o755)])
+        with tarfile.open(stage / "payload" / f"{builder.MIHOMO}.tar.gz") as archive:
+            members = {p.name.removeprefix("./"): p for p in archive if not p.isdir()}
+        self.assertIn("usr/bin/mihomo", members)
+        self.assertEqual(members["usr/bin/mihomo"].mode, 0o755)
+
 
 def verify_native(feed, binaries):
     """Check unpacked artifacts from the real cross-build, including ELF program headers."""

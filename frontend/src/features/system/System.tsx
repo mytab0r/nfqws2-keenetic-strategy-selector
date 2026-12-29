@@ -122,6 +122,7 @@ export default function System() {
   // No password — sealing is anti-tamper, not anti-disclosure.
   const [downloading, setDownloading] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [channelBusy, setChannelBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const download = async () => {
@@ -177,9 +178,16 @@ export default function System() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  const apply = async (patch: Partial<Pick<SystemSettings, "auth_enabled" | "logging_enabled" | "http_logs_enabled" | "trace_mode">>, ok: string) => {
+  const apply = async (patch: Partial<SystemSettings>, ok: string) => {
     try { setS(await api<SystemSettings>("POST", "/api/system/settings", patch)); toast(ok, "ok"); }
     catch (e) { toast((e as Error).message, "err"); }
+  };
+
+  const onChannel = async (next: "stable" | "dev") => {
+    if (!s || channelBusy || s.update_channel === next) return;
+    setChannelBusy(true);
+    try { await apply({ update_channel: next }, "Канал обновлений сохранён"); }
+    finally { setChannelBusy(false); }
   };
 
   const onAuth = (on: boolean) => {
@@ -232,6 +240,13 @@ export default function System() {
         <Row title="Перезапуск селектора" desc="SIGTERM текущему процессу и автоматический перезапуск сервиса. ~6 секунд недоступности. Повторно инициализирует маршрутизацию, прокси, авто-AWG и DNS-сервер.">
           <Button variant="danger" onClick={onRestart} disabled={restarting}>{restarting ? "перезапуск…" : "Перезапустить"}</Button>
         </Row>
+        <div className="border-t border-line-soft pt-3.5">
+          <div className="text-[13.5px] font-medium">Канал обновлений</div>
+          <div className="mt-0.5 text-xs text-muted">Откуда панель берёт обновления. Смена канала сразу сохраняется.</div>
+          <div className="mt-3">
+            <UpdateChannelPicker value={s.update_channel} onChange={onChannel} busy={channelBusy} />
+          </div>
+        </div>
       </Card>
 
       <Ports />
@@ -282,6 +297,38 @@ export default function System() {
       <BugReport />
       <DoctorStatus />
     </>
+  );
+}
+
+export function UpdateChannelPicker({ value, onChange, busy }: { value: "stable" | "dev"; onChange: (next: "stable" | "dev") => void; busy: boolean }) {
+  const pick = (next: "stable" | "dev") => { if (!busy) onChange(next); };
+
+  const channel = (key: "stable" | "dev", title: string, desc: string) => {
+    const selected = value === key;
+    return (
+      <label key={key} className={`flex min-w-0 cursor-pointer items-start gap-3 rounded border p-3 transition-colors focus-within:ring-2 focus-within:ring-accent ${selected ? "border-accent bg-accent-bg" : "border-line hover:bg-line-soft"}`}>
+        <input
+          type="radio"
+          name="update_channel"
+          value={key}
+          checked={selected}
+          onChange={() => pick(key)}
+          disabled={busy}
+          className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--c-accent)] focus-visible:outline-none disabled:opacity-50"
+        />
+        <span className="min-w-0">
+          <span className="block text-[13px] font-semibold">{title}</span>
+          <span className="mt-0.5 block text-xs leading-relaxed text-muted">{desc}</span>
+        </span>
+      </label>
+    );
+  };
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+      {channel("stable", "Stable", "Стабильная версия. Накопленные функции и исправления, прошедшие автоматические проверки и тесты на реальном роутере. Обновления выходят реже.")}
+      {channel("dev", "Dev", "Dev-версия. Самые свежие изменения из ветки разработки. Может быть нестабильной; обновления выходят после каждого изменения.")}
+    </div>
   );
 }
 

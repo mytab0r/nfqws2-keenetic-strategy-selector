@@ -1047,6 +1047,7 @@ export interface SystemSettings {
   logging_enabled: boolean;
   http_logs_enabled: boolean;
   trace_mode: "off" | "auto" | "always";
+  update_channel: "stable" | "dev";
 }
 
 export interface BugReportPayload {

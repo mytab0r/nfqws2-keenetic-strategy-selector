@@ -9,12 +9,23 @@
 
 - `merge_report` (`rust/awg-profile/src/firmware.rs`) и `GET /api/awg2/firmware/merge` (`rust/panel/src/awg_profiles.rs`): read-only отчёт `linked`/`conflicts`/`importable`/`exportable` по профилям панели и живым `nwg*` (связь по `public_key`, фолбэк по хосту endpoint; тот же endpoint с другим ключом — `endpoint_conflict`). Тесты: `firmware::merge_report_tests`, `awg_profiles::tests::firmware_merge_route_reports_empty_categories`.
 
+### UI: канал обновлений stable/dev в настройках панели + гейт релиза
+
+- `frontend/src/types/api.ts`: в `SystemSettings` добавлено поле `update_channel: "stable" | "dev"`.
+- `frontend/src/features/system/System.tsx`: карточка «Канал обновлений» с `UpdateChannelPicker` (Stable/Dev, радиокнопки, описания, тост, busy-состояние, доступность через нативный `<input type="radio">`); сохранение через `POST /api/system/settings` с `{ update_channel }`.
+- `frontend/src/components/layout/TopBar.tsx`: убран дублирующий `<select>` канала; текст модалки отката поправлен.
+- `scripts/panel-smoke.sh`: новые проверки (`/api/auth/status`, `/api/system/settings`, `/api/update/status`, бэкап-список) и `N2S_REPORT` отчёт key=value (temp+mv, без секретов).
+- `scripts/agent/release.py`: `validate_router_report` (format, PASS, failed=0, версия, свежесть 7 дней) и аргумент `release --router-report`; без отчёта release не запускается (кроме `--dry-run`).
+- `scripts/agent/tests/test_release.py`: тесты `validate_router_report` и гейта release без отчёта.
+- `docs/release-policy.md`: раздел «Flow канала» (dev = каждый push в n2s, stable = после гейта check.sh + router-смоука).
+
 ### AWG: транзакция `ndmc` с rollback (пункт 3.4.2 change `rust-awg-selfheal`)
 
 - Модуль `firmware_merge` (`rust/awg-profile/src/firmware_merge.rs`): `transact` выполняет шаги `ndmc -c <cmd>` последовательно; при первой ошибке откатывает уже применённые шаги в обратном порядке (`rollback`-команды); возвращает дифф `show running-config` до/после. Тесты: `firmware_merge::tests` (подставной раннер).
 ### Compact-панель: self-update на dev-канале (передача N2S_CHANNEL установщику)
 
 - `install_cli` (`rust/panel/src/update/compact.rs`) теперь передаёт в `install.sh` переменную `N2S_CHANNEL` (берётся через `read_channel`, отфильтровано до `stable|dev`). Раньше канал не передавался, и `ensure_compact_feed()` перезаписывал feed на `stable`, из-за чего обновление с `update_channel: dev` падало с 404 на `gh-pages/stable`.
+
 
 ### AWG: выбор свободного слота `WireguardN` при экспорте профиля (пункт 3.4.1 change `rust-awg-selfheal`)
 

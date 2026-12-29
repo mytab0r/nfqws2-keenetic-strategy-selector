@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-6-1",
+  "cmd": "cd frontend && npm test 2>&1 | grep \"shows import and export actions when running\"",
+  "base_rev": "35243d231b91189c661ed6e4fd8b271d9e1aa39d",
+  "head_rev": "518294f69e291743bfa24776a923beceffb98fdc",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "# Subtest: MihomoContent shows import and export actions when running\nok 250 - MihomoContent shows import and export actions when running\n",
+  "weak": null,
+  "generated_at": "2026-12-29T01:33:19Z",
+  "self_review": "Проверено: UI импорта/экспорта mihomo в frontend/src/features/mihomo/Index.tsx (кнопки, модалка предпросмотра без секретов, конфликт имён #N, скачивание YAML), тест в Index.test.tsx, tasks.md 1.6.1 [x], CHANGELOG. red→green подтверждён, полный гейт scripts/agent/check.sh зелёный, секретов нет, границы allowed_paths соблюдены."
+}

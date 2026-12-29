@@ -25,8 +25,11 @@
 - `scripts/build-compact-feed.py` принимает `--awg-engine` с фиксированным SHA256 по арке и ELF-проверкой (`rust_release_elf.py`); CI-шаг `awg-engine` в `.github/workflows/compact.yml` собирает тарболы `n2s-awg-engine-<arch>.tar.gz` + `.sha256`.
 - Тест preflight `preflight_engine_present_reports_rust_userspace` (`rust/awg-profile/tests/preflight_engine_present.rs`) с mock-раннером: наличие бинарника `n2s-awg-engine` в ресурсах сборки → `engine == "rust-userspace"`; отсутствие → `engine == "none"`, `Runner` не вызывается.
 
-### AWG: отказ от Go-движка `amneziawg-go` (пункт 2.6.2 change `rust-awg-selfheal`)
+### AWG: парсер блока `interface WireguardN` из `ndmc show running-config` (пункт 3.2.1 change `rust-awg-selfheal`)
 
+- `parse_running_config(text)` в `rust/awg-profile/src/firmware_config.rs` разбирает все блоки `interface WireguardN`: приватный ключ, `listen-port`, `mtu`, `description`, обфускацию `wireguard asc …` (Jc/Jmin/Jmax, S1..S4, H1..H4, I1..I5) и пиров (`endpoint`, `allowed-ips`, `preshared-key`, `persistent-keepalive-interval`). Блоки заканчиваются строкой `!`; не-Wireguard игнорируются. Тест: `firmware_config::tests`.
+
+### AWG: отказ от Go-движка `amneziawg-go` (пункт 2.6.2 change `rust-awg-selfheal`)
 - `docs/rust-native.md`: Go-движок больше не поддерживается — управление туннелями AWG доверено Rust-движку `awgtun` и интерфейсу прошивки/ядра (`awgtun` по умолчанию, `amneziawg-go` удалён из поставки и из кода; read-only детектор `awg.engine.foreign_go` остался в `GET /api/system/doctor` как отчёт `Manual`). Порядок и миграция с работы на Go зафиксированы в разделе «Отказ от Go-движка / миграция».
 
 ### AWG: NativeFirmware не запускает userspace-движок (пункт 2.4.2)

@@ -33,9 +33,13 @@ pub use client::{
 mod conf;
 pub use conf::effective_protocol_version;
 mod firmware;
+mod firmware_config;
 pub use firmware::{
     apply_bindings, firmware_name, is_vpn_iface, live_interfaces, matching_interface,
     missing_iface_warnings, vpn_prefix, LiveInterface,
+};
+pub use firmware_config::{
+    parse_running_config, AmneziaObfuscation, WireguardConfig, WireguardPeer,
 };
 mod deploy;
 pub mod doctor;

@@ -104,7 +104,7 @@ Keenetic — только по отдельной команде владель�
 
 - [x] 3.1.1 Поле `firmware_link` в модели профиля (аддитивное); тесты на `firmware.rs`.
 - [x] 3.1.2 Идентичность по `public_key`, фолбэк endpoint; тест.
-- [ ] 3.2.1 Парсер блока `interface WireguardN` из `ndmc show running-config` (включая `wireguard asc`).
+- [x] 3.2.1 Парсер блока `interface WireguardN` из `ndmc show running-config` (включая `wireguard asc`).
 - [ ] 3.2.2 `iface_source = firmware`, `client_iface = nwgN`; тест на фикстуре `router_root` (ключи/обфускация совпадают).
 - [ ] 3.3.1 Пул адресов `/24`: занятые из `ip -o addr show`, `show running-config`, профилей.
 - [ ] 3.3.2 Переаллокация дубликата; тест.

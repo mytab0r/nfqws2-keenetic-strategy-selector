@@ -85,7 +85,7 @@
 
 ## 3. Нативный путь Keenetic (первый в приоритете)
 
-- [ ] 3.1.1 В `select_engine` и `Runtime`: при пригодном нативном пути
+- [x] 3.1.1 В `select_engine` и `Runtime`: при пригодном нативном пути
       панель использует `nwg*`, Rust-движок не стартует, `awg*` не
       создаётся; проверка: unit «detected ndm+xt_WGOBFS →
       engine=native-firmware, launcher не вызван (mock Runner: пустой набор

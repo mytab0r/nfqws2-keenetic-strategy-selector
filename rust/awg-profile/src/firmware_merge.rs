@@ -76,12 +76,13 @@ mod tests {
 
     #[derive(Clone, Debug)]
     struct Call {
-        program: String,
         args: Vec<String>,
     }
 
+    type MockResponse = (String, Vec<String>, Result<String, ()>);
+
     struct MockRunner {
-        responses: Mutex<Vec<(String, Vec<String>, Result<String, ()>)>>,
+        responses: Mutex<Vec<MockResponse>>,
         calls: Mutex<Vec<Call>>,
     }
 
@@ -96,7 +97,7 @@ mod tests {
             self.responses.lock().unwrap().push((
                 program.to_owned(),
                 args.iter().map(|a| (*a).to_owned()).collect(),
-                response.map(str::to_owned).map_err(|()| ()),
+                response.map(str::to_owned),
             ));
         }
     }
@@ -104,7 +105,6 @@ mod tests {
     impl Runner for MockRunner {
         fn run(&self, program: &str, args: &[&str], _: Instant) -> io::Result<String> {
             self.calls.lock().unwrap().push(Call {
-                program: program.to_owned(),
                 args: args.iter().map(|a| (*a).to_owned()).collect(),
             });
             let key = (
@@ -118,7 +118,7 @@ mod tests {
                 let (_, _, response) = responses.remove(pos);
                 match response {
                     Ok(output) => Ok(output),
-                    Err(()) => Err(io::Error::new(io::ErrorKind::Other, "ndmc rejected")),
+                    Err(()) => Err(io::Error::other("ndmc rejected")),
                 }
             } else {
                 Ok(String::new())

@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-2-5-2",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy preflight_engine_absence_reports_selection_error 2>&1 | tee /dev/stderr | grep -q 'preflight_engine_absence_reports_selection_error \\.\\.\\. ok'",
+  "base_rev": "e529a751097a19fedb7bbf7964e25374b41c8b38",
+  "head_rev": "e529a751097a19fedb7bbf7964e25374b41c8b38",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 494 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "2026-12-29 02:58:11 [http] GET /api/system/preflight 0ms\ntest preflight::tests::preflight_engine_absence_reports_selection_error ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 494 filtered out; finished in 0.02s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T23:58:11Z",
+  "self_review": "прочитан дифф preflight.rs (engine/reason из state.awg_runtime.engine(), none → ошибка выбора движка), тест preflight_engine_absence_reports_selection_error проходит, red→green подтверждён, полный гейт перегнан (fmt; C10 пересобран после устаревшего бинаря)"
+}

@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### AWG: preflight берёт выбор движка из `Runtime::engine` (пункт 2.5.2 change `rust-awg-engine`)
+
+- `GET /api/system/preflight` (проверка `awg-engine`) больше не ссылается на `amneziawg-go`: движок и причина берутся из того же `select_engine`, что и запуск туннеля; при отсутствии артефакта `n2s-awg-engine` без нативного/ядерного пути отдаётся явная ошибка выбора движка «нужен kmod-amneziawg или встроенный Rust-движок».
+- Тест `preflight_engine_absence_reports_selection_error` (mock Runner, пустой корень): `awg-engine` → `ok: false` с ошибкой выбора движка.
+
+### AWG: кросс-сборка n2s-awg-engine под aarch64/armv7/mipsel (пункт 2.5.1 change `rust-awg-engine`)
+
+- `scripts/build-rust-compact.sh` собирает `n2s-awg-engine` под те же три арки, что и панель, и передаёт бинарник в `build-compact-feed.py` (`--awg-engine`).
+- `scripts/build-compact-feed.py` принимает `--awg-engine` с фиксированным SHA256 по арке и ELF-проверкой (`rust_release_elf.py`); CI-шаг `awg-engine` в `.github/workflows/compact.yml` собирает тарболы `n2s-awg-engine-<arch>.tar.gz` + `.sha256`.
+- Тест preflight `preflight_engine_present_reports_rust_userspace` (`rust/awg-profile/tests/preflight_engine_present.rs`) с mock-раннером: наличие бинарника `n2s-awg-engine` в ресурсах сборки → `engine == "rust-userspace"`; отсутствие → `engine == "none"`, `Runner` не вызывается.
+
 ### AWG: отказ от Go-движка `amneziawg-go` (пункт 2.6.2 change `rust-awg-selfheal`)
 
 - `docs/rust-native.md`: Go-движок больше не поддерживается — управление туннелями AWG доверено Rust-движку `awgtun` и интерфейсу прошивки/ядра (`awgtun` по умолчанию, `amneziawg-go` удалён из поставки и из кода; read-only детектор `awg.engine.foreign_go` остался в `GET /api/system/doctor` как отчёт `Manual`). Порядок и миграция с работы на Go зафиксированы в разделе «Отказ от Go-движка / миграция».
@@ -37,6 +48,8 @@
 - **WG/AWG `.conf` и `wg://`/`wireguard://`/`awg://` → `type: wireguard`** (пункт 1.3.1): новые модули `rust/mihomo/src/convert/wg_conf.rs` и `wg_uri.rs` parсят WG и AmneziaWG 1/2/3/3.1 в узел mihomo `type: wireguard`; AWG-поля собираются под `amnezia-wg-option` с `version`. Неизвестные поля — ошибка с именем поля без значения секретов; ключи валидируются (base64 32 байта), порт 1..65535, лимит 64 KiБ. `mihomo -t` проверка отложена — бинарник mihomo не установлен в окружении.
 - **URI-ссылки Shadowrocket vless/trojan/ss/hysteria2/mieru, OpenVPN `.ovpn`, TrustTunnel `.vpn`/ссылка** (пункт 1.4.1): новые модули `rust/mihomo/src/convert/{vless_uri,trojan_uri,ss_uri,hysteria2_uri,mieru_uri,ovpn,trusttunnel}.rs` парсят соответствующие форматы в узлы mihomo с белым списком параметров и полей, лимитом размера `.ovpn`/`.vpn` (2 MiB) и проверкой обязательных полей; секреты (пароли, ключи) не попадают в текст ошибок — только имена полей и правила. Позитивные и негативные фикстуры для каждого формата (61 тест).
 - **Безопасный импорт документа** (пункт 1.2.1): `POST /api/mihomo/import` разбирает Mihomo/Clash YAML/JSON с лимитами размера (2 MiB) и глубины (32) без алиасов/анкоров, валидирует `mihomo -t`, сохраняет атомарно и возвращает предпросмотр имён/типов узлов без секретов; ошибки разбора не раскрывают значения полей.
+
+- **ZIP-импорт с лимитами и слиянием узлов** (пункт 1.5.1): `POST /api/mihomo/import` по сигнатуре `PK\x03\x04`/`PK\x05\x06` парсит архив: не более 100 файлов, суммарный распакованный размер ≤ 10 MiB, отдельный файл ≤ 2 MiB; каждый файл разбирается своим конвертером (YAML/JSON, `.conf`, `.ovpn`, `.vpn`, URI-линк). Узлы объединяются через `merge_proxies`: управляющие символы в именах удаляются, конфликты имён разрешаются суффиксом ` #2`, ` #3`…, дубли по значимым полям не плодятся. Ошибки не содержат значений секретных полей. Тесты: merge, дублей, zip-бомбы.
 
 - **Canonical document** (пункт 1.1.1 change `universal-proxy-config`): канонический документ `MihomoState` хранится в `<data>/mihomo/config.yaml` (0600), атомарная запись через `.tmp`, валидация через `mihomo -t -f`; secret-поля маскируются в логах ошибок; `GET /api/mihomo/config` читает состояние; `POST /api/mihomo/apply` применяет/reload с откатом.
 - **API чтения/замены/экспорта** (пункт 1.1.2): `GET /api/mihomo/config` читает документ, `POST /api/mihomo/config` идемпотентно заменяет его с валидацией `mihomo -t -f` и откатом при ошибке, `GET /api/mihomo/export` отдаёт `config.yaml` вложением `mihomo.yaml` (no-store). Секреты маскируются в ошибках.

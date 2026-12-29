@@ -1240,9 +1240,11 @@ version = "0.1.0"
 name = "nfqws2-mihomo"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "serde",
  "serde_json",
  "tempfile",
+ "zip",
 ]
 
 [[package]]

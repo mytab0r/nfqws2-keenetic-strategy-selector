@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-5-1",
+  "cmd": "cd rust && if [ -f mihomo/src/convert/zip.rs ]; then cargo test --locked -p nfqws2-mihomo --lib zip_; else echo \"zip.rs \u043e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u0432 \u0431\u0430\u0437\u043e\u0432\u043e\u043c \u043a\u043e\u043c\u043c\u0438\u0442\u0435 (\u0434\u043e \u0444\u0438\u043a\u0441\u0430 1.5.1)\"; exit 1; fi",
+  "base_rev": "6c223439d9b866465b5c3d05f3daee0616e9147c",
+  "head_rev": "a9ed530b81209e64867f998c026444d7528d2186",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "zip.rs \u043e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u0432 \u0431\u0430\u0437\u043e\u0432\u043e\u043c \u043a\u043e\u043c\u043c\u0438\u0442\u0435 (\u0434\u043e \u0444\u0438\u043a\u0441\u0430 1.5.1)\n",
+  "green_log_tail": "test convert::zip::tests::zip_too_many_files_rejected ... ok\ntest convert::zip::tests::zip_bomb_unpacked_size_rejected ... ok\n\ntest result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.06s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-28T22:08:27Z",
+  "self_review": "ZIP-импорт 1.5.1: red→green подтверждён на zip_ тестах (11 тестов: merge из нескольких файлов, суффикс конфликта имён #2/#3, дедуп дублей, отказ zip-бомбы >10 MiB распаковки, TooManyFiles >100 файлов, NotZip, неразбираемая запись, URI-линк, WG .conf, JSON документ). green_passed на фиксированном дереве, red_failed на базе до фикса (zip.rs отсутствует). parse_zip лимиты: 100 файлов, 10 MiB суммарно, 2 MiB на файл, ошибки без секретных полей. cargo clippy/cargo fmt чистые, полный check.sh -- зелёный."
+}

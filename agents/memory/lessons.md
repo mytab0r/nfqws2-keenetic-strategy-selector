@@ -43,6 +43,23 @@
 - **Проверка:** тест `python3 scripts/agent/hygiene.py --files <файл с ключом>`
   обязан дать `rc=1`.
 
+## L-021 Кросс-сборка Rust-движка n2s-awg-engine под Entware-архитектуры (пункт 2.5.1 change `rust-awg-engine`)
+- **Область:** rust, ci, cross-compile, feed
+- **Наблюдение:** `n2s-awg-engine` требует кросс-компиляции под aarch64/armv7/mipsel
+  с фиксированным SHA256 + ELF-проверкой. Тест `preflight_engine_present_reports_rust_userspace`
+  (`rust/awg-profile/tests/preflight_engine_present.rs`) проверяет: наличие бинарника
+  в ресурсах сборки → `engine == "rust-userspace"`; отсутствие → `engine == "none"`,
+  `Runner` не вызывается. Внедрение `--awg-engine` в `build-compact-feed.py` и
+  `build-rust-compact.sh` требует внимания к совпадению SHA256 по архитектуре и
+  прохождению `rust_release_elf.py`. CI-шаг в `.github/workflows/compact.yml` собирает
+  тарболы и sha256, но требует подключения mipsel-softfloat-линкера (`scripts/rust-mips-cc.py`).
+- **Правило:** `--awg-engine` binary в фиде должен иметь фиксированный SHA256 по
+  нормализованной архитектуре (aarch64/armv7/mipsel), проверяться `check_elf` +
+  `rust_release_elf.py`, иначе фид-сборка завершается ошибкой. Порядок инсталации:
+  сначала панель, затем AWG-движок и модули. SHA256 pins хранятся в `scripts/build-compact-feed.py`
+  и обновляются только при явном ручном пересборе всех таргетов.
+- **Проверка:** `scripts/agent/red_green.sh --task openspec-next-rust-awg-engine-2-5-1 --cmd 'cd rust && cargo test --locked -p nfqws2-awg-profile --test preflight_engine_present'` даёт `red_failed=true, green_passed=true`. Fast gate `check.sh --fast` зелёный. Файл `.github/workflows/compact.yml` содержит `awg-engine` job. Контракт C9 (`scripts/agent/check.sh`).
+
 ## L-005 Задача без предзаполненного контекста = ресёрч и импровизация
 - **Область:** agents,pipeline
 - **Наблюдение:** задачи, сформулированные как «разберись, почему падает»,
@@ -501,3 +518,9 @@
 - **Проверка:** unit-тесты `launcher_starts_n2s_awg_engine_not_amneziawg_go` и
   `engine_path_uses_build_resource_binary_name`, `cargo test -p nfqws2-awg-profile`,
   `cargo test -p nfqws2-strategy`, полный `scripts/agent/check.sh` зелёный.
+
+## L-042 Preflight движка — только из `Runtime::engine`, не своя проверка файлов
+- **Область:** rust,panel,preflight
+- **Наблюдение:** 2026-12-29 `rust/panel/src/preflight.rs` сам проверял `sys/module/amneziawg` и `engine["installed"]` и печатал «Rust-движка в сборке нет / выбран amneziawg-go», хотя выбор движка уже живёт в `Runtime::engine()` (`select_engine`). Preflight и запуск туннеля могли разойтись.
+- **Правило:** preflight обязан читать `engine`/`reason` из `Runtime::engine()` и интерпретировать значения `native-firmware`/`rust-userspace`/`kernel`/`none`; при `none` — явная ошибка выбора движка со ссылкой на kmod-amneziawg или встроенный Rust-движок. Не дублировать детект модуля/бинарника.
+- **Проверка:** тест `preflight_engine_absence_reports_selection_error` в `rust/panel/src/preflight.rs` (mock Runner через `AppState::open`, пустой корень → `awg-engine.ok == false`, detail содержит «ошибка выбора движка»).

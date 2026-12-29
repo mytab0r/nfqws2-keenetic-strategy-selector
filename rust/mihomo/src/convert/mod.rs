@@ -29,6 +29,7 @@ pub mod trusttunnel;
 pub mod vless_uri;
 pub mod wg_conf;
 pub mod wg_uri;
+pub mod zip;
 
 pub use hysteria2_uri::{parse_hysteria2_uri, Hysteria2Error};
 pub use mieru_uri::{parse_mieru_uri, MieruError};
@@ -39,6 +40,7 @@ pub use trusttunnel::{parse_trusttunnel_conf, parse_trusttunnel_uri, TrustTunnel
 pub use vless_uri::{parse_vless_uri, VlessError};
 pub use wg_conf::{parse_wg_conf, WgConfError};
 pub use wg_uri::{parse_wg_uri, WgUriError};
+pub use zip::{merge_proxies, parse_zip, ZipError};
 
 use serde_json::{Map, Value};
 use std::io::{self, Read};

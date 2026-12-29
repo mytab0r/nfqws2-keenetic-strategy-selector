@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-2-6-2",
+  "cmd": "python3 scripts/agent/tests/test_changelog_no_go_engine.py",
+  "base_rev": "a70fe6d07ec57b42596823251fffe512fd71f058",
+  "head_rev": "a70fe6d07ec57b42596823251fffe512fd71f058",
+  "red_rc": 2,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "python3: can't open file '/tmp/rg-base-mofT4N/scripts/agent/tests/test_changelog_no_go_engine.py': [Errno 2] No such file or directory\n",
+  "green_log_tail": "OK: CHANGELOG.md содержит запись об отказе от Go-движка со ссылкой на 2.6.2\n",
+  "weak": null,
+  "generated_at": "2026-12-28T22:29:07Z",
+  "self_review": "проверено: минимальный diff (CHANGELOG.md + tasks.md + тест), тест красный на базе и зелёный на ветке, запретные пути не тронуты, секретов нет; эскалация снята — гейт пропустил только отсутствие SELF_REVIEW"
+}

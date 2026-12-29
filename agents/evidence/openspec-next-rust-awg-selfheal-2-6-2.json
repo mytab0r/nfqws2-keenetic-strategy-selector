@@ -8,7 +8,8 @@
   "red_failed": true,
   "green_passed": true,
   "red_log_tail": "python3: can't open file '/tmp/rg-base-mofT4N/scripts/agent/tests/test_changelog_no_go_engine.py': [Errno 2] No such file or directory\n",
-  "green_log_tail": "OK: CHANGELOG.md \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 \u0437\u0430\u043f\u0438\u0441\u044c \u043e\u0431 \u043e\u0442\u043a\u0430\u0437\u0435 \u043e\u0442 Go-\u0434\u0432\u0438\u0436\u043a\u0430 \u0441\u043e \u0441\u0441\u044b\u043b\u043a\u043e\u0439 \u043d\u0430 2.6.2\n",
+  "green_log_tail": "OK: CHANGELOG.md содержит запись об отказе от Go-движка со ссылкой на 2.6.2\n",
   "weak": null,
-  "generated_at": "2026-12-28T22:29:07Z"
+  "generated_at": "2026-12-28T22:29:07Z",
+  "self_review": "проверено: минимальный diff (CHANGELOG.md + tasks.md + тест), тест красный на базе и зелёный на ветке, запретные пути не тронуты, секретов нет; эскалация снята — гейт пропустил только отсутствие SELF_REVIEW"
 }

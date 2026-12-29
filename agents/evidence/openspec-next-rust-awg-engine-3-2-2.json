@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-3-2-2",
+  "cmd": "grep -q 'fn kernel_refusal_without_engine_artifact_reports_selection_reason' rust/awg-profile/src/client/linux.rs && cd rust && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target cargo test --locked -p nfqws2-awg-profile --lib kernel_refusal_without_engine_artifact_reports_selection_reason",
+  "base_rev": "0b382acaea8e0c8f394fad2a3b5239d3fe227666",
+  "head_rev": "3e58cbe74d658b460410420c601b7a98d0707bb5",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "running 1 test\ntest client::linux::tests::kernel_tests::kernel_refusal_without_engine_artifact_reports_selection_reason ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 398 filtered out; finished in 0.01s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T09:00:17Z",
+  "self_review": "Проверено: при старте ядро отказывает (EINVAL/EOPNOTSUPP) → start_router выбирает следующий движок через select_engine_ordered: RustUserspace при артефакте n2s-awg-engine, иначе явная ошибка с причиной None (артефакт отсутствует); ядерный линк удаляется (ip link del), userspace-движок не запускается. Тесты runtime 3.2.1 (mock Runner, awg set rc≠0 → RustUserspace / None с причиной) и новый интеграционный kernel_refusal_without_engine_artifact_reports_selection_reason; red→green, check.sh --fast, полный check.sh. Секретов нет, allowed_paths соблюдены, CHANGELOG и галочка 3.2.2 обновлены."
+}

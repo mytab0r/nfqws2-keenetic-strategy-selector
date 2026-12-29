@@ -10,5 +10,6 @@
   "red_log_tail": "    at ModuleJob._link (node:internal/modules/esm/module_job:182:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.23.5\n",
   "green_log_tail": "  duration_ms: 89.978336\n  type: 'test'\n  ...\n# Subtest: engineStatusLine shows chosen engine and reason\nok 38 - engineStatusLine shows chosen engine and reason\n",
   "weak": null,
-  "generated_at": "2026-12-29T23:23:15Z"
+  "generated_at": "2026-12-29T23:23:15Z",
+  "self_review": "Проверено: матрица движков в docs/contracts.md; engineStatusLine показывает engine и reason, пустой engine -> пустая строка; тесты runtime engine_for (2 новых) и frontend engineStatusLine зелёные; npm test 374 pass, typecheck clean; секретов нет; границы allowed_paths соблюдены."
 }

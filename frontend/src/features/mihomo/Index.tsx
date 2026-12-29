@@ -128,6 +128,100 @@ export function MihomoContent({
   );
 }
 
+interface MihomoImportExportFormProps {
+  filename: string;
+  preview: ProxyPreview[] | null;
+  busy: boolean;
+  error: string;
+  onChooseFile: (file: File) => void;
+  onRefresh: () => void;
+  onApply: () => void;
+}
+
+export function MihomoImportExportForm({
+  filename, preview, busy, error, onChooseFile, onRefresh, onApply,
+}: MihomoImportExportFormProps) {
+  return (
+    <>
+      <p className="mb-3 text-xs text-muted">
+        Загрузите файл конфига Mihomo/Clash (YAML/JSON) или ZIP-архив с несколькими файлами. Секреты не показываются.
+      </p>
+      <Field label="Файл конфига">
+        <input
+          type="file"
+          accept=".yaml,.yml,.json,.zip"
+          disabled={busy}
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void onChooseFile(f); e.target.value = ""; }}
+          className="block w-full rounded-lg border border-line bg-input p-2 text-xs"
+        />
+      </Field>
+      {filename && <p className="mt-2 text-xs text-muted">{filename}</p>}
+      {busy && <p role="status" className="mt-3 text-xs text-muted">Проверка конфига…</p>}
+      {error && <p role="alert" className="mt-3 text-xs text-bad">{error}</p>}
+      {preview && preview.length > 0 && <>
+        <div className="mt-4 grid gap-2 rounded-lg border border-line p-3 text-xs sm:grid-cols-3">
+          <div className="font-semibold">Узлов</div>
+          <div>{preview.length}</div>
+          <div className="text-muted">после слияния и дедуп</div>
+          {preview.map((p, i) => (
+            <React.Fragment key={i}>
+              <div className="text-muted">{p.name}</div>
+              <div className="text-muted">{p.type}</div>
+              <div className="text-muted text-right">—</div>
+            </React.Fragment>
+          ))}
+        </div>
+        <p className="mt-3 text-xs text-warn">Имена дубликатов получают суффикс « #N». Секреты не импортируются.</p>
+      </>}
+      <div className="mt-4 flex flex-wrap justify-end gap-2.5">
+        <Button disabled={busy} onClick={onRefresh}>
+          {filename ? "Обновить просмотр" : "Выбрать файл"}
+        </Button>
+        <Button variant="primary" disabled={!preview || busy} onClick={onApply}>
+          {busy ? "Применяю…" : "Применить импорт"}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+interface MihomoImportExportModalProps {
+  open: boolean;
+  onClose: () => void;
+  filename: string;
+  preview: ProxyPreview[] | null;
+  busy: boolean;
+  error: string;
+  onChooseFile: (file: File) => void;
+  onRefresh: () => void;
+  onApply: () => void;
+}
+
+export function MihomoImportExportModal({
+  open, onClose, filename, preview, busy, error, onChooseFile, onRefresh, onApply,
+}: MihomoImportExportModalProps) {
+  return (
+    <>
+      <Button variant="default" disabled={busy} onClick={() => onClose()}>
+        {busy ? "Импорт…" : "Импорт конфига"}
+      </Button>
+      {open && (
+        <Modal
+          title="Импорт конфига Mihomo"
+          onClose={onClose}
+          children={<></>}
+          actions={ <> <Button disabled={busy} onClick={onClose}>Отмена</Button>
+            <MihomoImportExportForm
+              filename={filename} preview={preview} busy={busy} error={error}
+              onChooseFile={onChooseFile} onRefresh={onRefresh} onApply={onApply}
+            /> </>}
+        >
+        </Modal>
+      )}
+    </>
+  );
+}
+
 export function MihomoImportExport() {
   const [open, setOpen] = useState(false);
   const [document, setDocument] = useState("");
@@ -187,58 +281,20 @@ export function MihomoImportExport() {
     }
   };
 
+  const reset = () => { setDocument(""); setFilename(""); setPreview(null); setError(""); setOpen(true); };
+
   return (
-    <>
-      <Button variant="default" onClick={() => { setDocument(""); setFilename(""); setPreview(null); setError(""); setOpen(true); }}>
-        Импорт конфига
-      </Button>
-      {open && (
-        <Modal
-          title="Импорт конфига Mihomo"
-          onClose={() => setOpen(false)}
-          actions={
-            <>
-              <Button disabled={busy} onClick={() => setOpen(false)}>Отмена</Button>
-              {document && <Button disabled={busy} onClick={() => { void choose(new File([document], filename || "config.yaml")); }}>Обновить просмотр</Button>}
-              <Button variant="primary" disabled={!preview || busy} onClick={apply}>
-                {busy ? "Применяю…" : "Применить импорт"}
-              </Button>
-            </>
-          }
-        >
-          <p className="mb-3 text-xs text-muted">
-            Загрузите файл конфига Mihomo/Clash (YAML/JSON) или ZIP-архив с несколькими файлами. Секреты не показываются.
-          </p>
-          <Field label="Файл конфига">
-            <input
-              type="file"
-              accept=".yaml,.yml,.json,.zip"
-              disabled={busy}
-              onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }}
-              className="block w-full rounded-lg border border-line bg-input p-2 text-xs"
-            />
-          </Field>
-          {filename && <p className="mt-2 text-xs text-muted">{filename}</p>}
-          {busy && <p role="status" className="mt-3 text-xs text-muted">Проверка конфига…</p>}
-          {error && <p role="alert" className="mt-3 text-xs text-bad">{error}</p>}
-          {preview && preview.length > 0 && <>
-            <div className="mt-4 grid gap-2 rounded-lg border border-line p-3 text-xs sm:grid-cols-3">
-              <div className="font-semibold">Узлов</div>
-              <div>{preview.length}</div>
-              <div className="text-muted">после слияния и дедуп</div>
-              {preview.map((p, i) => (
-                <React.Fragment key={i}>
-                  <div className="text-muted">{p.name}</div>
-                  <div className="text-muted">{p.type}</div>
-                  <div className="text-muted text-right">—</div>
-                </React.Fragment>
-              ))}
-            </div>
-            <p className="mt-3 text-xs text-warn">Имена дубликатов получают суффикс « #N». Секреты не импортируются.</p>
-          </>}
-        </Modal>
-      )}
-    </>
+    <MihomoImportExportModal
+      open={open}
+      onClose={() => { setOpen(false); reset(); }}
+      filename={filename}
+      preview={preview}
+      busy={busy}
+      error={error}
+      onChooseFile={choose}
+      onRefresh={() => { void choose(new File([document], filename || "config.yaml")); }}
+      onApply={apply}
+    />
   );
 }
 

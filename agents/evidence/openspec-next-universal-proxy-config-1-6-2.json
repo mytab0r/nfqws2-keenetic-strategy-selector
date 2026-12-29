@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-6-2",
+  "cmd": "cd frontend && npm test -- --run",
+  "base_rev": "d7200483964a251dade9282ae0e7a588bf459fa4",
+  "head_rev": "d7200483964a251dade9282ae0e7a588bf459fa4",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    at ModuleJob._link (node:internal/modules/esm/module_job:182:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.23.5\n",
+  "green_log_tail": "# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1706.42361\n",
+  "weak": null,
+  "generated_at": "2026-12-29T02:55:47Z"
+}

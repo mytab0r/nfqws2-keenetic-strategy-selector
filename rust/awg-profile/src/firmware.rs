@@ -839,7 +839,10 @@ pub fn apply_bindings(doc: &mut serde_json::Value, live: &[LiveInterface], keene
             .as_str()
             .unwrap_or("")
             .to_string();
-        let public_key = row["config"]["public_key"].as_str().unwrap_or("");
+        let public_key: String = row["config"]["public_key"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
         let current_valid = live
             .iter()
             .any(|iface| iface.name == current && iface.public_key == public_key);
@@ -850,7 +853,7 @@ pub fn apply_bindings(doc: &mut serde_json::Value, live: &[LiveInterface], keene
         let want = if keenetic {
             if current_valid {
                 None
-            } else if let Some(iface) = matching_interface(live, public_key, endpoint.as_ref()) {
+            } else if let Some(iface) = matching_interface(live, &public_key, endpoint.as_ref()) {
                 Some(iface.name.clone())
             } else if current.starts_with("nwg") {
                 free_awg(&mut used, i)
@@ -873,6 +876,11 @@ pub fn apply_bindings(doc: &mut serde_json::Value, live: &[LiveInterface], keene
             continue;
         }
         row["config"]["client_iface"] = serde_json::Value::String(want.clone());
+        if keenetic && want.starts_with("nwg") && !public_key.is_empty() {
+            set_firmware_link(&mut row["config"], &want, &public_key, crate::now());
+        } else if !want.starts_with("nwg") {
+            clear_firmware_link(&mut row["config"]);
+        }
         used.insert(want);
         changed = true;
     }
@@ -977,6 +985,40 @@ mod binding_tests {
     }
 
     #[test]
+    fn keenetic_records_firmware_link_when_binding_to_nwg() {
+        let now = crate::now();
+        let mut doc = json!({"servers":[{"config":{"client_iface":"awg2","public_key":"KEY"}}]});
+        let live = vec![LiveInterface {
+            name: "nwg2".into(),
+            public_key: "KEY".into(),
+            endpoint: "203.0.113.1:443".parse().unwrap(),
+            allowed: vec!["0.0.0.0/0".into()],
+            handshake: now,
+            rx: 0,
+            tx: 0,
+        }];
+        assert!(apply_bindings(&mut doc, &live, true));
+        assert_eq!(doc["servers"][0]["config"]["client_iface"], "nwg2");
+        let link = doc["servers"][0]["config"]["firmware_link"]
+            .as_object()
+            .unwrap();
+        assert_eq!(link.get("iface").and_then(|v| v.as_str()), Some("nwg2"));
+        assert_eq!(
+            link.get("peer_pubkey").and_then(|v| v.as_str()),
+            Some("KEY")
+        );
+        assert!(link
+            .get("linked_at")
+            .and_then(|v| v.as_u64())
+            .is_some_and(|t| t <= now && t + 10 >= now));
+        // Повторный прогон не считается изменением (идемпотентность).
+        assert!(!apply_bindings(&mut doc, &live, true));
+        // Уход с nwg на движок очищает ссылку.
+        assert!(apply_bindings(&mut doc, &[], false));
+        assert!(doc["servers"][0]["config"].get("firmware_link").is_none());
+    }
+
+    #[test]
     fn keenetic_rebinds_foreign_firmware_tunnel_to_free_engine_iface() {
         let mut doc = json!({"servers":[
             {"config":{"client_iface":"nwg9","public_key":"WARP"}},
@@ -1004,6 +1046,17 @@ mod binding_tests {
         }];
         assert!(apply_bindings(&mut doc, &live, true));
         assert_eq!(doc["servers"][0]["config"]["client_iface"], "nwg2");
+        let link = doc["servers"][0]["config"]["firmware_link"]
+            .as_object()
+            .unwrap();
+        assert_eq!(link.get("iface").and_then(|v| v.as_str()), Some("nwg2"));
+        assert_eq!(
+            link.get("peer_pubkey").and_then(|v| v.as_str()),
+            Some("KEY")
+        );
+        assert!(link.get("linked_at").and_then(|v| v.as_u64()).is_some());
+        // Повторный прогон не считается изменением (идемпотентность).
+        assert!(!apply_bindings(&mut doc, &live, true));
     }
 
     #[test]

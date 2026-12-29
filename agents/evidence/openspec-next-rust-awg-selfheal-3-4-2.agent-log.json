@@ -1,1 +1,15 @@
-SELF_REVIEW: перепроверено — red→green подтверждён (firmware_merge::tests::transact_applies_all_steps_and_returns_diff, transact_rolls_back_applied_steps_on_error, diff_excludes_unchanged_lines красные на базе 5d2b5b8, зелёные на фиксе c50403d); изменения ограничены allowed_paths (rust/awg-profile/src/firmware_merge.rs + lib.rs wiring, CHANGELOG, tasks.md); границы diff не выходят за перечисленное; секреты отсутствуют; публичный контракт awg.json не менялся (firmware_merge — внутренняя утилита, awg.json не затрагивает).
+{
+  "task": "openspec-next-rust-awg-selfheal-3-4-2",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-awg-profile --lib firmware_merge 2>&1 | grep -E \"test firmware_merge::tests::.* \\.\\.\\. ok\"",
+  "base_rev": "5d2b5b8aa84ed2316294e4ba803e6610603ff2dd",
+  "head_rev": "df5075e",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test firmware_merge::tests::diff_excludes_unchanged_lines ... ok\ntest firmware_merge::tests::transact_rolls_back_applied_steps_on_error ... ok\ntest firmware_merge::tests::transact_applies_all_steps_and_returns_diff ... ok\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured\n",
+  "weak": null,
+  "generated_at": "2026-12-29T16:06:00Z",
+  "self_review": "Перепроверено — red→green подтверждён (firmware_merge::tests::transact_applies_all_steps_and_returns_diff, transact_rolls_back_applied_steps_on_error, diff_excludes_unchanged_lines красные на базе 5d2b5b8, зелёные на фиксе df5075e); изменения ограничены allowed_paths (rust/awg-profile/src/firmware_merge.rs + lib.rs wiring, CHANGELOG, tasks.md, evidence); секретов нет; публичный контракт awg.json не менялся (firmware_merge — внутренняя утилита, awg.json не затрагивает). scripts/agent/check.sh --fast зелёный."
+}

@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-3-4-1",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-awg-profile --lib free_slot 2>&1 | grep -E \"test result: ok\\. 5 passed; 0 failed\"",
+  "base_rev": "5d2b5b8aa84ed2316294e4ba803e6610603ff2dd",
+  "head_rev": "5451d546ce99125757e8a7d3839d431dfedeed60",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 0.00s\n",
+  "weak": null,
+  "generated_at": "2026-12-29T12:43:18Z",
+  "self_review": "Проверено: free_slot в firmware_config.rs (0..=13, занятые из parse_running_config, не-Wireguard и битый суффикс игнорируются), 5 unit-тестов free_slot_*; red→green подтверждён red_green.sh; scripts/agent/check.sh --fast и полный scripts/agent/check.sh зелёные; изменённые файлы в allowed_paths (rust/, openspec/changes/rust-awg-selfheal/, CHANGELOG.md, agents/); секретов нет."
+}

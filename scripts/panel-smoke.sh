@@ -17,10 +17,14 @@ CODE_FILE=/tmp/.n2s-smoke.code
 JAR=$(mktemp) || exit 1
 trap 'rm -f "$JAR" "$BODY" "$CODE_FILE"' EXIT
 FAIL=0
+SKIP=0
+VERSION=""
+CHANNEL=""
 
 say() { printf '%s\n' "$*"; }
 ok() { say "ok   $*"; }
-bad() { say "FAIL $*"; FAIL=1; }
+bad() { say "FAIL $*"; FAIL=$((FAIL + 1)); }
+skip() { say "skip $*"; SKIP=$((SKIP + 1)); }
 code() { cat "$CODE_FILE" 2>/dev/null; }
 
 # Run a request, print the body. The HTTP code lands in $CODE_FILE because a
@@ -51,6 +55,25 @@ if [ -n "${N2S_PASSWORD:-}" ]; then
 else
   say "warn: N2S_PASSWORD не задан — почти все проверки упадут на 401"
 fi
+
+# Новые проверки канала и статуса (не меняют постоянные настройки).
+r=$(api GET /api/auth/status)
+expect "авторизация активна" '"authed":true' "$r"
+VERSION=$(printf '%s' "$r" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
+[ -n "$VERSION" ] && ok "версия панели ($VERSION)" || bad "версия панели не определена"
+
+r=$(api GET /api/system/settings)
+expect "kanal канала задан" '"update_channel"' "$r"
+CHANNEL=$(printf '%s' "$r" | sed -n 's/.*"update_channel":"\([^"]*\)".*/\1/p')
+case "$CHANNEL" in stable|dev) ok "канал обновлений ($CHANNEL)" ;; *) bad "неизвестный канал: ${CHANNEL:-отсутствует}" ;; esac
+
+r=$(api GET /api/update/status)
+expect "обновление не läuft" '"running":false' "$r"
+
+# Backup — read-only snapshot, не меняет настройки/канал.
+r=$(api POST /api/system/backup '{}')
+[ "$(code)" = 200 ] && ok "бэкап: HTTP 200" || bad "бэкап (HTTP $(code))"
+[ -s "$BODY" ] && ok "бэкап: непустой ответ" || bad "бэкап: пустой ответ"
 
 r=$(api GET /api/nfqws2/status)
 expect "nfqws2 запущен" '"running":true' "$r"
@@ -117,4 +140,18 @@ if [ "$FAIL" -eq 0 ]; then
 else
   say "FAIL: есть ошибки"
 fi
+
+# Отчёт key=value (атомарно, temp+mv) если задан N2S_REPORT.
+if [ -n "${N2S_REPORT:-}" ]; then
+  TMP_REPORT="${N2S_REPORT}.$$"
+  {
+    echo "format=n2s-router-smoke/v1"
+    [ -n "$VERSION" ] && echo "version=$VERSION" || echo "version="
+    [ -n "$CHANNEL" ] && echo "channel=$CHANNEL" || echo "channel="
+    echo "finished_at=$(date +%s)"
+    if [ "$FAIL" -eq 0 ]; then echo "result=PASS"; else echo "result=FAIL"; fi
+    echo "failed=$FAIL"
+  } > "$TMP_REPORT" && mv -f "$TMP_REPORT" "$N2S_REPORT" || { rm -f "$TMP_REPORT"; bad "не удалось записать отчёт $N2S_REPORT"; }
+fi
+
 exit "$FAIL"

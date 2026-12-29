@@ -65,6 +65,38 @@ python3 scripts/agent/release.py sync               # main -> n2s, PR (разр�
 однократный bootstrap. После него `main` получает workflow, и дальше релизы идут
 через автомерж по зелёным проверкам.
 
+## Flow канала: dev → stable
+
+- `dev` — каждый push в `n2s` автоматически публикует dev-фид (свежие изменения, без
+  ручного hardware-гейта, может быть нестабильно). Канал выбирается в Настройки → Система
+  (`update_channel` в `POST /api/system/settings`).
+- `stable` — только после полного гейта:
+  1. `scripts/agent/check.sh` зелёный (свежий PASS-отчёт);
+  2. свежий PASS-отчёт router-тестсьюта с реального Keenetic (`scripts/panel-smoke.sh` с `N2S_REPORT`).
+  3. `scripts/agent/release.py release --router-report <файл>` → PR `release/X.Y.Z` в `main`
+     → CI публикует stable-фид, тег `vX.Y.Z` и GitHub Release.
+
+### Команда прогона смоука и отчёт
+
+```sh
+N2S_PASSWORD=… N2S_REPORT=/tmp/router-report.txt sh scripts/panel-smoke.sh [LAN_IP]
+```
+
+- Если `N2S_REPORT` задан, в конце пишется key=value-отчёт атомарно (temp+mv):
+  ```
+  format=n2s-router-smoke/v1
+  version=<версия панели>
+  channel=<update_channel>
+  finished_at=<epoch seconds>
+  result=PASS|FAIL
+  failed=<число ошибок>
+  ```
+- В отчёт не попадают секреты.
+- Срок свежести отчёта для релиза — 7 дней. При `result=PASS` и `failed=0` отчёт валиден.
+- Если `N2S_REPORT` не задан — поведение как раньше (PASS/FAIL на stdout, код выхода как раньше).
+- Проверки не меняют постоянные настройки и канал; backup — только read-only snapshot
+  (`POST /api/system/backup`, бинарный ответ). Существующие reload/bypass apply остаются.
+
 Старые EA-релизы (`2.0.0-ea-*+rustNN`) остаются историей; новый stable-релиз
 становится Latest.
 

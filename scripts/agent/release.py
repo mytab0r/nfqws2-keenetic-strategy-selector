@@ -18,6 +18,48 @@ ROOT = Path(__file__).resolve().parents[2]
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
 
+SMOKE_REPORT_RE = re.compile(r"^(format|version|channel|finished_at|result|failed)=(.*)$", re.M)
+
+
+def parse_smoke_report(text: str) -> dict[str, str]:
+    data: dict[str, str] = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        data[k] = v
+    return data
+
+
+def validate_router_report(path: str, version: str, now: int | None = None,
+                           max_age_days: int = 7) -> None:
+    """Валидация key=value-отчёта router-смоука (scripts/panel-smoke.sh)."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as e:
+        raise SystemExit(f"router-отчёт не найден: {path} ({e})")
+    data = parse_smoke_report(text)
+    if data.get("format") != "n2s-router-smoke/v1":
+        raise SystemExit(f"router-отчёт: неверный формат format={data.get('format')!r}")
+    if data.get("result") != "PASS":
+        raise SystemExit(f"router-отчёт: result={data.get('result')!r}, ожидается PASS")
+    if data.get("failed") != "0":
+        raise SystemExit(f"router-отчёт: failed={data.get('failed')!r}, ожидается 0")
+    if data.get("version") != version:
+        raise SystemExit(
+            f"router-отчёт: версия {data.get('version')!r} не совпадает с релизной {version!r}")
+    try:
+        finished_at = int(data.get("finished_at", ""))
+    except ValueError:
+        raise SystemExit(f"router-отчёт: finished_at не целое число: {data.get('finished_at')!r}")
+    now = now or int(_dt.datetime.now(tz=_dt.timezone.utc).timestamp())
+    oldest = now - max_age_days * 86400
+    if finished_at < oldest or finished_at > now + 3600:
+        raise SystemExit(
+            f"router-отчёт: finished_at={finished_at} вне окна "
+            f"[{oldest}, {now + 3600}] (свежесть {max_age_days} дн.)")
+
 
 def valid_version(v: str) -> bool:
     return bool(VERSION_RE.match(v or ""))
@@ -188,7 +230,15 @@ def cmd_release(args: argparse.Namespace) -> int:
     if args.dry_run:
         changelog_cut(changelog, version, date)
         print("dry-run: CHANGELOG и VERSION не изменены")
+        if args.router_report:
+            print(f"dry-run: router-отчёт нужен: {args.router_report}")
         return 0
+    if not args.skip_gate and args.router_report:
+        validate_router_report(args.router_report, version)
+    elif not args.skip_gate:
+        raise SystemExit(
+            "release: нужен --router-report <файл> (свежий PASS-отчёт router-смоука, "
+            "см. docs/release-policy.md Flow канала); --skip-gate отключает проверку")
     _run(["git", "fetch", "-q", "origin"], root, check=False)
     _run(["git", "checkout", "-q", "-B", branch, f"origin/{args.base}"], root)
     if not args.skip_gate:
@@ -261,6 +311,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--date")
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--skip-gate", action="store_true")
+    r.add_argument("--router-report")
     s = sub.add_parser("sync")
     s.add_argument("--main", default="main")
     s.add_argument("--base", default="n2s")

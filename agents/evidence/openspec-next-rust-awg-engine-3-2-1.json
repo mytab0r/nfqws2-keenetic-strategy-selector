@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-3-2-1",
+  "cmd": "grep -q 'fn select_engine_probed' rust/awg-profile/src/runtime.rs && cd rust && cargo test --locked -p nfqws2-awg-profile --lib kernel_module_when_awg_set_succeeds",
+  "base_rev": "07f0d8e75427d91ea5d1d77fbcb9499f953a6366",
+  "head_rev": "b8cff95be057fd79d8f3a6b81c34878a63159c20",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "running 1 test\ntest runtime::tests::kernel_module_when_awg_set_succeeds ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 390 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T06:44:01Z",
+  "self_review": "kmod-amneziawg: kernel::profile_supported проверяет профиль через awg setconf (rc=0 → supported, EINVAL/EOPNOTSUPP → unsupported, прочий отказ → явная ошибка). select_engine_probed: kernel=true + supported → KernelModule; unsupported → RustUserspace при артефакте, иначе None с причиной. 3 unit-теста на mock Runner (rc=0, EINVAL с артефактом, EINVAL без артефакта), полный lib-набор 50 passed. Секретов нет, allowed_paths соблюдены, CHANGELOG/урок/галочка 3.2.1 обновлены. Не зависеть: старая select_engine Ordered оставлена как есть; проводка в боевой launch — 3.2.2."
+}

@@ -1,5 +1,4 @@
 use crate::kernel::profile_supported;
-use nfqws2_router_command::Diagnostic;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -120,7 +119,11 @@ pub(crate) fn select_engine(
 /// пробуем `awg setconf` (rc=0 → supported). Если профиль поддерживается → `KernelModule`,
 /// иначе `RustUserspace` (есть artifact) или `None` (без артефакта).
 /// При `kernel=false` или нет артефакта — fallback к обычному выбору.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    dead_code,
+    reason = "public API covered by unit tests; launch-path wiring in 3.2.2"
+)]
 pub(crate) fn select_engine_probed(
     run: &dyn nfqws2_router_command::Runner,
     native: &Value,
@@ -146,14 +149,7 @@ pub(crate) fn select_engine_probed(
             }
         }
     }
-    let choice = select_engine_ordered(
-        native,
-        kernel,
-        artifact,
-        occupied,
-        order,
-        firmware_probe,
-    );
+    let choice = select_engine_ordered(native, kernel, artifact, occupied, order, firmware_probe);
     Ok(choice)
 }
 
@@ -1069,12 +1065,7 @@ mod tests {
     }
 
     impl nfqws2_router_command::Runner for Probe {
-        fn run(
-            &self,
-            program: &str,
-            _: &[&str],
-            _: std::time::Instant,
-        ) -> io::Result<String> {
+        fn run(&self, program: &str, _: &[&str], _: std::time::Instant) -> io::Result<String> {
             let (expected, reply) = self.run.front().unwrap();
             assert_eq!(program, expected.as_str());
             Ok(reply.clone())

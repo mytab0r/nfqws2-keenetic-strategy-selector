@@ -65,7 +65,10 @@ pub(crate) fn apply(
 /// accepted (rc=0) → supported; EINVAL/EOPNOTSUPP → unsupported → userspace.
 /// Any other refusal is an explicit error carrying the tool's diagnostic.
 /// Covered by unit tests in `runtime::tests`; wired into the launch path in 3.2.2.
-#[allow(dead_code, reason = "public API covered by unit tests; launch-path wiring in 3.2.2")]
+#[allow(
+    dead_code,
+    reason = "public API covered by unit tests; launch-path wiring in 3.2.2"
+)]
 pub(crate) fn profile_supported(
     run: &dyn Runner,
     iface: &str,

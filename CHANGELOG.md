@@ -53,6 +53,7 @@
 
 - **Canonical document** (пункт 1.1.1 change `universal-proxy-config`): канонический документ `MihomoState` хранится в `<data>/mihomo/config.yaml` (0600), атомарная запись через `.tmp`, валидация через `mihomo -t -f`; secret-поля маскируются в логах ошибок; `GET /api/mihomo/config` читает состояние; `POST /api/mihomo/apply` применяет/reload с откатом.
 - **API чтения/замены/экспорта** (пункт 1.1.2): `GET /api/mihomo/config` читает документ, `POST /api/mihomo/config` идемпотентно заменяет его с валидацией `mihomo -t -f` и откатом при ошибке, `GET /api/mihomo/export` отдаёт `config.yaml` вложением `mihomo.yaml` (no-store). Секреты маскируются в ошибках.
+- **UI импорт/экспорт mihomo** (пункт 1.6.1 change `universal-proxy-config`): вкладка Mihomo получила кнопки «Импорт» и «Экспорт YAML». Импорт открывает модалку с выбором файла (YAML/JSON/ZIP), предпросмотром имён и типов узлов без секретов, разрешением конфликтов имён (суффикс ` #N`) и применением через `POST /api/mihomo/apply`. Экспорт скачивает `config.yaml` как `mihomo.yaml`. Проверено UI-тестом `MihomoContent shows import and export actions when running`.
 
 ### Mihomo
 

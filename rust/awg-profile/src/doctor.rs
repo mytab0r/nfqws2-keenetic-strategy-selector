@@ -275,7 +275,7 @@ const CHECKS: &[Check] = &[
         severity: Severity::Warn,
         auto: false,
         detect: detect_panel_collision,
-        heal: heal_manual,
+        heal: heal_panel_collision,
         severity_for: None,
     },
     Check {
@@ -1027,6 +1027,60 @@ fn heal_active_id_dangling(host: &Host<'_>, apply: bool) -> io::Result<Outcome> 
     Ok(manual_report(format!(
         "требуется ручной выбор активного профиля (active_id='{active_id}' не существует или выключен)"
     )))
+}
+
+fn heal_panel_collision(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let finding = detect_panel_collision(host)?;
+    if !finding.found {
+        return Ok(Outcome::noop());
+    }
+    let count = finding
+        .details
+        .as_ref()
+        .and_then(|d| d["collisions"].as_array())
+        .map(Vec::len)
+        .unwrap_or(0);
+    if !apply {
+        return Ok(manual_confirmation(format!(
+            "переаллокация дубликатов адресов: {count}"
+        )));
+    }
+    let running_config = host
+        .run
+        .run(
+            "ndmc",
+            &["-c", "show running-config"],
+            Instant::now() + Duration::from_secs(6),
+        )
+        .unwrap_or_default();
+    let backup = host.backup_file("awg.json")?;
+    let mut moved = Vec::new();
+    crate::edit_document(host.store, |doc| {
+        moved = crate::address_pool::reallocate_duplicates(doc, host.run, &running_config)?;
+        Ok(())
+    })?;
+    if moved.is_empty() {
+        return Ok(Outcome::noop());
+    }
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    for m in &moved {
+        before.push(json!({ "id": m.id, "address": m.before }));
+        after.push(json!({ "id": m.id, "address": m.after }));
+    }
+    host.journal(
+        "awg.address.panel_collision",
+        "reallocate_address",
+        json!({ "changes": before }),
+        json!({ "changes": after }),
+        backup.as_deref(),
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: true,
+        summary: format!("переаллоцировано дубликатов адресов: {}", moved.len()),
+        backup: backup.as_ref().map(|p| p.display().to_string()),
+    })
 }
 
 /// awg.address.panel_collision — адреса peers[0].address уникальны среди профилей
@@ -2922,6 +2976,69 @@ mod tests {
         let report = detect(root, &store, &run).unwrap();
         let found = entry(&report, "awg.address.panel_collision");
         assert!(!found.finding.found);
+    }
+
+    #[test]
+    fn panel_collision_heal_reallocates_duplicate_after_confirm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        let mut doc = stray_doc();
+        doc["active_id"] = json!("warp");
+        doc["servers"][0]["config"]["peers"][0]["address"] = json!("10.13.13.1/24");
+        doc["servers"][1]["config"]["peers"][0]["address"] = json!("10.13.13.1/24");
+        let original = doc.to_string();
+        fs::write(store.root().join("awg.json"), &original).unwrap();
+        let id = ["awg.address.panel_collision".to_owned()];
+
+        let dry = heal_checks(root, &store, &run, false, &id).unwrap();
+        assert_eq!(
+            heal_entry(&dry, "awg.address.panel_collision").action,
+            "manual"
+        );
+        assert_eq!(
+            fs::read_to_string(store.root().join("awg.json")).unwrap(),
+            original
+        );
+
+        let applied = heal_checks(root, &store, &run, true, &id).unwrap();
+        let entry = heal_entry(&applied, "awg.address.panel_collision");
+        assert_eq!(entry.action, "healed");
+        assert!(entry.changed);
+        let backup = entry.backup.clone().expect("backup path");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+
+        let healed: Value =
+            serde_json::from_str(&fs::read_to_string(store.root().join("awg.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            healed["servers"][0]["config"]["peers"][0]["address"],
+            "10.13.13.1/24"
+        );
+        assert_eq!(
+            healed["servers"][1]["config"]["peers"][0]["address"],
+            "10.13.13.2/24"
+        );
+        // Ключи и endpoint не тронуты.
+        assert_eq!(
+            healed["servers"][1]["config"]["endpoint"],
+            doc["servers"][1]["config"]["endpoint"]
+        );
+        assert_eq!(
+            healed["servers"][1]["config"]["private_key"],
+            doc["servers"][1]["config"]["private_key"]
+        );
+        let journal = fs::read_to_string(store.root().join("var/doctor/journal.jsonl")).unwrap();
+        assert!(!journal.contains("PRIVATE-KEY-SECRET"));
+        assert!(!journal.contains("PASSWORD-SECRET"));
+        assert!(journal.contains("10.13.13.2/24"));
+
+        let again = heal_checks(root, &store, &run, true, &id).unwrap();
+        assert_eq!(
+            heal_entry(&again, "awg.address.panel_collision").action,
+            "noop"
+        );
     }
 
     #[test]

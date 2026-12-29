@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### AWG: конфликт интерфейса/таблицы mihomo — явная ошибка плана (пункт 4.1.2 change `rust-awg-engine`)
+
+- `Plan::validate` (`rust/awg-rules/src/kernel/plan.rs`): mihomo-цель с именем `awg*`/`nwg*` и режим `fwmark` с нулевой, общей с AWG/Keenetic меткой (`0x3ff00000`) или `MIHOMO_MARK` возвращают ошибку плана вместо тихого конфликта таблиц. Тест: `mihomo_conflicting_interface_name_or_table_is_plan_error`.
+
 ### AWG: проверка свободы имени перед созданием `awgN` (пункт 2.4.1 change `rust-awg-engine`)
 
 - Перед запуском userspace-движка (`rust/awg-profile/src/client/linux.rs`, `start_router`) вызывается `check_interface` (`rust/awg-engine/src/iface_check.rs`): `/sys/class/net/<iface>` не должен существовать, сокет не занят (`ip link show` через `Runner`), маркер владельца `<root>/var/run/amneziawg/<iface>.n2s-owner` свободен. Чужой/занятый интерфейс → явная ошибка, без удаления и без перепривязки; `nwg*` никогда не трогается. Тесты: `engine_refuses_foreign_interface`, `engine_skips_occupied_name`, `nwg_interface_never_checked` в `rust/awg-engine/tests/iface.rs`.

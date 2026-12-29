@@ -245,6 +245,8 @@ pub(super) const MIHOMO_PREF: &str = "70";
 #[allow(dead_code)]
 /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
 pub(super) const MIHOMO_MARK: u32 = 0x40000000;
+/// AWG marked/legacy marks (0x1ff00000 mask) and Keenetic/nested 0x20000000.
+const MIHOMO_RESERVED_MARK_MASK: u32 = 0x3ff0_0000;
 #[allow(dead_code)]
 /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
 pub(super) const MIHOMO_TPROXY_PORT: u16 = 7893;
@@ -988,9 +990,21 @@ impl Plan {
                         return Err(err(format!("туннель {iface}: некорректный идентификатор")));
                     }
                 }
-                Target::Mihomo { .. } => {
+                Target::Mihomo { mode } => {
                     if !LegacyFull::valid_wan(iface) {
-                        return Err(err(format!("недопустимое имя интерфейса mihomo {iface}")));
+                        return Err(err(format!(
+                            "конфликт имени интерфейса mihomo {iface} с AWG/прошивкой"
+                        )));
+                    }
+                    if let MihomoMode::Fwmark(mark) = mode {
+                        if *mark == 0
+                            || *mark & MIHOMO_RESERVED_MARK_MASK != 0
+                            || *mark == MIHOMO_MARK
+                        {
+                            return Err(err(format!(
+                                "конфликт таблицы: fwmark {mark:#x} туннеля mihomo {iface} занят AWG/Keenetic"
+                            )));
+                        }
                     }
                 }
             }
@@ -4249,6 +4263,51 @@ mod mihomo_target_tests {
             .insert("198.51.100.0/25".parse().unwrap(), "mihomo".to_string());
         let error = plan.validate().unwrap_err();
         assert!(error.to_string().contains("AWG и mihomo"), "{error}");
+    }
+
+    #[test]
+    fn mihomo_conflicting_interface_name_or_table_is_plan_error() {
+        // The mihomo interface may not reuse the AWG/native interface namespace.
+        for name in ["awg0", "nwg3"] {
+            let mut plan = Plan {
+                revision: 1,
+                targets: BTreeMap::from([(
+                    name.to_string(),
+                    Target::Mihomo {
+                        mode: MihomoMode::Tun,
+                    },
+                )]),
+                ..Default::default()
+            };
+            plan.prefixes
+                .insert("198.51.100.0/24".parse().unwrap(), name.to_string());
+            let error = plan.validate().unwrap_err();
+            assert!(error.to_string().contains("mihomo"), "{error}");
+        }
+        // Fwmark modes may not collide with AWG/Keenetic table marks.
+        for mark in [
+            0u32,
+            0x1000_0000,
+            0x1ff0_0000,
+            0x2000_0000,
+            0xa000_0001,
+            MIHOMO_MARK,
+        ] {
+            let mut plan = Plan {
+                revision: 1,
+                targets: BTreeMap::from([(
+                    "mihomo".to_string(),
+                    Target::Mihomo {
+                        mode: MihomoMode::Fwmark(mark),
+                    },
+                )]),
+                ..Default::default()
+            };
+            plan.prefixes
+                .insert("198.51.100.0/24".parse().unwrap(), "mihomo".to_string());
+            let error = plan.validate().unwrap_err();
+            assert!(error.to_string().contains("конфликт"), "{mark:#x}: {error}");
+        }
     }
 
     #[test]

@@ -110,7 +110,7 @@ Keenetic — только по отдельной команде владель�
 - [x] 3.3.2 Переаллокация дубликата; тест.
 - [x] 3.4.1 Экспорт профиля → `WireguardN`: выбор свободного слота.
 - [x] 3.4.2 Транзакция `ndmc`, дифф `show running-config`, rollback при ошибке; тест на подставном раннере.
-- [ ] 3.5.1 `GET /api/awg2/firmware/merge` (отчёт linked/conflicts/importable/exportable), `confirm`.
+- [x] 3.5.1 `GET /api/awg2/firmware/merge` (отчёт linked/conflicts/importable/exportable), `confirm`.
 - [ ] 3.5.2 `POST /api/awg2/firmware/import` + `POST /api/awg2/firmware/export`, `confirm`; матрица конфликтов §2.4 design.md.
 - [ ] 3.6 (владельца) Проверка на живом Keenetic: импорт `nwg6`/`nwg9` в панель, экспорт тестового профиля, дифф `show running-config`.
 

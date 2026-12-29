@@ -7,6 +7,7 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
+use nfqws2_awg_profile::merge_report;
 use serde::Deserialize;
 use serde_json::Value;
 mod deploy;
@@ -120,6 +121,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/awg2/warp", post(warp::handle))
         .route("/api/awg2/install", post(install::handle))
         .route("/api/awg2/speedtest", post(speedtest::handle))
+        .route("/api/awg2/firmware/merge", get(firmware_merge_report))
         .route("/api/awg2/settings/recovery", post(save_recovery))
         .route("/api/awg2/settings/engine-order", post(save_engine_order))
         .route("/api/awg2/status/refresh", post(refresh))
@@ -993,4 +995,15 @@ async fn export(
         text,
     )
         .into_response())
+}
+
+async fn firmware_merge_report(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let doc = nfqws2_awg_profile::read(&s.store)?;
+        let (firmware, _) = firmware_interfaces(&s.router_root);
+        let live: Vec<nfqws2_awg_profile::LiveInterface> =
+            serde_json::from_value(firmware).unwrap_or_default();
+        Ok(Json(merge_report(&doc, &live)))
+    })
+    .await
 }

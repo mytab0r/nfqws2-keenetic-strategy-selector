@@ -1,0 +1,15 @@
+{
+  "task": "fix-audit-owner-only-filter",
+  "cmd": "python3 -c \"import sys;sys.path.insert(0,\\\"scripts/agent\\\");import audit;audit.audit_openspec();print(any(f[\\\"id\\\"]==\\\"openspec.next.rust-awg-engine.2-4-1\\\" for f in audit.findings))\" | grep True",
+  "base_rev": "be2fada374764f4d7bf0b71d42b202cb5b4e5608",
+  "head_rev": "7d688c8016e65e4fe7f786f49fd6e2b223de35b3",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "True\n",
+  "weak": null,
+  "generated_at": "2026-12-29T14:12:31Z",
+  "self_review": "Проверено: audit.py owner-only regex сужен до 'команде владельц[ау]|владельца )', тех. термин «маркер владельца» больше не исключает задачу; тест-кейс 5 в test_audit_openspec.py; red→green подтверждён red_green.sh (на базе finding 2.4.1 отсутствует, с фиксом присутствует); scripts/agent/check.sh --fast зелёный; полный scripts/agent/check.sh зелёный (rc=0) на 5222ba2; секретов нет."
+}

@@ -1822,6 +1822,42 @@ mod tests {
         assert_eq!(status["engine_order"], json!(["awgtun", "firmware"]));
     }
 
+    /// 4.2.1: OpenWrt без kmod-amneziawg и с артефакта → RustUserspace.
+    #[test]
+    fn engine_for_openwrt_without_kernel_picks_rust_userspace() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("proc")).unwrap();
+        std::fs::write(
+            dir.path().join("proc/version"),
+            "Linux version 6.6.144 (openwrt@builder) #1 SMP",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("proc/modules"), "").unwrap();
+        std::fs::File::create(dir.path().join(ENGINE_BIN)).unwrap();
+        let rt = Runtime::new(dir.path(), dir.path().join(ENGINE_BIN));
+        let status = rt.engine();
+        assert_eq!(status["engine"], "rust-userspace");
+        assert!(status["reason"].as_str().unwrap().contains("Rust-движок"));
+        assert_eq!(status["native"]["detected"], false);
+    }
+
+    /// 4.2.1: OpenWrt без ядра и без артефакта → None с причиной.
+    #[test]
+    fn engine_for_openwrt_without_kernel_and_artifact_reports_none() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("proc")).unwrap();
+        std::fs::write(
+            dir.path().join("proc/version"),
+            "Linux version 6.6.144 (openwrt@builder) #1 SMP",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("proc/modules"), "").unwrap();
+        let rt = Runtime::new(dir.path(), dir.path().join("missing-engine"));
+        let status = rt.engine();
+        assert_eq!(status["engine"], "none");
+        assert!(status["reason"].as_str().unwrap().contains("не обнаружен"));
+    }
+
     #[test]
     fn default_order_never_includes_go_engine() {
         let order = default_order();

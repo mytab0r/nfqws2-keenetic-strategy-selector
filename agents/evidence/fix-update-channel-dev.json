@@ -1,0 +1,14 @@
+{
+  "task": "fix-update-channel-dev",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-strategy --features compact test_installer_env_includes_channel 2>&1 | grep -E \"test .*test_installer_env_includes_channel \\.\\.\\. ok\"",
+  "base_rev": "19974109383295d0d3fc70be467ed14cc7eae58a",
+  "head_rev": "2ec32f4dc64806ae5327f054e85b429738c5c312",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test update::compact::tests::test_installer_env_includes_channel ... ok\n",
+  "weak": null,
+  "generated_at": "2026-12-29T15:39:36Z"
+}

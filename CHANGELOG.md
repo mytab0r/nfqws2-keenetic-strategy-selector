@@ -15,6 +15,11 @@
 - `scripts/agent/tests/test_release.py`: тесты `validate_router_report` и гейта release без отчёта.
 - `docs/release-policy.md`: раздел «Flow канала» (dev = каждый push в n2s, stable = после гейта check.sh + router-смоука).
 
+### Compact-панель: self-update на dev-канале (передача N2S_CHANNEL установщику)
+
+- `install_cli` (`rust/panel/src/update/compact.rs`) теперь передаёт в `install.sh` переменную `N2S_CHANNEL` (берётся через `read_channel`, отфильтровано до `stable|dev`). Раньше канал не передавался, и `ensure_compact_feed()` перезаписывал feed на `stable`, из-за чего обновление с `update_channel: dev` падало с 404 на `gh-pages/stable`.
+
+
 ### AWG: выбор свободного слота `WireguardN` при экспорте профиля (пункт 3.4.1 change `rust-awg-selfheal`)
 
 - `free_slot` (`rust/awg-profile/src/firmware_config.rs`): возвращает первый свободный номер слота `WireguardN` (0..=13) из `show running-config`; `None`, если все 14 слотов заняты. Занятые слоты берутся из блоков `interface WireguardN`; не-`Wireguard` интерфейсы и некорректные суффиксы игнорируются. Тесты: `firmware_config::tests::free_slot_*`.

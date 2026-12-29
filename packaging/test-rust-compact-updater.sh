@@ -26,6 +26,7 @@ cat > "$root/install.sh" <<'EOF'
 #!/bin/sh
 set -eu
 [ "$N2S_PROFILE" = compact ] && [ "$N2S_SKIP_DEPS" = 1 ] && [ "$N2S_REQUIRE_NATIVE" = 1 ]
+[ "$N2S_CHANNEL" = dev ] || exit 1
 [ "$N2S_EXPECT_PACKAGE_VERSION" = 2.0.0-ea-2+shared ] && [ "$N2S_EXPECT_VERSION" = 2.0.0-ea-2 ]
 [ "$0" != /opt/lib/nfqws2-strategy/install.sh ]
 echo passed >> /test/installer-calls

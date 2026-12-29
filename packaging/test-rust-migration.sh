@@ -42,4 +42,17 @@ ensure_compact_feed "$tmp/root/opt/etc/opkg"
 rm -f "$tmp/root/opt/etc/opkg.conf"
 PLATFORM=openwrt ensure_compact_feed "$tmp/root/opt/etc/opkg"
 [ ! -e "$tmp/root/opt/etc/opkg/n2s-panel.conf" ]
+rm -f "$tmp/root/opt/etc/opkg.conf"
+
+# N2S_CHANNEL=dev переключает feed на dev-ветку.
+N2S_CHANNEL=dev ensure_compact_feed "$tmp/root/opt/etc/opkg"
+grep -Fqx 'src/gz n2s-panel https://raw.githubusercontent.com/mytab0r/example/gh-pages/dev/mipsel-3.4_kn mipsel-3.4_kn' \
+  "$tmp/root/opt/etc/opkg/n2s-panel.conf"
+
+# Смена канала stable→dev переписывает feed-строку (не дублирует).
+N2S_CHANNEL=stable ensure_compact_feed "$tmp/root/opt/etc/opkg"
+grep -Fqx 'src/gz n2s-panel https://raw.githubusercontent.com/mytab0r/example/gh-pages/stable/mipsel-3.4_kn mipsel-3.4_kn' \
+  "$tmp/root/opt/etc/opkg/n2s-panel.conf"
+[ "$(grep -c 'n2s-panel' "$tmp/root/opt/etc/opkg/n2s-panel.conf")" -eq 1 ]
+
 printf '%s\n' 'Rust migration defaults and feed bootstrap passed'

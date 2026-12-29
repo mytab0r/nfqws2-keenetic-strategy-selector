@@ -596,6 +596,20 @@ pub(super) async fn update(s: Shared) {
     }
 }
 
+/// Environment for the install.sh helper. `N2S_CHANNEL` is read through
+/// `read_channel` (filtered to stable|dev) so the installer rewrites the
+/// feed to the same channel the panel queried.
+fn installer_env(config: &Config, target: &Target) -> Vec<(String, String)> {
+    vec![
+        ("N2S_PROFILE".into(), "compact".into()),
+        ("N2S_SKIP_DEPS".into(), "1".into()),
+        ("N2S_REQUIRE_NATIVE".into(), "1".into()),
+        ("N2S_CHANNEL".into(), read_channel(config)),
+        ("N2S_EXPECT_PACKAGE_VERSION".into(), target.package.clone()),
+        ("N2S_EXPECT_VERSION".into(), target.build.clone()),
+    ]
+}
+
 /// Self-update через install_cli с таймаутом 15 мин на install.sh.
 pub(super) async fn install_cli(config: &Config) -> io::Result<String> {
     let path = installer(config)?;
@@ -637,11 +651,7 @@ pub(super) async fn install_cli(config: &Config) -> io::Result<String> {
 
         let mut child = Command::new("/bin/sh")
             .arg(script.path())
-            .env("N2S_PROFILE", "compact")
-            .env("N2S_SKIP_DEPS", "1")
-            .env("N2S_REQUIRE_NATIVE", "1")
-            .env("N2S_EXPECT_PACKAGE_VERSION", target.package)
-            .env("N2S_EXPECT_VERSION", &target.build)
+            .envs(installer_env(config, &target))
             .env_remove("N2S_BIN_SRC")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -902,5 +912,47 @@ mod tests {
         let _ = store.transaction(|tx| tx.save_runtime(RECEIPT, &job));
         recover_stuck_helper(&config, &store);
         // Не должен паниковать.
+    }
+
+    #[test]
+    fn test_installer_env_includes_channel() {
+        let dir = tempfile::tempdir().unwrap();
+        // settings.json без канала → дефолт stable.
+        fs::create_dir_all(dir.path().join("data")).unwrap();
+        fs::write(
+            dir.path().join("data/settings.json"),
+            r#"{"update_channel":"dev"}"#,
+        )
+        .unwrap();
+        let dev_config = Config {
+            data_dir: dir.path().join("data").display().to_string(),
+            init_script: "/etc/init.d/nfqws2-strategy".into(),
+            ..Config::default()
+        };
+        let target = Target {
+            package: "nfqws2-strategy-compact - 2.1.24".into(),
+            build: "2.1.24".into(),
+        };
+        let env: Vec<(String, String)> = installer_env(&dev_config, &target);
+        assert_eq!(
+            env.iter().find(|(k, _)| k == "N2S_CHANNEL"),
+            Some(&("N2S_CHANNEL".into(), "dev".into()))
+        );
+        assert_eq!(
+            env.iter().find(|(k, _)| k == "N2S_PROFILE"),
+            Some(&("N2S_PROFILE".into(), "compact".into()))
+        );
+
+        // нет settings.json → дефолт stable.
+        let stable_config = Config {
+            data_dir: dir.path().join("data2").display().to_string(),
+            init_script: "/etc/init.d/nfqws2-strategy".into(),
+            ..Config::default()
+        };
+        let env: Vec<(String, String)> = installer_env(&stable_config, &target);
+        assert_eq!(
+            env.iter().find(|(k, _)| k == "N2S_CHANNEL"),
+            Some(&("N2S_CHANNEL".into(), "stable".into()))
+        );
     }
 }

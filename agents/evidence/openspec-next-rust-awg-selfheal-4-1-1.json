@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-4-1-1",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-awg-profile --lib start_router_records_firmware_iface_source_when_native_used 2>&1 | tee /dev/stderr | grep -q 1.passed",
+  "base_rev": "de39a669d6309ab452883cb58ce91d26efdcc80d",
+  "head_rev": "50542f5cfa29fff1cc9f0c24a823f3dbf0aeed90",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 433 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "running 1 test\ntest client::linux::tests::kernel_tests::start_router_records_firmware_iface_source_when_native_used ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 433 filtered out; finished in 0.03s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T23:10:51Z"
+}

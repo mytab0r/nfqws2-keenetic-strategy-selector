@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-3-5-2",
+  "cmd": "grep -q 'pub fn export_to_firmware' rust/awg-profile/src/firmware_merge.rs && cargo test --locked -p nfqws2-awg-profile --lib",
+  "base_rev": "068f7574d883aa2622ae876fa44b9bc53cc55681",
+  "head_rev": "44f4fddeda71ac6d5ffd90bcec2f2dbad2b1d374",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test vpn::tests::legacy_vpn_without_a_declared_length_still_has_a_decompression_limit ... ok\ntest tests::routing_handshake_uses_response_time_when_uapi_crosses_a_second ... ok\n\ntest result: ok. 429 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 5.46s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T20:51:13Z",
+  "self_review": "Проверено вручную после таймаута слота: cargo test --locked -p nfqws2-awg-profile -p nfqws2-strategy (493+ проходят), clippy -D warnings чистый, cargo fmt --check чистый, red_green подтверждён (grep pub fn export_to_firmware на базе rc=1, на ветке rc=0). confirm обязателен для import/export; конфликт endpoint/address проверяется до мутации; diff в отчёте экспорта редактируется (redact_diff: private-key/preshared-key); legacy Go не затронут."
+}

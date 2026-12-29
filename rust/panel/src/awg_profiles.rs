@@ -7,9 +7,14 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
-use nfqws2_awg_profile::merge_report;
+use nfqws2_awg_profile::{
+    export_to_firmware, import_firmware_profile, merge_report_with_configs, now,
+    parse_running_config, profile_from_config,
+};
+use nfqws2_router_command::Runner;
 use serde::Deserialize;
 use serde_json::Value;
+use std::io;
 mod deploy;
 mod install;
 mod speedtest;
@@ -122,6 +127,8 @@ pub fn routes() -> Router<Shared> {
         .route("/api/awg2/install", post(install::handle))
         .route("/api/awg2/speedtest", post(speedtest::handle))
         .route("/api/awg2/firmware/merge", get(firmware_merge_report))
+        .route("/api/awg2/firmware/import", post(firmware_import))
+        .route("/api/awg2/firmware/export", post(firmware_export))
         .route("/api/awg2/settings/recovery", post(save_recovery))
         .route("/api/awg2/settings/engine-order", post(save_engine_order))
         .route("/api/awg2/status/refresh", post(refresh))
@@ -997,13 +1004,150 @@ async fn export(
         .into_response())
 }
 
+fn firmware_running_config() -> io::Result<String> {
+    nfqws2_router_command::System.run(
+        "ndmc",
+        &["-c", "show running-config"],
+        std::time::Instant::now() + std::time::Duration::from_secs(6),
+    )
+}
+
 async fn firmware_merge_report(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     blocking(move || {
         let doc = nfqws2_awg_profile::read(&s.store)?;
         let (firmware, _) = firmware_interfaces(&s.router_root);
         let live: Vec<nfqws2_awg_profile::LiveInterface> =
             serde_json::from_value(firmware).unwrap_or_default();
-        Ok(Json(merge_report(&doc, &live)))
+        let configs = if platform_info(&s.router_root).0 == "keenetic" {
+            firmware_running_config()
+                .ok()
+                .and_then(|text| parse_running_config(&text).ok())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        Ok(Json(merge_report_with_configs(&doc, &live, &configs)))
     })
     .await
+}
+
+#[derive(Deserialize)]
+struct FirmwareImport {
+    iface: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    confirm: bool,
+}
+
+async fn firmware_import(
+    State(s): State<Shared>,
+    ApiJson(v): ApiJson<FirmwareImport>,
+) -> Result<Json<Value>, ApiError> {
+    if !v.confirm {
+        return Err(ApiError(
+            axum::http::StatusCode::BAD_REQUEST,
+            "требуется подтверждение: confirm=true".into(),
+        ));
+    }
+    blocking(move || {
+        if platform_info(&s.router_root).0 != "keenetic" {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "импорт прошивки доступен только на Keenetic",
+            ));
+        }
+        let iface = v.iface.trim().to_owned();
+        let expected = iface
+            .strip_prefix("nwg")
+            .map(|n| format!("Wireguard{n}"))
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("ожидается имя nwgN, получено: {iface}"),
+                )
+            })?;
+        let running = firmware_running_config()?;
+        let wg = parse_running_config(&running)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?
+            .into_iter()
+            .find(|cfg| cfg.iface == expected)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("интерфейс {iface} не найден в running-config"),
+                )
+            })?;
+        let name = if v.name.trim().is_empty() {
+            wg.description.clone().unwrap_or_else(|| iface.clone())
+        } else {
+            v.name
+        };
+        let cfg = profile_from_config(&wg, &iface, now())?;
+        import_firmware_profile(&s.store, cfg, &name)?;
+        profile_status(&s).map(Json)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct FirmwareExport {
+    server_id: String,
+    #[serde(default)]
+    confirm: bool,
+}
+
+async fn firmware_export(
+    State(s): State<Shared>,
+    ApiJson(v): ApiJson<FirmwareExport>,
+) -> Result<Json<Value>, ApiError> {
+    if !v.confirm {
+        return Err(ApiError(
+            axum::http::StatusCode::BAD_REQUEST,
+            "требуется подтверждение: confirm=true".into(),
+        ));
+    }
+    let report = blocking(move || {
+        if platform_info(&s.router_root).0 != "keenetic" {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "экспорт в прошивку доступен только на Keenetic",
+            ));
+        }
+        let mut doc = nfqws2_awg_profile::read(&s.store)?;
+        let report = export_to_firmware(
+            &nfqws2_router_command::System,
+            &mut doc,
+            &v.server_id,
+            now(),
+            std::time::Instant::now() + std::time::Duration::from_secs(10),
+        )?;
+        let saved = doc["servers"]
+            .as_array()
+            .and_then(|rows| {
+                rows.iter()
+                    .find(|row| row["id"].as_str() == Some(v.server_id.as_str()))
+            })
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "подключение не найдено"))?
+            ["config"]
+            .clone();
+        let server_id = v.server_id;
+        nfqws2_awg_profile::edit_document(&s.store, move |stored| {
+            let row = stored["servers"]
+                .as_array_mut()
+                .and_then(|rows| {
+                    rows.iter_mut()
+                        .find(|row| row["id"].as_str() == Some(server_id.as_str()))
+                })
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "подключение не найдено"))?;
+            for key in ["client_iface", "iface_source", "firmware_link"] {
+                row["config"][key] = saved[key].clone();
+            }
+            row["config"]["peers"][0]["address"] = saved["peers"][0]["address"].clone();
+            Ok(())
+        })?;
+        Ok(report)
+    })
+    .await?;
+    Ok(Json(report))
 }

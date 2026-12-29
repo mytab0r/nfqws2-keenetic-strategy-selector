@@ -767,3 +767,61 @@ async fn firmware_merge_route_reports_empty_categories() {
     // Профиль по умолчанию без живого туннеля прошивки попадает в exportable.
     assert_eq!(json["exportable"][0]["server_id"], "awg0");
 }
+
+#[tokio::test]
+async fn firmware_import_export_require_confirm_and_keenetic() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = http::AppState::open(
+        nfqws2_config::Config {
+            data_dir: dir.path().display().to_string(),
+            ..Default::default()
+        },
+        dir.path(),
+        true,
+    )
+    .unwrap();
+    let app = http::router(state);
+    let post = |path: &str, body: Value| {
+        let request = Request::post(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        app.clone().oneshot(request)
+    };
+    for (path, body) in [
+        (
+            "/api/awg2/firmware/import",
+            json!({"iface": "nwg6", "confirm": false}),
+        ),
+        (
+            "/api/awg2/firmware/export",
+            json!({"server_id": "awg0", "confirm": false}),
+        ),
+    ] {
+        let response = post(path, body).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        assert!(
+            String::from_utf8_lossy(&bytes).contains("confirm"),
+            "{path}"
+        );
+    }
+    for (path, body) in [
+        (
+            "/api/awg2/firmware/import",
+            json!({"iface": "nwg6", "confirm": true}),
+        ),
+        (
+            "/api/awg2/firmware/export",
+            json!({"server_id": "awg0", "confirm": true}),
+        ),
+    ] {
+        let response = post(path, body).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        assert!(
+            String::from_utf8_lossy(&bytes).contains("Keenetic"),
+            "{path}"
+        );
+    }
+}

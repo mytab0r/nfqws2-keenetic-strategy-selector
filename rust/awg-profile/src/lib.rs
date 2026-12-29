@@ -36,14 +36,14 @@ mod address_pool;
 mod firmware;
 pub use firmware::{
     apply_bindings, firmware_name, is_vpn_iface, live_interfaces, matching_interface, merge_report,
-    missing_iface_warnings, vpn_prefix, LiveInterface,
+    merge_report_with_configs, missing_iface_warnings, vpn_prefix, LiveInterface,
 };
 mod firmware_config;
 pub use firmware_config::{
     free_slot, parse_running_config, AmneziaObfuscation, WireguardConfig, WireguardPeer,
 };
 mod firmware_merge;
-pub use firmware_merge::transact;
+pub use firmware_merge::{export_to_firmware, profile_from_config, transact};
 mod deploy;
 pub mod doctor;
 mod endpoint;
@@ -322,6 +322,64 @@ fn add_config(db: &Store, mut cfg: Value, name: &str) -> io::Result<()> {
         Ok(())
     })
 }
+/// Добавить профиль, импортированный из прошивки (свой `client_iface = nwgN`).
+pub fn import_firmware_profile(db: &Store, cfg: Value, name: &str) -> io::Result<()> {
+    if name.chars().any(char::is_control) || name.len() > 512 {
+        return Err(invalid("неверное имя подключения"));
+    }
+    let name = name.trim().to_owned();
+    let public_key = cfg["public_key"].as_str().unwrap_or("").to_owned();
+    let peer_ip = cfg["peers"][0]["address"]
+        .as_str()
+        .and_then(|a| a.split(',').next())
+        .and_then(|a| a.split('/').next())
+        .and_then(|a| a.parse::<std::net::IpAddr>().ok());
+    let endpoint_ip = cfg["endpoint"]
+        .as_str()
+        .and_then(|e| e.parse::<std::net::SocketAddr>().ok())
+        .map(|e| e.ip());
+    edit_document(db, move |doc| {
+        let rows = doc["servers"]
+            .as_array_mut()
+            .ok_or_else(|| invalid("неверный список серверов AWG"))?;
+        if !public_key.is_empty()
+            && rows
+                .iter()
+                .any(|row| row["config"]["public_key"].as_str() == Some(&public_key))
+        {
+            return Err(invalid("профиль с таким ключом уже есть в панели (linked)"));
+        }
+        let same_peer_ip = |row: &Value| {
+            row["config"]["peers"][0]["address"]
+                .as_str()
+                .and_then(|a| a.split(',').next())
+                .and_then(|a| a.split('/').next())
+                .and_then(|a| a.parse::<std::net::IpAddr>().ok())
+        };
+        if let Some(ip) = peer_ip {
+            if rows.iter().any(|row| same_peer_ip(row) == Some(ip)) {
+                return Err(invalid(&format!("address_conflict: адрес {ip} уже занят")));
+            }
+        }
+        if let Some(ip) = endpoint_ip {
+            if rows.iter().any(|row| {
+                row["config"]["endpoint"]
+                    .as_str()
+                    .and_then(|e| e.parse::<std::net::SocketAddr>().ok())
+                    .map(|e| e.ip())
+                    == Some(ip)
+            }) {
+                return Err(invalid(&format!(
+                    "endpoint_conflict: endpoint {ip} уже занят"
+                )));
+            }
+        }
+        let id = format!("awg-{}", new_id()?);
+        rows.push(json!({"id": id, "name": name, "config": cfg}));
+        Ok(())
+    })
+}
+
 pub fn select(db: &Store, id: &str) -> io::Result<()> {
     let id = id.trim();
     FILE.edit(db, |doc| {

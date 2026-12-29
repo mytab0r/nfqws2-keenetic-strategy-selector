@@ -32,6 +32,7 @@ pub use client::{
 };
 mod conf;
 pub use conf::effective_protocol_version;
+mod address_pool;
 mod firmware;
 mod firmware_config;
 pub use firmware::{

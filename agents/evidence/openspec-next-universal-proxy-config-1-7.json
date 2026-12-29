@@ -2,7 +2,7 @@
   "task": "openspec-next-universal-proxy-config-1-7",
   "cmd": "grep -qF \"[x] 1.7\" openspec/changes/universal-proxy-config/tasks.md && echo task-1-7-done",
   "base_rev": "e0e6b89043f2f9f3d24548b3a6aa9c49ea02fa08",
-  "head_rev": "$HEAD",
+  "head_rev": "f424fcc",
   "red_rc": 1,
   "green_rc": 0,
   "red_failed": true,
@@ -10,6 +10,6 @@
   "red_log_tail": "",
   "green_log_tail": "task-1-7-done\n",
   "weak": null,
-  "generated_at": "2026-12-29T00:00:00Z",
-  "self_review": "Проверено: CHANGELOG.md покрывает пункты 1.1-1.6.2 change universal-proxy-config (строки конвертеров, импорт/экспорт, ui-checklist), пункт 1.7 выполнен (check.sh --fast зелёный, cargo test -p nfqws2-mihomo 151 passed), эскалация E-openspec-next-universal-proxy-config-1-7.md удалена, один коммит c306261 на e0e6b89."
+  "generated_at": "2026-12-29T04:51:54Z",
+  "self_review": "CHANGELOG.md покрывает пункты 1.1-1.6.2 change universal-proxy-config; пункт 1.7 выполнен: checkbox 1.7 отмечен, CHANGELOG обновлён, check.sh --fast зелёный, cargo test -p nfqws2-mihomo 151 passed, review.py APPROVE; файл эскалации удалён, diff против n2s — 3 файла."
 }

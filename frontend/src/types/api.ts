@@ -826,6 +826,10 @@ export interface AwgEngineInfo {
   awg3_supported?: boolean; update_available?: boolean; target_version?: string;
   backend?: string;
   native?: { detected: boolean; kernel: string; obfs_module: boolean; usable: boolean; reason: string };
+  /** Выбранный движок: "native-firmware" | "rust-userspace" | "kernel" | "none". */
+  engine?: string;
+  /** Причина выбора/отказа движка. */
+  reason?: string;
 }
 export interface AwgClientStatus {
   running: boolean; iface_present: boolean; last_handshake: number; rx_bytes: number; tx_bytes: number;

@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-3-5-1",
+  "cmd": "grep -q 'pub fn merge_report' rust/awg-profile/src/firmware.rs && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target cargo test --locked -p nfqws2-awg-profile --lib merge_report",
+  "base_rev": "1ca774723eb762d4eeaa2c3ad64b7734ed03c154",
+  "head_rev": "999673d06dba6e077d72aa365d835efa13757026",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test firmware::merge_report_tests::merge_report_links_by_public_key ... ok\ntest firmware::merge_report_tests::merge_report_mixed_categories ... ok\n\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 420 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T18:15:44Z",
+  "self_review": "merge_report в nfqws2-awg-profile (linked по public_key/endpoint, endpoint_conflict, importable, exportable) и read-only GET /api/awg2/firmware/merge в панели; 7 unit-тестов firmware::merge_report_tests + маршрутный тест firmware_merge_route_reports_empty_categories; clippy -D warnings по awg-profile и strategy зелёный; red→green подтверждён; allowed_paths соблюдены (rust/, openspec/changes/rust-awg-selfheal/, CHANGELOG.md, agents/escalations/, agents/evidence/); legacy-Go и секреты не затронуты; CHANGELOG и отметка 3.5.1 обновлены; эскалация RESOLVED."
+}

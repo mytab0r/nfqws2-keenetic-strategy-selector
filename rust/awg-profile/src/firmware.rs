@@ -1166,10 +1166,8 @@ mod firmware_link_tests {
 ///  - `exportable` — профиль панели, которого нет на роутере.
 ///
 /// Ничего не меняет: не пишет на диск, не вызывает `ndmc`, не мутирует `doc`.
-pub fn merge_report(doc: &Value, live: &[LiveInterface], keenetic: bool) -> Value {
-    let _ = keenetic;
-    let servers = doc
-        ["servers"]
+pub fn merge_report(doc: &Value, live: &[LiveInterface]) -> Value {
+    let servers = doc["servers"]
         .as_array()
         .into_iter()
         .flatten()
@@ -1188,7 +1186,7 @@ pub fn merge_report(doc: &Value, live: &[LiveInterface], keenetic: bool) -> Valu
         .collect();
     let by_endpoint: HashMap<std::net::IpAddr, &LiveInterface> = live
         .iter()
-        .filter_map(|i| Some((i.endpoint.ip(), i)))
+        .map(|i| (i.endpoint.ip(), i))
         .collect();
 
     let mut linked = Vec::new();
@@ -1266,7 +1264,7 @@ pub fn merge_report(doc: &Value, live: &[LiveInterface], keenetic: bool) -> Valu
         }));
     }
 
-    // Живые туннели без профиля в панели — Kandidaten на импорт.
+    // Живые туннели без профиля в панели — кандидаты на импорт.
     let mut importable = Vec::new();
     for iface in live {
         if !used_live.contains(iface.name.as_str()) {
@@ -1325,7 +1323,7 @@ mod merge_report_tests {
         let key = "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=";
         let doc = doc_of(vec![server("s1", "Профиль 1", key, "203.0.113.1:443")]);
         let live = vec![live_iface("nwg2", key, "203.0.113.1:443")];
-        let report = merge_report(&doc, &live, true);
+        let report = merge_report(&doc, &live);
         assert_eq!(report["linked"].as_array().unwrap().len(), 1);
         assert_eq!(report["linked"][0]["iface"], "nwg2");
         assert_eq!(report["linked"][0]["matched_by"], "key");
@@ -1337,8 +1335,12 @@ mod merge_report_tests {
     #[test]
     fn merge_report_links_by_endpoint_host_when_key_empty() {
         let doc = doc_of(vec![server("s1", "Профиль 1", "", "203.0.113.1:443")]);
-        let live = vec![live_iface("nwg2", "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=", "203.0.113.1:443")];
-        let report = merge_report(&doc, &live, true);
+        let live = vec![live_iface(
+            "nwg2",
+            "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=",
+            "203.0.113.1:443",
+        )];
+        let report = merge_report(&doc, &live);
         assert_eq!(report["linked"].as_array().unwrap().len(), 1);
         assert_eq!(report["linked"][0]["matched_by"], "endpoint");
         assert!(report["conflicts"].as_array().unwrap().is_empty());
@@ -1348,7 +1350,7 @@ mod merge_report_tests {
     fn merge_report_conflict_when_same_endpoint_different_key() {
         let doc = doc_of(vec![server("s1", "Профиль 1", "KEY-A", "203.0.113.1:443")]);
         let live = vec![live_iface("nwg2", "KEY-B", "203.0.113.1:443")];
-        let report = merge_report(&doc, &live, true);
+        let report = merge_report(&doc, &live);
         assert_eq!(report["conflicts"].as_array().unwrap().len(), 1);
         assert_eq!(report["conflicts"][0]["conflict_type"], "endpoint_conflict");
         assert!(report["linked"].as_array().unwrap().is_empty());
@@ -1358,7 +1360,7 @@ mod merge_report_tests {
     #[test]
     fn merge_report_exportable_when_no_firmware_tunnel() {
         let doc = doc_of(vec![server("s1", "Профиль 1", "KEY-A", "203.0.113.1:443")]);
-        let report = merge_report(&doc, &[], true);
+        let report = merge_report(&doc, &[]);
         assert_eq!(report["exportable"].as_array().unwrap().len(), 1);
         assert_eq!(report["exportable"][0]["server_id"], "s1");
     }
@@ -1367,7 +1369,7 @@ mod merge_report_tests {
     fn merge_report_importable_when_firmware_tunnel_without_profile() {
         let doc = doc_of(vec![]);
         let live = vec![live_iface("nwg9", "KEY-X", "198.51.100.7:51820")];
-        let report = merge_report(&doc, &live, true);
+        let report = merge_report(&doc, &live);
         assert_eq!(report["importable"].as_array().unwrap().len(), 1);
         assert_eq!(report["importable"][0]["iface"], "nwg9");
     }
@@ -1384,7 +1386,7 @@ mod merge_report_tests {
             live_iface("nwg2", key_linked, "203.0.113.1:443"),
             live_iface("nwg9", "KEY-IMPORT", "198.51.100.7:51820"),
         ];
-        let report = merge_report(&doc, &live, true);
+        let report = merge_report(&doc, &live);
         assert_eq!(report["linked"].as_array().unwrap().len(), 1);
         assert_eq!(report["conflicts"].as_array().unwrap().len(), 1);
         assert_eq!(report["exportable"].as_array().unwrap().len(), 1);
@@ -1397,7 +1399,7 @@ mod merge_report_tests {
         let doc = doc_of(vec![server("s1", "Профиль 1", key, "203.0.113.1:443")]);
         let before = doc.clone();
         let live = vec![live_iface("nwg2", key, "203.0.113.1:443")];
-        let _ = merge_report(&doc, &live, true);
+        let _ = merge_report(&doc, &live);
         assert_eq!(doc, before);
     }
 }

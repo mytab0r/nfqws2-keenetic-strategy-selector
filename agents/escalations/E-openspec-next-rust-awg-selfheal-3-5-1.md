@@ -1,6 +1,6 @@
 # E-openspec-next-rust-awg-selfheal-3-5-1: автоматический прогон не прошёл проверку
 
-- **STATUS:** OPEN            <!-- OPEN | RESOLVED | REJECTED -->
+- **STATUS:** RESOLVED            <!-- OPEN | RESOLVED | REJECTED -->
 - **Дата:** 2026-12-29
 - **Кто поднял:** runner/verifier
 - **Связанная задача:** agents/tasks/openspec-next-rust-awg-selfheal-3-5-1.md
@@ -13,6 +13,10 @@
 ## Почему это важно
 
 Автоматический прогон не смог доказать исправление.
+
+## Решение
+
+2026-12-29: ветка доделана вручную, PR открыт (issue #464).
 
 ## Варианты
 

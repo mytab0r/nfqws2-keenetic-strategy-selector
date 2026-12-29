@@ -997,25 +997,13 @@ async fn export(
         .into_response())
 }
 
-async fn firmware_merge_report(
-    State(s): State<Shared>,
-    Query(_query): Query<MergeConfirm>,
-) -> Result<Json<Value>, ApiError> {
+async fn firmware_merge_report(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     blocking(move || {
         let doc = nfqws2_awg_profile::read(&s.store)?;
         let (firmware, _) = firmware_interfaces(&s.router_root);
         let live: Vec<nfqws2_awg_profile::LiveInterface> =
             serde_json::from_value(firmware).unwrap_or_default();
-        let keenetic =
-            nfqws2_config::platform(&s.router_root) == nfqws2_config::Firmware::Keenetic;
-        Ok(Json(merge_report(&doc, &live, keenetic)))
+        Ok(Json(merge_report(&doc, &live)))
     })
     .await
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct MergeConfirm {
-    #[serde(default)]
-    confirm: bool,
 }

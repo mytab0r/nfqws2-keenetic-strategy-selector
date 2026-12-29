@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### AWG: отчёт слияния профилей и туннелей прошивки (пункт 3.5.1 change `rust-awg-selfheal`)
+
+- `merge_report` (`rust/awg-profile/src/firmware.rs`) и `GET /api/awg2/firmware/merge` (`rust/panel/src/awg_profiles.rs`): read-only отчёт `linked`/`conflicts`/`importable`/`exportable` по профилям панели и живым `nwg*` (связь по `public_key`, фолбэк по хосту endpoint; тот же endpoint с другим ключом — `endpoint_conflict`). Тесты: `firmware::merge_report_tests`, `awg_profiles::tests::firmware_merge_route_reports_empty_categories`.
+
 ### AWG: транзакция `ndmc` с rollback (пункт 3.4.2 change `rust-awg-selfheal`)
 
 - Модуль `firmware_merge` (`rust/awg-profile/src/firmware_merge.rs`): `transact` выполняет шаги `ndmc -c <cmd>` последовательно; при первой ошибке откатывает уже применённые шаги в обратном порядке (`rollback`-команды); возвращает дифф `show running-config` до/после. Тесты: `firmware_merge::tests` (подставной раннер).

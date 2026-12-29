@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-4-1-2",
+  "cmd": "grep -q 'mihomo_conflicting_interface_name_or_table_is_plan_error' rust/awg-rules/src/kernel/plan.rs && cargo test --locked -p nfqws2-awg-rules mihomo_conflicting_interface_name_or_table_is_plan_error",
+  "base_rev": "068f7574d883aa2622ae876fa44b9bc53cc55681",
+  "head_rev": "b2f52640a524bbe716e5a03e06eae6aa31f886eb",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "running 1 test\ntest kernel::plan::mihomo_target_tests::mihomo_conflicting_interface_name_or_table_is_plan_error ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 450 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T20:50:35Z",
+  "self_review": "Проверено вручную после таймаута слота: cargo test --locked -p nfqws2-awg-rules (346 passed), clippy -D warnings чистый, cargo fmt --check чистый, red_green подтверждён (grep mihomo_conflicting_interface_name_or_table_is_plan_error на базе rc=1, на ветке rc=0). Проверка идёт в Plan::validate: имя интерфейса mihomo не может пересекаться с AWG/nwg (LegacyFull::valid_wan), fwmark не может попадать в маску AWG/Keenetic 0x3ff00000, быть 0 или MIHOMO_MARK; ошибка — явная ошибка плана с сообщением «конфликт»."
+}

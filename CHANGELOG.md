@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### AWG: конфликт интерфейса/таблицы mihomo — явная ошибка плана (пункт 4.1.2 change `rust-awg-engine`)
+
+- `Plan::validate` (`rust/awg-rules/src/kernel/plan.rs`): mihomo-цель с именем `awg*`/`nwg*` и режим `fwmark` с нулевой, общей с AWG/Keenetic меткой (`0x3ff00000`) или `MIHOMO_MARK` возвращают ошибку плана вместо тихого конфликта таблиц. Тест: `mihomo_conflicting_interface_name_or_table_is_plan_error`.
+
 ### AWG: импорт/экспорт профилей с прошивкой (пункт 3.5.2 change `rust-awg-selfheal`)
 
 - `POST /api/awg2/firmware/import` (`rust/panel/src/awg_profiles.rs`): по `iface=nwgN` и `confirm=true` читает `interface WireguardN` из `ndmc show running-config`, создаёт профиль (`iface_source=firmware`, `client_iface=nwgN`, `firmware_link`, ключи/endpoint/обфускация/keepalive/MTU, состояние `enabled`); дубль по ключу отклоняется. `profile_from_config` — `rust/awg-profile/src/firmware_merge.rs`.

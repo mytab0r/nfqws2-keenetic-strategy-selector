@@ -1167,6 +1167,31 @@ mod firmware_link_tests {
 ///
 /// Ничего не меняет: не пишет на диск, не вызывает `ndmc`, не мутирует `doc`.
 pub fn merge_report(doc: &Value, live: &[LiveInterface]) -> Value {
+    merge_report_with_configs(doc, live, &[])
+}
+
+fn profile_peer_ip(cfg: &serde_json::Map<String, Value>) -> Option<std::net::IpAddr> {
+    cfg["peers"]
+        .as_array()?
+        .first()?
+        .get("address")?
+        .as_str()?
+        .split(',')
+        .next()?
+        .split('/')
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// Отчёт слияния, учитывающий также разобранный `show running-config`:
+/// `address_conflict` из адреса `WireguardN` и признак `dormant_candidate`
+/// для выключенного туннеля без трафика (design §2.4).
+pub fn merge_report_with_configs(
+    doc: &Value,
+    live: &[LiveInterface],
+    configs: &[crate::firmware_config::WireguardConfig],
+) -> Value {
     let servers = doc["servers"]
         .as_array()
         .into_iter()
@@ -1255,6 +1280,28 @@ pub fn merge_report(doc: &Value, live: &[LiveInterface]) -> Value {
             }
         }
 
+        // Адрес профиля совпал с адресом интерфейса прошивки при разных ключах.
+        if let Some(ip) = profile_peer_ip(&config) {
+            let conflict = configs.iter().find(|wg| {
+                wg.address == Some(ip) && wg.peers.iter().all(|p| p.public_key != public_key)
+            });
+            if let Some(wg) = conflict {
+                let iface = wg
+                    .iface
+                    .strip_prefix("Wireguard")
+                    .map(|n| format!("nwg{n}"))
+                    .unwrap_or_else(|| wg.iface.clone());
+                conflicts.push(json!({
+                    "server_id": id,
+                    "server_name": name,
+                    "conflict_type": "address_conflict",
+                    "iface": iface,
+                    "server_address": ip.to_string(),
+                }));
+                continue;
+            }
+        }
+
         exportable.push(json!({
             "server_id": id,
             "server_name": name,
@@ -1266,10 +1313,19 @@ pub fn merge_report(doc: &Value, live: &[LiveInterface]) -> Value {
     let mut importable = Vec::new();
     for iface in live {
         if !used_live.contains(iface.name.as_str()) {
+            let wg = iface
+                .name
+                .strip_prefix("nwg")
+                .and_then(|n| configs.iter().find(|c| c.iface == format!("Wireguard{n}")));
+            let dormant = wg.is_some_and(|cfg| !cfg.enabled)
+                && iface.handshake == 0
+                && iface.rx == 0
+                && iface.tx == 0;
             importable.push(json!({
                 "iface": iface.name,
                 "peer_pubkey": iface.public_key,
                 "endpoint": iface.endpoint.to_string(),
+                "dormant_candidate": dormant,
             }));
         }
     }
@@ -1399,5 +1455,69 @@ mod merge_report_tests {
         let live = vec![live_iface("nwg2", key, "203.0.113.1:443")];
         let _ = merge_report(&doc, &live);
         assert_eq!(doc, before);
+    }
+
+    fn wireguard_config(
+        iface: &str,
+        peer_key: &str,
+        address: Option<&str>,
+        up: bool,
+    ) -> crate::firmware_config::WireguardConfig {
+        crate::firmware_config::WireguardConfig {
+            iface: iface.into(),
+            enabled: up,
+            private_key: None,
+            listen_port: None,
+            mtu: None,
+            description: None,
+            address: address.map(|v| v.parse().unwrap()),
+            asc: Default::default(),
+            peers: vec![crate::firmware_config::WireguardPeer {
+                public_key: peer_key.into(),
+                endpoint: None,
+                allowed_ips: vec![],
+                preshared_key: None,
+                persistent_keepalive_interval: None,
+                description: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn merge_report_address_conflict_with_firmware_interface() {
+        let doc = doc_of(vec![json!({
+            "id": "s1",
+            "name": "Профиль 1",
+            "config": {
+                "public_key": "KEY-A",
+                "endpoint": "203.0.113.1:443",
+                "peers": [{"address": "10.77.16.137/24"}],
+            }
+        })]);
+        let configs = vec![wireguard_config(
+            "Wireguard4",
+            "KEY-ROUTER",
+            Some("10.77.16.137"),
+            true,
+        )];
+        let report = merge_report_with_configs(&doc, &[], &configs);
+        assert!(report["linked"].as_array().unwrap().is_empty());
+        assert!(report["exportable"].as_array().unwrap().is_empty());
+        assert_eq!(report["conflicts"][0]["conflict_type"], "address_conflict");
+        assert_eq!(report["conflicts"][0]["iface"], "nwg4");
+    }
+
+    #[test]
+    fn merge_report_marks_down_idle_firmware_tunnel_dormant() {
+        let doc = doc_of(vec![]);
+        let live = vec![live_iface("nwg9", "KEY-X", "198.51.100.7:51820")];
+        let configs = vec![wireguard_config("Wireguard9", "KEY-X", None, false)];
+        let report = merge_report_with_configs(&doc, &live, &configs);
+        assert_eq!(report["importable"][0]["iface"], "nwg9");
+        assert_eq!(report["importable"][0]["dormant_candidate"], true);
+
+        let configs = vec![wireguard_config("Wireguard9", "KEY-X", None, true)];
+        let report = merge_report_with_configs(&doc, &live, &configs);
+        assert_eq!(report["importable"][0]["dormant_candidate"], false);
     }
 }

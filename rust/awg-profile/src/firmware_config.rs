@@ -17,6 +17,8 @@ pub struct WireguardConfig {
     pub listen_port: Option<u16>,
     pub mtu: Option<u16>,
     pub description: Option<String>,
+    /// Адрес интерфейса из `ip address`/`address` блока (если есть).
+    pub address: Option<IpAddr>,
     pub asc: AmneziaObfuscation,
     pub peers: Vec<WireguardPeer>,
 }
@@ -156,6 +158,7 @@ fn parse_wireguard_block(text: &str) -> Result<Option<WireguardConfig>, Error> {
         listen_port: None,
         mtu: None,
         description: None,
+        address: None,
         asc: AmneziaObfuscation::default(),
         peers: Vec::new(),
     };
@@ -173,6 +176,16 @@ fn parse_wireguard_block(text: &str) -> Result<Option<WireguardConfig>, Error> {
         }
         if trimmed == "down" {
             cfg.enabled = false;
+            continue;
+        }
+        if let Some(addr) = trimmed
+            .strip_prefix("ip address ")
+            .or_else(|| trimmed.strip_prefix("address "))
+        {
+            let first = addr.split_whitespace().next().unwrap_or("");
+            if let Ok(ip) = first.split('/').next().unwrap_or(first).parse::<IpAddr>() {
+                cfg.address = Some(ip);
+            }
             continue;
         }
         if trimmed.starts_with("description ") {

@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### AWG: импорт/экспорт профилей с прошивкой (пункт 3.5.2 change `rust-awg-selfheal`)
+
+- `POST /api/awg2/firmware/import` (`rust/panel/src/awg_profiles.rs`): по `iface=nwgN` и `confirm=true` читает `interface WireguardN` из `ndmc show running-config`, создаёт профиль (`iface_source=firmware`, `client_iface=nwgN`, `firmware_link`, ключи/endpoint/обфускация/keepalive/MTU, состояние `enabled`); дубль по ключу отклоняется. `profile_from_config` — `rust/awg-profile/src/firmware_merge.rs`.
+- `POST /api/awg2/firmware/export` (`{server_id, confirm}`): конфликты `linked`/`endpoint_conflict`/`address_conflict` отклоняются, выбирается свободный слот `WireguardN` и адрес из пула, затем транзакция `ndmc` с rollback; прочитанная назад через `show running-config` обфускация сверяется с профилем (при отказе — удаление слота, ошибка «прошивка не поддерживает профиль AWG»); при успехе профиль привязывается к `nwgN`. Дифф в ответе редактирует ключи. Оба маршрута требуют `confirm=true` и платформу Keenetic.
+- Матрица конфликтов §2.4 расширена в `merge_report_with_configs` (`GET /api/awg2/firmware/merge`): `address_conflict` по адресу `WireguardN` и признак `dormant_candidate` для выключенного туннеля без трафика. Тесты: `firmware_merge::tests::firmware_*`, `firmware::merge_report_tests::merge_report_address_conflict_with_firmware_interface`, `merge_report_marks_down_idle_firmware_tunnel_dormant`, `awg_profiles::tests::firmware_import_export_require_confirm_and_keenetic`.
+
 ### AWG: проверка свободы имени перед созданием `awgN` (пункт 2.4.1 change `rust-awg-engine`)
 
 - Перед запуском userspace-движка (`rust/awg-profile/src/client/linux.rs`, `start_router`) вызывается `check_interface` (`rust/awg-engine/src/iface_check.rs`): `/sys/class/net/<iface>` не должен существовать, сокет не занят (`ip link show` через `Runner`), маркер владельца `<root>/var/run/amneziawg/<iface>.n2s-owner` свободен. Чужой/занятый интерфейс → явная ошибка, без удаления и без перепривязки; `nwg*` никогда не трогается. Тесты: `engine_refuses_foreign_interface`, `engine_skips_occupied_name`, `nwg_interface_never_checked` в `rust/awg-engine/tests/iface.rs`.

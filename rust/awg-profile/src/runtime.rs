@@ -45,10 +45,17 @@ pub(crate) fn select_engine_ordered(
     native: &Value,
     kernel: bool,
     artifact: Option<&Path>,
-    _occupied: &[String],
+    occupied: &[String],
     order: &[String],
     firmware_probe: bool,
 ) -> EngineChoice {
+    // Конфликт занятых имён nwg* с нативным путём ядра — явная ошибка выбора,
+    // а не тихий fallback на KernelModule.
+    if kernel && occupied.iter().any(|name| name.starts_with("nwg")) {
+        return EngineChoice::None(
+            "конфликт имени с nwg*/kernel: интерфейс занят, выбор движка невозможен".to_string(),
+        );
+    }
     let detected = native
         .get("detected")
         .and_then(|v| v.as_bool())
@@ -1570,6 +1577,56 @@ mod tests {
         let artifact = Some(std::path::Path::new("/fake/engine"));
         let choice = select_engine(&native, false, artifact, &[]);
         assert_eq!(choice, EngineChoice::NativeFirmware);
+    }
+
+    /// Конфликт имени с nwg*/kernel — ошибка выбора, а не тихий fallback на KernelModule.
+    #[test]
+    fn nwg_interface_conflict_reports_engine_selection_error() {
+        let native = json!({
+            "detected": true,
+            "obfs_module": false,
+            "usable": false,
+            "reason": "xt_WGOBFS не загружен"
+        });
+        let artifact = Some(std::path::Path::new("/fake/engine"));
+        let occupied = vec!["nwg9".to_string()];
+        let choice = select_engine(&native, true, artifact, &occupied);
+        assert!(
+            matches!(
+                choice,
+                EngineChoice::None(ref reason) if reason.contains("конфликт")
+            ),
+            "{choice:?}"
+        );
+    }
+
+    /// nwg* без kernel — нет конфликта, порядок движков работает как раньше.
+    #[test]
+    fn nwg_occupied_without_kernel_falls_through() {
+        let native = json!({
+            "detected": true,
+            "obfs_module": true,
+            "usable": true,
+            "reason": "нативный AmneziaWG доступен"
+        });
+        let artifact = Some(std::path::Path::new("/fake/engine"));
+        let occupied = vec!["nwg9".to_string()];
+        let choice = select_engine(&native, false, artifact, &occupied);
+        assert_eq!(choice, EngineChoice::NativeFirmware);
+    }
+
+    /// kernel без nwg* — тихий fallback на KernelModule сохранён.
+    #[test]
+    fn kernel_without_nwg_picks_kernel_module() {
+        let native = json!({
+            "detected": true,
+            "obfs_module": true,
+            "usable": false,
+            "reason": "wireguard не загружен"
+        });
+        let artifact = Some(std::path::Path::new("/fake/engine"));
+        let choice = select_engine(&native, true, artifact, &[]);
+        assert_eq!(choice, EngineChoice::KernelModule);
     }
 
     /// detected=true, obfs_module=false → не выбирает NativeFirmware.

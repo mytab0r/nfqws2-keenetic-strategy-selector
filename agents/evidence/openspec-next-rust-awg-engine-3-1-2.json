@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-3-1-2",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-awg-profile --lib nwg_interface_conflict_reports_engine_selection_error",
+  "base_rev": "38e3315efd03c5a0ec1c6dcaed7c4e48d2219149",
+  "head_rev": "992918aefc816fa1514bbff80dfa9d67957e8085",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    runtime::tests::nwg_interface_conflict_reports_engine_selection_error\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 382 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `-p nfqws2-awg-profile --lib`\n",
+  "green_log_tail": "running 1 test\ntest runtime::tests::nwg_interface_conflict_reports_engine_selection_error ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 382 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T03:05:17Z",
+  "self_review": "проверен diff пункта 3.1.2: select_engine_ordered возвращает EngineChoice::None при kernel=true и занятом имени nwg* вместо тихого fallback на KernelModule. Покрыто 3 unit-тестами в rust/awg-profile/src/runtime.rs (mock Runner, без живого железа): nwg_interface_conflict_reports_engine_selection_error, nwg_occupied_without_kernel_falls_through, kernel_without_nwg_picks_kernel_module. red→green подтверждён на base 38e3315 (тест без фикса, rc=101) и head 992918a (с фиксом, rc=0). clippy -D warnings зелёный. Полный check.sh красный только на C10 (nfqws2-core/store/awg-rules kernel-тесты, требуют CAP_NET_ADMIN в sandbox) — не регрессия: изменение затрагивает только rust/awg-profile, эти crates не трогались, C10 красным был на n2s до моего изменения."
+}

@@ -2,7 +2,7 @@ use super::{
     conf, invalid, nested, resolve_endpoint, supervisor, uapi_message, ActiveReplacementPeer,
     Managed, NativeRemovalSeal, NestedOuter, Runtime, Spec, Tunnel,
 };
-use crate::runtime::request;
+use crate::runtime::{EngineChoice, request, select_engine_probed};
 use nfqws2_router_command::{Runner, System};
 use nfqws2_store::Store;
 use serde_json::json;
@@ -2192,8 +2192,33 @@ pub fn start_router(
                 runtime.remember_probe(probe_key, true);
                 return Ok(tunnel);
             }
-            None if reusable => return Err(kernel_unsupported_error(&runtime.root, &System)),
-            None => runtime.remember_probe(probe_key, false),
+            None => {
+                // 3.2.2: ядро не приняло профиль (EINVAL/EOPNOTSUPP) — выбираем
+                // RustUserspace, если есть артефакт n2s-awg-engine, иначе ошибка
+                // выбора движка; kernel-линк не создаётся.
+                let artifact = runtime.engine.exists().then_some(runtime.engine.as_path());
+                match select_engine_probed(
+                    &System,
+                    &native,
+                    true,
+                    artifact,
+                    &[],
+                    &order,
+                    true,
+                    &spec.iface,
+                    &spec.conf,
+                    Instant::now() + Duration::from_secs(6),
+                )? {
+                    EngineChoice::RustUserspace => {
+                        runtime.remember_probe(probe_key, false);
+                    }
+                    EngineChoice::None(reason) => {
+                        runtime.remember_probe(probe_key, false);
+                        return Err(invalid(&format!("движок недоступен: {reason}")));
+                    }
+                    _ => runtime.remember_probe(probe_key, false),
+                }
+            }
         }
     }
     if userspace_pos.is_none() {

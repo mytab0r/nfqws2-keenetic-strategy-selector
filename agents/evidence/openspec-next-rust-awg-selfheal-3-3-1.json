@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-3-3-1",
+  "cmd": "grep -q 'fn first_free_skips_ip_addr_show_addresses' rust/awg-profile/src/address_pool.rs && cd rust && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target cargo test --locked -p nfqws2-awg-profile --lib address_pool",
+  "base_rev": "d27827a97e8b40801a37dc8c613d51007d1d80c1",
+  "head_rev": "b2e394e54954224fa4df1749e0b79a3c388d695f",
+  "red_rc": 2,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "grep: rust/awg-profile/src/address_pool.rs: No such file or directory\n",
+  "green_log_tail": "test address_pool::tests::pool_parse_rejects_wrong_prefix ... ok\ntest address_pool::tests::first_free_none_when_pool_exhausted ... ok\n\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 399 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T09:43:35Z",
+  "self_review": "Проверено: Pool::occupied собирает занятые хосты /24 из ip -o addr show, allowed-ips show running-config и peers[0].address профилей (config/applied_config); сетевой/широковещательный исключены; first_free перебирает .1-.254, возвращает None при исчерпании. 9 unit-тестов (каждый источник отдельно, занятость .1 → .2, три источника, обход занятых, исчерпание). red→green, check.sh --fast, review.py, полный check.sh. Секретов нет, allowed_paths соблюдены, CHANGELOG и галочка 3.3.1 обновлены, эскалация удалена."
+}

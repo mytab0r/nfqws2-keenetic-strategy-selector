@@ -1,6 +1,6 @@
 # E-openspec-next-rust-awg-engine-4-1-2: автоматический прогон не прошёл проверку
 
-- **STATUS:** OPEN            <!-- OPEN | RESOLVED | REJECTED -->
+- **STATUS:** RESOLVED        <!-- OPEN | RESOLVED | REJECTED -->
 - **Дата:** 2026-12-29
 - **Кто поднял:** runner/verifier
 - **Связанная задача:** agents/tasks/openspec-next-rust-awg-engine-4-1-2.md
@@ -28,3 +28,7 @@
 `STATUS: RESOLVED` + запись в `agents/memory/decisions/` (что решено и почему) +
 обновление исходного пакета задачи или его закрытие.
 Открытая эскалация — сигнал владельцу/planner; она НЕ блокирует конвейер: агент продолжает остальную работу и другие задачи.
+
+## Решение
+
+Доделано вручную после таймаута слота: ветка `task/openspec-next-rust-awg-engine-4-1-2` (opus успел дописать код и тест, гейт не успел) проверена, добавлены evidence red→green и self-review, открыт PR. Решение: доделать, пакет не пересматривать.

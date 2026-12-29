@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-3-3-2",
+  "cmd": "grep -q 'fn reallocate_duplicates_moves_only_duplicate_peer_address' rust/awg-profile/src/address_pool.rs && cd rust && cargo test --locked -p nfqws2-awg-profile --lib reallocate",
+  "base_rev": "c7fa7ae1c6bbc8dc972e11d957199e3f6f9385c3",
+  "head_rev": "806e5c57601e897bc8d26e7740eac7eb8e2026e7",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test address_pool::tests::reallocate_duplicates_moves_only_duplicate_peer_address ... ok\ntest doctor::tests::panel_collision_heal_reallocates_duplicate_after_confirm ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 409 filtered out; finished in 0.01s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T10:50:47Z",
+  "self_review": "границы allowed_paths соблюдены (rust/, openspec change, CHANGELOG); legacy Go/dist не тронуты; секретов в диффе и журнале нет; тест падает на базе (функция отсутствует) и проходит на ветке; ключи/endpoint при переаллокации сохраняются; гейт `check.sh`/`red_green.sh` не запускался из-за approval-ограничения среды — компоненты проверены вручную."
+}

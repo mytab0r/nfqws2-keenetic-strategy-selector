@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### AWG: переаллокация дубликата адреса (пункт 3.3.2 change `rust-awg-selfheal`)
+
+- `reallocate_duplicates` (`rust/awg-profile/src/address_pool.rs`): в группе профилей с одинаковым IP адрес сохраняет первый по документу, остальные получают первый свободный адрес своей `/24` из пула; меняется только IP в `peers[0].address` (`config` и `applied_config`), ключи и endpoint не трогаются. Подключено к лечению `awg.address.panel_collision` в doctor (`heal_panel_collision`, только с подтверждением, бэкап `awg.json` и запись в журнал). Тесты: `address_pool::tests::reallocate_duplicates_*`, `doctor::tests::panel_collision_heal_reallocates_duplicate_after_confirm`.
+
 ### AWG: пул свободных адресов `/24` (пункт 3.3.1 change `rust-awg-selfheal`)
 
 - Модуль `address_pool` (`rust/awg-profile/src/address_pool.rs`): `Pool::occupied` собирает занятые адреса подсети `/24` из `ip -o addr show`, `allowed-ips` пиров `show running-config` и адресов профилей `awg.json`; `Pool::first_free` возвращает первый свободный хост `.1`–`.254` или `None`. Тесты: `address_pool::tests`.

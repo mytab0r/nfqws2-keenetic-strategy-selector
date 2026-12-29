@@ -107,7 +107,7 @@ Keenetic — только по отдельной команде владель�
 - [x] 3.2.1 Парсер блока `interface WireguardN` из `ndmc show running-config` (включая `wireguard asc`).
 - [x] 3.2.2 `iface_source = firmware`, `client_iface = nwgN`; тест на фикстуре `router_root` (ключи/обфускация совпадают).
 - [x] 3.3.1 Пул адресов `/24`: занятые из `ip -o addr show`, `show running-config`, профилей.
-- [ ] 3.3.2 Переаллокация дубликата; тест.
+- [x] 3.3.2 Переаллокация дубликата; тест.
 - [ ] 3.4.1 Экспорт профиля → `WireguardN`: выбор свободного слота.
 - [ ] 3.4.2 Транзакция `ndmc`, дифф `show running-config`, rollback при ошибке; тест на подставном раннере.
 - [ ] 3.5.1 `GET /api/awg2/firmware/merge` (отчёт linked/conflicts/importable/exportable), `confirm`.

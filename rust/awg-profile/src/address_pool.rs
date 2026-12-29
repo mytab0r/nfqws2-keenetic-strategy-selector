@@ -8,16 +8,13 @@
 //!
 //! Сетевой и широковещательный адреса никогда не раздаются.
 //!
-//! Это шаг 3.3.1 change `rust-awg-selfheal`. Переаллокация дубля — 3.3.2,
-//! выбор свободного слота при экспорте — 3.4.1; оба используют этот пул.
-//!
-//! shortcut: модуль ещё без вызовющих (3.3.2, 3.4.1) — dead_code допустим
-//! пока(callers появятся в следующих задачах change).
+//! Это шаг 3.3.1 change `rust-awg-selfheal`. Переаллокация дубля — 3.3.2
+//! (`reallocate_duplicates`), выбор свободного слота при экспорте — 3.4.1.
 #![allow(dead_code)]
 use nfqws2_router_command::Runner;
 use serde_json::Value;
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     io,
     net::{IpAddr, Ipv4Addr},
     time::{Duration, Instant},
@@ -167,6 +164,119 @@ impl Pool {
             ip = Ipv4Addr::from(u32::from(ip) + 1);
         }
     }
+}
+
+/// Переаллокация адреса пира в документе `awg.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reallocation {
+    pub id: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// Переаллоцировать дубликаты адресов среди профилей: в каждой группе
+/// одинаковый IP сохраняет профиль с наименьшим id, остальные получают первый
+/// свободный адрес своей /24 из пула. Меняется только IP в `peers[0].address`
+/// (`config` и `applied_config`, префикс сохраняется); ключи и endpoint не
+/// трогаются.
+pub fn reallocate_duplicates(
+    doc: &mut Value,
+    run: &dyn Runner,
+    running_config: &str,
+) -> io::Result<Vec<Reallocation>> {
+    let mut addr_to_ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for row in doc["servers"].as_array().into_iter().flatten() {
+        let Some(id) = row["id"].as_str() else {
+            continue;
+        };
+        for field in ["config", "applied_config"] {
+            let Some(addresses) = row[field]["peers"][0]["address"].as_str() else {
+                continue;
+            };
+            for addr in addresses
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if let Some(ip) = addr.split('/').next().filter(|s| !s.is_empty()) {
+                    let ids = addr_to_ids.entry(ip.to_owned()).or_default();
+                    if !ids.iter().any(|seen| seen == id) {
+                        ids.push(id.to_owned());
+                    }
+                }
+            }
+        }
+    }
+
+    let mut moved = Vec::new();
+    let collisions: Vec<(String, Vec<String>)> = addr_to_ids
+        .into_iter()
+        .filter(|(_, ids)| ids.len() > 1)
+        .collect();
+    for (ip_str, ids) in collisions {
+        let Ok(IpAddr::V4(old_ip)) = ip_str.parse::<IpAddr>() else {
+            continue;
+        };
+        let pool = Pool {
+            network: Ipv4Addr::from(u32::from(old_ip) & MASK),
+        };
+        // Первый id сохраняет адрес, остальные переаллоцируются.
+        for id in ids.into_iter().skip(1) {
+            let Some(new_ip) = pool.first_free(run, doc, running_config)? else {
+                return Err(io::Error::other(format!(
+                    "подсеть {}/24 исчерпана при переаллокации {id}",
+                    pool.network
+                )));
+            };
+            let Some(row) = doc["servers"]
+                .as_array_mut()
+                .and_then(|rows| rows.iter_mut().find(|row| row["id"] == id.as_str()))
+            else {
+                continue;
+            };
+            let mut before = String::new();
+            let mut after = String::new();
+            for field in ["config", "applied_config"] {
+                let Some(addresses) = row[field]["peers"][0]["address"].as_str() else {
+                    continue;
+                };
+                let mut rewrite = |entry: &str| -> Option<String> {
+                    let (ip, suffix) = match entry.split_once('/') {
+                        Some((ip, suffix)) => (ip, format!("/{suffix}")),
+                        None => (entry, String::new()),
+                    };
+                    if ip.trim() != ip_str {
+                        return None;
+                    }
+                    let replaced = format!("{new_ip}{suffix}");
+                    if before.is_empty() {
+                        before = entry.trim().to_owned();
+                        after = replaced.clone();
+                    }
+                    Some(replaced)
+                };
+                let mut changed = false;
+                let mut rewritten = Vec::new();
+                for entry in addresses.split(',') {
+                    let entry = entry.trim();
+                    match rewrite(entry) {
+                        Some(replaced) => {
+                            changed = true;
+                            rewritten.push(replaced);
+                        }
+                        None => rewritten.push(entry.to_owned()),
+                    }
+                }
+                if changed {
+                    row[field]["peers"][0]["address"] = Value::String(rewritten.join(", "));
+                }
+            }
+            if !before.is_empty() {
+                moved.push(Reallocation { id, before, after });
+            }
+        }
+    }
+    Ok(moved)
 }
 
 /// Извлечь IPv4-адрес из строки `ip -o addr show`:
@@ -357,5 +467,73 @@ mod tests {
             parse_addr_line("3: eth0    link/ether aa:bb:cc:dd:ee:ff brd ff:ff:ff:ff:ff:ff\n"),
             None
         );
+    }
+
+    #[test]
+    fn reallocate_duplicates_moves_only_duplicate_peer_address() {
+        let run = MockRunner::new();
+        let mut doc = json!({
+            "servers": [
+                {"id": "a", "config": {
+                    "endpoint": "1.2.3.4:51820",
+                    "private_key": "SECRET-A",
+                    "peers": [{"address": "10.13.13.1/24", "public_key": "PUB-A"}],
+                }},
+                {"id": "b", "config": {
+                    "endpoint": "1.2.3.5:51820",
+                    "private_key": "SECRET-B",
+                    "peers": [{"address": "10.13.13.1/24", "public_key": "PUB-B"}],
+                }, "applied_config": {
+                    "endpoint": "1.2.3.5:51820",
+                    "peers": [{"address": "10.13.13.1/24"}],
+                }},
+            ]
+        });
+        let moved = reallocate_duplicates(&mut doc, &run, "").unwrap();
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].id, "b");
+        assert_eq!(moved[0].before, "10.13.13.1/24");
+        assert_eq!(moved[0].after, "10.13.13.2/24");
+        let by_id = |id: &str| {
+            doc["servers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(by_id("a")["config"]["peers"][0]["address"], "10.13.13.1/24");
+        assert_eq!(by_id("b")["config"]["peers"][0]["address"], "10.13.13.2/24");
+        assert_eq!(
+            by_id("b")["applied_config"]["peers"][0]["address"],
+            "10.13.13.2/24"
+        );
+        assert_eq!(by_id("b")["config"]["private_key"], "SECRET-B");
+        assert_eq!(by_id("b")["config"]["peers"][0]["public_key"], "PUB-B");
+        assert_eq!(by_id("b")["config"]["endpoint"], "1.2.3.5:51820");
+        // Идемпотентность: повторный прогон ничего не меняет.
+        assert!(reallocate_duplicates(&mut doc, &run, "")
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn reallocate_duplicates_skips_running_config_allowed_ips() {
+        let run = MockRunner::new();
+        let mut doc = doc_with_address("10.13.13.1/24");
+        let mut second = doc["servers"][0].clone();
+        second["id"] = json!("b");
+        doc["servers"].as_array_mut().unwrap().push(second);
+        let running_config = concat!(
+            "interface Wireguard0\n",
+            "        wireguard peer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n",
+            "            allowed-ips 10.13.13.2/32\n",
+            "!\n",
+        );
+        let moved = reallocate_duplicates(&mut doc, &run, running_config).unwrap();
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].id, "b");
+        assert_eq!(moved[0].after, "10.13.13.3/24");
     }
 }

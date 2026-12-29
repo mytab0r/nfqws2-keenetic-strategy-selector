@@ -11,5 +11,5 @@
   "green_log_tail": "2\n",
   "weak": null,
   "generated_at": "2026-12-29T16:19:19Z",
-  "self_review": "Проверено: UpdateChannelPicker экспортирован и рендерит оба описания; выбранный канал — checked; apply принимает Partial<SystemSettings> с update_channel; busy-контролы отключают радиокнопки; accessibility через нативный input type radio в label; дублирующий select удалён из TopBar, текст модалки поправлен; release.py validate_router_report (format, PASS, failed=0, версия, 7д свежесть) + --router-report гейт; panel-smoke.sh новые проверки + N2S_REPORT отчёт; frontend тесты, typecheck и check.sh --fast зелёные."
+  "self_review": "Проверено: UpdateChannelPicker рендерит оба описания, выбранный radio checked, невыбранный нет; блок канала full-width (без Row shrink-0) для 375px; apply сохраняет update_channel через POST /api/system/settings, busy отключает контролы; дублирующий select удалён из TopBar; release.py validate_router_report (format, PASS, failed=0, версия, свежесть 7д) и --router-report обязателен для release; panel-smoke.sh пишет N2S_REPORT и добавляет проверки auth/settings/update-status/backup; frontend npm test + tsc, test_release.py, check.sh --fast, review.py APPROVE. Браузерная проверка недоступна: browser-use MCP не подключён."
 }

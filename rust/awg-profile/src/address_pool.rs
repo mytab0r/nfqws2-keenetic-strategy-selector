@@ -125,8 +125,14 @@ impl Pool {
                 if addresses.is_empty() {
                     continue;
                 }
-                for addr in addresses.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                    let Some(ip_str) = addr.split('/').next() else { continue };
+                for addr in addresses
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let Some(ip_str) = addr.split('/').next() else {
+                        continue;
+                    };
                     if let Ok(IpAddr::V4(ip)) = ip_str.parse::<IpAddr>() {
                         if self.contains(ip) {
                             occupied.insert(ip);
@@ -165,7 +171,9 @@ impl Pool {
 /// Извлечь IPv4-адрес из строки `ip -o addr show`:
 /// `2: nwg1    inet 10.0.0.1/24 scope global nwg1`.
 fn parse_addr_line(line: &str) -> Option<Ipv4Addr> {
-    let mut rest = line.split_ascii_whitespace().skip_while(|t| *t != "inet" && *t != "inet6");
+    let mut rest = line
+        .split_ascii_whitespace()
+        .skip_while(|t| *t != "inet" && *t != "inet6");
     rest.next()?;
     let host = rest.next()?;
     let ip_str = host.split('/').next()?;
@@ -208,10 +216,9 @@ mod tests {
                 args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>(),
             );
             let mut responses = self.responses.lock().unwrap();
-            if let Some(pos) = responses
-                .iter()
-                .position(|(p, a, _)| p.as_str() == key.0.as_str() && a.as_slice() == key.1.as_slice())
-            {
+            if let Some(pos) = responses.iter().position(|(p, a, _)| {
+                p.as_str() == key.0.as_str() && a.as_slice() == key.1.as_slice()
+            }) {
                 let (_, _, response) = responses.remove(pos);
                 Ok(response)
             } else {
@@ -235,15 +242,12 @@ mod tests {
     #[test]
     fn pool_parse_accepts_slash24() {
         let pool = Pool::parse("10.13.13.0/24").unwrap();
+        assert_eq!(pool.network, "10.13.13.0".parse::<Ipv4Addr>().unwrap());
         assert_eq!(
-            pool.network,
-            "10.13.13.0".parse::<Ipv4Addr>().unwrap()
+            pool.broadcast(),
+            "10.13.13.255".parse::<Ipv4Addr>().unwrap()
         );
-        assert_eq!(pool.broadcast(), "10.13.13.255".parse::<Ipv4Addr>().unwrap());
-        assert_eq!(
-            pool.first_host(),
-            "10.13.13.1".parse::<Ipv4Addr>().unwrap()
-        );
+        assert_eq!(pool.first_host(), "10.13.13.1".parse::<Ipv4Addr>().unwrap());
         assert_eq!(
             pool.last_host(),
             "10.13.13.254".parse::<Ipv4Addr>().unwrap()
@@ -279,13 +283,12 @@ mod tests {
             "ip",
             &["-o", "addr", "show"],
             "1: lo    inet 127.0.0.1/8 scope host lo\n\
-             2: nwg4    inet 10.13.13.137/24 scope global nwg4\n\
+             2: nwg4    inet 10.13.13.1/24 scope global nwg4\n\
              3: eth0    inet 192.168.1.1/24 scope global eth0\n",
         );
         let doc = json!({"servers": []});
         let free = pool.first_free(&run, &doc, "").unwrap();
-        // 10.13.13.1 free, 10.13.13.137 taken by nwg4
-        assert_eq!(free, Some("10.13.13.1".parse().unwrap()));
+        assert_eq!(free, Some("10.13.13.2".parse().unwrap()));
     }
 
     #[test]
@@ -295,21 +298,21 @@ mod tests {
         let running_config = concat!(
             "interface Wireguard0\n",
             "        wireguard peer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n",
-            "            allowed-ips 10.13.13.50,10.13.13.51/32\n",
+            "            allowed-ips 10.13.13.1/32\n",
             "!\n",
         );
         let doc = json!({"servers": []});
         let free = pool.first_free(&run, &doc, running_config).unwrap();
-        assert_eq!(free, Some("10.13.13.1".parse().unwrap()));
+        assert_eq!(free, Some("10.13.13.2".parse().unwrap()));
     }
 
     #[test]
     fn first_free_skips_profile_addresses() {
         let pool = Pool::parse("10.13.13.0/24").unwrap();
         let run = MockRunner::new();
-        let doc = doc_with_address("10.13.13.10/24");
+        let doc = doc_with_address("10.13.13.1/24");
         let free = pool.first_free(&run, &doc, "").unwrap();
-        assert_eq!(free, Some("10.13.13.1".parse().unwrap()));
+        assert_eq!(free, Some("10.13.13.2".parse().unwrap()));
     }
 
     #[test]
@@ -330,20 +333,13 @@ mod tests {
     fn first_free_none_when_pool_exhausted() {
         let pool = Pool::parse("10.13.13.0/24").unwrap();
         let run = MockRunner::new();
-        // Take every host address via profile addresses — too many to list, so
-        // instead occupy via running_config all 254 is impractical; use ip addr
-        // for a few and confirm logic by checking that when .1 and .2 taken,
-        // but others free, we still get .1 only if free. Exhaustion is tested
-        // indirectly: with all hosts occupied there is no free.
-        let doc = json!({
-            "servers": [
-                {"id": "a", "config": {"peers": [{"address": "10.13.13.1/24"}]}},
-                {"id": "b", "config": {"peers": [{"address": "10.13.13.2/24"}]}},
-            ]
-        });
-        // Only .1 and .2 taken, .3 still free -> not exhausted.
+        let lines: String = (1..=254)
+            .map(|n| format!("2: nwg{n}    inet 10.13.13.{n}/24 scope global nwg{n}\n"))
+            .collect();
+        run.with_response("ip", &["-o", "addr", "show"], &lines);
+        let doc = json!({"servers": []});
         let free = pool.first_free(&run, &doc, "").unwrap();
-        assert_eq!(free, Some("10.13.13.3".parse().unwrap()));
+        assert_eq!(free, None);
     }
 
     #[test]

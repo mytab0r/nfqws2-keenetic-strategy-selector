@@ -45,10 +45,17 @@ pub(crate) fn select_engine_ordered(
     native: &Value,
     kernel: bool,
     artifact: Option<&Path>,
-    _occupied: &[String],
+    occupied: &[String],
     order: &[String],
     firmware_probe: bool,
 ) -> EngineChoice {
+    // Конфликт занятых имён nwg* с нативным путём ядра — явная ошибка выбора,
+    // а не тихий fallback на KernelModule.
+    if kernel && occupied.iter().any(|name| name.starts_with("nwg")) {
+        return EngineChoice::None(
+            "конфликт имени с nwg*/kernel: интерфейс занят, выбор движка невозможен".to_string(),
+        );
+    }
     let detected = native
         .get("detected")
         .and_then(|v| v.as_bool())

@@ -152,27 +152,25 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
         },
     });
 
-    // Check AWG engine. There is no Rust AWG engine in this build: prefer the
-    // native kernel module, then the bundled Go userspace engine.
+    // Check AWG engine. Same source as tunnel start (`select_engine` through
+    // `Runtime::engine`), so preflight and launch never disagree on the choice.
     let engine = state.awg_runtime.engine();
-    let engine_installed = engine["installed"].as_bool().unwrap_or(false);
-    let kernel_ok = state.router_root.join("sys/module/amneziawg").exists();
-    let awg_ok = kernel_ok || engine_installed;
+    let selected = engine["engine"].as_str().unwrap_or("none");
+    let reason = engine["reason"].as_str().unwrap_or("причина неизвестна");
+    let awg_ok = matches!(selected, "native-firmware" | "rust-userspace" | "kernel");
     checks.push(PreflightCheck {
         id: "awg-engine".to_string(),
         title: "AmneziaWG движок".to_string(),
         ok: awg_ok,
-        detail: if kernel_ok {
-            "выбран kmod-amneziawg (ядро); Rust-движка в сборке нет".to_string()
-        } else if engine_installed {
-            format!(
-                "выбран amneziawg-go (Rust-движка в сборке нет): {}",
-                engine["awg_version"]
-                    .as_str()
-                    .unwrap_or("версия неизвестна")
-            )
-        } else {
-            "нет kmod-amneziawg и amneziawg-go; Rust-движка в сборке нет".to_string()
+        detail: match selected {
+            "native-firmware" => {
+                "выбран нативный путь прошивки; собственный движок не запущен".to_string()
+            }
+            "rust-userspace" => "выбран встроенный Rust-движок n2s-awg-engine".to_string(),
+            "kernel" => "выбран kmod-amneziawg (ядро)".to_string(),
+            _ => format!(
+                "ошибка выбора движка: {reason}; нужен kmod-amneziawg или встроенный Rust-движок"
+            ),
         },
         install: if awg_ok {
             None
@@ -334,6 +332,49 @@ mod tests {
         assert_eq!(package_for("dns-server"), Some("dnsmasq"));
         assert_eq!(package_for("nfqws2"), Some("nfqws2"));
         assert_eq!(package_for("awg-engine"), None);
+    }
+
+    /// Отсутствие артефакта `n2s-awg-engine` в preflight — явная ошибка выбора
+    /// движка, а не старое сообщение про `amneziawg-go`. Runner — подставной
+    /// (`AppState::open` подставляет `TestRedirectRunner`).
+    #[tokio::test]
+    async fn preflight_engine_absence_reports_selection_error() {
+        use axum::{
+            body::{to_bytes, Body},
+            http::{Request, StatusCode},
+        };
+        use tower::ServiceExt;
+
+        let dir = tempdir().unwrap();
+        let cfg = nfqws2_config::Config {
+            data_dir: dir.path().join("data").display().to_string(),
+            ..nfqws2_config::Config::from_resolver(&nfqws2_config::Resolver::new_at(dir.path()))
+        };
+        let app = crate::http::router(crate::http::AppState::open(cfg, dir.path(), true).unwrap());
+        let response = app
+            .oneshot(
+                Request::get("/api/system/preflight")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let check = json["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|check| check["id"] == "awg-engine")
+            .expect("awg-engine check");
+        assert_eq!(check["ok"], false, "{check}");
+        let detail = check["detail"].as_str().unwrap();
+        assert!(detail.contains("ошибка выбора движка"), "{detail}");
+        assert!(
+            detail.contains("нужен kmod-amneziawg или встроенный Rust-движок"),
+            "{detail}"
+        );
     }
 
     #[test]

@@ -437,6 +437,7 @@ jobs:
           done
           ls -la dist/awg-engine/
       - name: Save engine artifacts
+        if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.packaging == 'true' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: rust-awg-engine

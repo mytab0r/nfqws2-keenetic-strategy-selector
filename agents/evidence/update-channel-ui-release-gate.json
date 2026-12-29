@@ -1,0 +1,15 @@
+{
+  "task": "update-channel-ui-release-gate",
+  "cmd": "cd frontend && npm test 2>&1 | grep -c \"UpdateChannelPicker renders both descriptions\"",
+  "base_rev": "19974109383295d0d3fc70be467ed14cc7eae58a",
+  "head_rev": "0995c98a8835d45ca39c01e1950deac9ee3a7534",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "0\n",
+  "green_log_tail": "2\n",
+  "weak": null,
+  "generated_at": "2026-12-29T16:24:23Z",
+  "self_review": "Проверено: UpdateChannelPicker рендерит оба описания, выбранный radio checked, невыбранный нет; блок канала full-width (без Row shrink-0) для 375px; apply сохраняет update_channel через POST /api/system/settings, busy отключает контролы; дублирующий select удалён из TopBar; release.py validate_router_report (format, PASS, failed=0, версия, свежесть 7д) и --router-report обязателен для release; panel-smoke.sh пишет N2S_REPORT и добавляет проверки auth/settings/update-status/backup; frontend npm test + tsc, test_release.py, check.sh --fast, review.py APPROVE. Браузерная проверка недоступна: browser-use MCP не подключён."
+}

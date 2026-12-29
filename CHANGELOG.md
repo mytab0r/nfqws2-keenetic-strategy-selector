@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### AWG: поле `firmware_link` в модели профиля (пункт 3.1.1 change `rust-awg-selfheal`)
+
+- Аддитивное поле `server.config.firmware_link = { iface, peer_pubkey, linked_at }` связывает профиль с живым туннелем прошивки (`nwg*`/`awg*`). Поле опционально: отсутствие не ошибка, старые документы валидны; при наличии валидируется форма (непустой `iface`, валидный Curve25519-ключ `peer_pubkey`, unix-время `linked_at`). Секреты в поле не хранятся.
+- Доступ: `firmware_link(cfg)`, `set_firmware_link`, `clear_firmware_link`, `validate_firmware_link` в `rust/awg-profile/src/firmware.rs`; валидация входит в `validate_profile`. Тесты: `firmware::firmware_link_tests`.
+
 ### AWG: preflight берёт выбор движка из `Runtime::engine` (пункт 2.5.2 change `rust-awg-engine`)
 
 - `GET /api/system/preflight` (проверка `awg-engine`) больше не ссылается на `amneziawg-go`: движок и причина берутся из того же `select_engine`, что и запуск туннеля; при отсутствии артефакта `n2s-awg-engine` без нативного/ядерного пути отдаётся явная ошибка выбора движка «нужен kmod-amneziawg или встроенный Rust-движок».

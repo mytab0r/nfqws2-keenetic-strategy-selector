@@ -6,6 +6,7 @@
 //! module discovers those `nwg*` devices.
 
 use nfqws2_router_command::Runner;
+use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     io,
@@ -878,6 +879,68 @@ fn free_awg(used: &mut std::collections::HashSet<String>, preferred: usize) -> O
         .find(|name| !used.contains(name))
 }
 
+/// Аддитивная ссылка профиля на туннель прошивки: `{ iface, peer_pubkey, linked_at }`.
+/// Присутствие поля необязательно (старые документы валидны). Если поле есть —
+/// проверяется его форма, секресы в него не попадают.
+/// shortcut: только моделируется здесь; читается/пишется в 3.1.2 (идентичность/мерж).
+#[allow(dead_code)]
+pub(crate) fn firmware_link(cfg: &Value) -> Option<&serde_json::Map<String, Value>> {
+    cfg["firmware_link"].as_object()
+}
+
+/// Сохранить связь профиля с живым туннелем прошивки.
+/// shortcut: вызывается из 3.1.2 при связывании профиля с nwg*.
+#[allow(dead_code)]
+pub fn set_firmware_link(cfg: &mut Value, iface: &str, peer_pubkey: &str, linked_at: u64) {
+    cfg["firmware_link"] = json!({
+        "iface": iface,
+        "peer_pubkey": peer_pubkey,
+        "linked_at": linked_at,
+    });
+}
+
+/// Удалить ссылку на туннель прошивки (отвязка).
+/// shortcut: вызывается из 3.1.2 при отвязке профиля.
+#[allow(dead_code)]
+pub fn clear_firmware_link(cfg: &mut Value) {
+    cfg.as_object_mut().map(|o| o.remove("firmware_link"));
+}
+
+/// Валидация формы `firmware_link`, если поле присутствует.
+pub fn validate_firmware_link(cfg: &Value) -> io::Result<()> {
+    let Some(link) = cfg.get("firmware_link").and_then(|v| v.as_object()) else {
+        // Поле absent — валидно (additive); present но не объект — ошибка ниже
+        if cfg.get("firmware_link").is_some() {
+            return Err(super::invalid("firmware_link должен быть объектом"));
+        }
+        return Ok(());
+    };
+    let iface = link
+        .get("iface")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| super::invalid("firmware_link.iface: непустая строка"))?;
+    if !iface.starts_with("nwg") && !iface.starts_with("awg") {
+        return Err(super::invalid(
+            "firmware_link.iface: ожидается nwg* или awg*",
+        ));
+    }
+    let key = link
+        .get("peer_pubkey")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| super::invalid("firmware_link.peer_pubkey: непустая строка"))?;
+    crate::conf::key(key, false).map_err(|_| {
+        super::invalid("firmware_link.peer_pubkey: неверный ключ WireGuard (32 байта Base64)")
+    })?;
+    let linked_at = link
+        .get("linked_at")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| super::invalid("firmware_link.linked_at: unix-время в секундах"))?;
+    let _ = linked_at;
+    Ok(())
+}
+
 #[cfg(test)]
 mod binding_tests {
     use super::*;
@@ -931,5 +994,76 @@ mod binding_tests {
         let mut doc = json!({"servers":[{"config":{"client_iface":"nwg2","public_key":"KEY"}}]});
         assert!(apply_bindings(&mut doc, &[], false));
         assert_eq!(doc["servers"][0]["config"]["client_iface"], "awg0");
+    }
+}
+
+#[cfg(test)]
+mod firmware_link_tests {
+    use super::*;
+
+    #[test]
+    fn firmware_link_is_additive_and_absent_is_valid() {
+        let cfg = json!({"endpoint":"192.0.2.1:51820","peers":[]});
+        assert!(super::validate_firmware_link(&cfg).is_ok());
+        assert!(super::firmware_link(&cfg).is_none());
+    }
+
+    #[test]
+    fn set_and_clear_firmware_link_roundtrip() {
+        let mut cfg = json!({"endpoint":"192.0.2.1:51820","peers":[]});
+        super::set_firmware_link(
+            &mut cfg,
+            "nwg6",
+            "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=",
+            1_700_000_100,
+        );
+        let link = super::firmware_link(&cfg).unwrap();
+        assert_eq!(link.get("iface").and_then(|v| v.as_str()), Some("nwg6"));
+        assert_eq!(
+            link.get("peer_pubkey").and_then(|v| v.as_str()),
+            Some("w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=")
+        );
+        assert_eq!(
+            link.get("linked_at").and_then(|v| v.as_u64()),
+            Some(1_700_000_100)
+        );
+        super::clear_firmware_link(&mut cfg);
+        assert!(super::firmware_link(&cfg).is_none());
+    }
+
+    #[test]
+    fn validate_firmware_link_accepts_wireguard_iface_and_key() {
+        let mut cfg = json!({"endpoint":"192.0.2.1:51820","peers":[]});
+        super::set_firmware_link(
+            &mut cfg,
+            "awg0",
+            "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=",
+            1_700_000_100,
+        );
+        assert!(super::validate_firmware_link(&cfg).is_ok());
+    }
+
+    #[test]
+    fn validate_firmware_link_rejects_bad_form() {
+        let mut cfg = json!({"endpoint":"192.0.2.1:51820","peers":[]});
+        cfg["firmware_link"] = json!(42);
+        assert!(super::validate_firmware_link(&cfg).is_err());
+
+        let mut cfg = json!({"endpoint":"192.0.2.1:51820","peers":[]});
+        cfg["firmware_link"] = json!({"iface":"","peer_pubkey":"w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=","linked_at":1_700_000_100});
+        assert!(super::validate_firmware_link(&cfg).is_err());
+
+        let mut cfg = json!({"endpoint":"192.0.2.1:51820","peers":[]});
+        cfg["firmware_link"] = json!({"iface":"eth0","peer_pubkey":"w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=","linked_at":1_700_000_100});
+        assert!(super::validate_firmware_link(&cfg).is_err());
+
+        let mut cfg = json!({"endpoint":"192.0.2.1:51820","peers":[]});
+        cfg["firmware_link"] =
+            json!({"iface":"nwg6","peer_pubkey":"not-a-key","linked_at":1_700_000_100});
+        assert!(super::validate_firmware_link(&cfg).is_err());
+
+        let mut cfg = json!({"endpoint":"192.0.2.1:51820","peers":[]});
+        cfg["firmware_link"] = json!({"iface":"nwg6","peer_pubkey":"w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=","linked_at":"bad"});
+        assert!(super::validate_firmware_link(&cfg).is_err());
     }
 }

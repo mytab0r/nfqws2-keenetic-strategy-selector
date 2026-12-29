@@ -58,6 +58,21 @@
   `rust_release_elf.py`, иначе фид-сборка завершается ошибкой. Порядок инсталации:
   сначала панель, затем AWG-движок и модули. SHA256 pins хранятся в `scripts/build-compact-feed.py`
   и обновляются только при явном ручном пересборе всех таргетов.
+
+## L-022 Аддитивное поле профиля не ломает старые документы (пункт 3.1.1 change `rust-awg-selfheal`)
+- **Область:** awg-profile, firmware, change-запрос
+- **Наблюдение:** поле `firmware_link = { iface, peer_pubkey, linked_at }` в `server.config`
+  моделируется для 3.1.2 (идентичность/мерж прошивки). Как аддитивное, оно не должно
+  блокировать загрузку старых `awg.json` без этого поля.
+- **Правило:** валидатор аддитивного поля принимает его отсутствие (additive) и
+  проверяет форму только при наличии (`iface` nwg*/awg*, `peer_pubkey` — Curve25519,
+  `linked_at` — unix-время). Доступ к полю — через аксессоры `firmware_link` /
+  `set_firmware_link` / `clear_firmware_link` в `rust/awg-profile/src/firmware.rs`,
+  а не через прямое индексирование `doc["servers"][i]["config"]["firmware_link"]`.
+- **Проверка:** тесты `firmware::firmware_link_tests` (+ старый тест
+  `status_explains_default_iface_when_only_firmware_tunnels_exist` не ломается),
+  `cargo clippy -p nfqws2-awg-profile --locked --all-targets -- -D warnings`,
+  `scripts/agent/check.sh --fast`.
 - **Проверка:** `scripts/agent/red_green.sh --task openspec-next-rust-awg-engine-2-5-1 --cmd 'cd rust && cargo test --locked -p nfqws2-awg-profile --test preflight_engine_present'` даёт `red_failed=true, green_passed=true`. Fast gate `check.sh --fast` зелёный. Файл `.github/workflows/compact.yml` содержит `awg-engine` job. Контракт C9 (`scripts/agent/check.sh`).
 
 ## L-005 Задача без предзаполненного контекста = ресёрч и импровизация

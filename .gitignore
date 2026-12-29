@@ -57,3 +57,6 @@ build/
 # Генерируемая панель прогресса (см. scripts/agent/status.py)
 /STATUS.md
 /.status-issue.md
+
+# Артефакт раннера: gh/XDG state при HOME=cwd
+/.local/

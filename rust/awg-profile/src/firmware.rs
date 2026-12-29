@@ -1184,10 +1184,8 @@ pub fn merge_report(doc: &Value, live: &[LiveInterface]) -> Value {
             }
         })
         .collect();
-    let by_endpoint: HashMap<std::net::IpAddr, &LiveInterface> = live
-        .iter()
-        .map(|i| (i.endpoint.ip(), i))
-        .collect();
+    let by_endpoint: HashMap<std::net::IpAddr, &LiveInterface> =
+        live.iter().map(|i| (i.endpoint.ip(), i)).collect();
 
     let mut linked = Vec::new();
     let mut conflicts = Vec::new();

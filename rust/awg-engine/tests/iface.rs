@@ -6,8 +6,7 @@
 use n2s_awg_engine::iface_check::check_interface;
 use nfqws2_router_command::Runner;
 use std::{
-    fs,
-    io,
+    fs, io,
     sync::{Arc, Mutex},
     time::Instant,
 };
@@ -36,17 +35,14 @@ impl CheckMock {
 
 impl Runner for CheckMock {
     fn run(&self, program: &str, args: &[&str], _: Instant) -> io::Result<String> {
-        self.calls
-            .lock()
-            .unwrap()
-            .push((program.to_owned(), args.iter().map(|s| (*s).to_owned()).collect()));
+        self.calls.lock().unwrap().push((
+            program.to_owned(),
+            args.iter().map(|s| (*s).to_owned()).collect(),
+        ));
         if self.ok {
             Ok(self.text.clone())
         } else {
-            Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                self.text.clone(),
-            ))
+            Err(io::Error::new(io::ErrorKind::NotFound, self.text.clone()))
         }
     }
 
@@ -74,10 +70,7 @@ fn engine_refuses_foreign_interface() {
     let root = sys_root("awg9");
     let (mock, calls) = CheckMock::new(true, String::new());
     let error = check_interface(root.path(), "awg9", &mock).unwrap_err();
-    assert!(
-        error.to_string().contains("уже существует"),
-        "{error}"
-    );
+    assert!(error.to_string().contains("уже существует"), "{error}");
     assert!(calls.lock().unwrap().is_empty(), "{calls:?}");
 }
 
@@ -86,12 +79,12 @@ fn engine_skips_occupied_name() {
     // sysfs свободен, но `ip link show` удался — сокет занят.
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join("var/run/amneziawg")).unwrap();
-    let (mock, calls) = CheckMock::new(
-        true,
-        "9: awg9: <BROADCAST> mtu 1500 qdisc noop\n".into(),
-    );
+    let (mock, calls) = CheckMock::new(true, "9: awg9: <BROADCAST> mtu 1500 qdisc noop\n".into());
     let error = check_interface(dir.path(), "awg9", &mock).unwrap_err();
-    assert!(error.to_string().contains("занят другим процессом"), "{error}");
+    assert!(
+        error.to_string().contains("занят другим процессом"),
+        "{error}"
+    );
     let rendered = calls.lock().unwrap();
     assert_eq!(rendered.len(), 1);
     assert_eq!(rendered[0].0, "ip");

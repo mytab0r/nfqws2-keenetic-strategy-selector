@@ -1,14 +1,14 @@
 {
   "task": "openspec-next-rust-awg-engine-2-4-1",
-  "cmd": "cargo test --locked -p n2s-awg-engine --test iface engine_refuses_foreign_interface",
+  "cmd": "cargo test --locked -p n2s-awg-engine --test iface 2>&1 | grep -E \"test engine_(refuses_foreign_interface|skips_occupied_name) \\.\\.\\. ok\"",
   "base_rev": "5d2b5b8aa84ed2316294e4ba803e6610603ff2dd",
-  "head_rev": "5d2b5b8aa84ed2316294e4ba803e6610603ff2dd",
-  "red_rc": 101,
+  "head_rev": "f5f6042a203f1ca267f85ef11c2fcbc32f4ec224",
+  "red_rc": 1,
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
-  "red_log_tail": "help: available test targets:\n    crypto\n    transport\n    uapi\n    zeroize\n",
-  "green_log_tail": "running 1 test\ntest engine_refuses_foreign_interface ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s\n\n",
+  "red_log_tail": "",
+  "green_log_tail": "test engine_skips_occupied_name ... ok\ntest engine_refuses_foreign_interface ... ok\n",
   "weak": null,
-  "generated_at": "2026-12-29T15:44:17Z"
+  "generated_at": "2026-12-29T16:08:39Z"
 }

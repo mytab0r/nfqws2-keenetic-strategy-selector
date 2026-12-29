@@ -15,7 +15,8 @@ use std::{
 
 /// Путь к маркеру владельца интерфейса (рядом с UAPI-сокетом).
 fn owner_marker_path(root: &Path, iface: &str) -> PathBuf {
-    root.join("var/run/amneziawg").join(format!("{iface}.n2s-owner"))
+    root.join("var/run/amneziawg")
+        .join(format!("{iface}.n2s-owner"))
 }
 
 /// Проверить, что имя `iface` свободно перед созданием `awgN`.
@@ -28,17 +29,15 @@ fn owner_marker_path(root: &Path, iface: &str) -> PathBuf {
 ///
 /// Чужой/занятый интерфейс → явная ошибка, без удаления и без перепривязки.
 #[cfg(unix)]
-pub fn check_interface(
-    root: &Path,
-    iface: &str,
-    runner: &dyn Runner,
-) -> io::Result<()> {
+pub fn check_interface(root: &Path, iface: &str, runner: &dyn Runner) -> io::Result<()> {
     if iface.starts_with("nwg") {
         return Ok(());
     }
     let net = root.join("sys/class/net").join(iface);
     if net.try_exists()? {
-        return Err(io::Error::other(format!("интерфейс {iface} уже существует")));
+        return Err(io::Error::other(format!(
+            "интерфейс {iface} уже существует"
+        )));
     }
     let deadline = Instant::now() + Duration::from_secs(2);
     match runner.run("ip", &["link", "show", iface], deadline) {
@@ -78,10 +77,6 @@ pub fn check_interface(
 
 /// На не-Unix платформах проверка не применима — имя считается свободным.
 #[cfg(not(unix))]
-pub fn check_interface(
-    _root: &Path,
-    _iface: &str,
-    _runner: &dyn Runner,
-) -> io::Result<()> {
+pub fn check_interface(_root: &Path, _iface: &str, _runner: &dyn Runner) -> io::Result<()> {
     Ok(())
 }

@@ -98,10 +98,7 @@ fn split_interface_blocks(text: &str) -> Result<Vec<String>, Error> {
         let line = raw_line.trim_end();
         let trimmed = line.trim();
         if trimmed.starts_with("interface ") {
-            let name = trimmed
-                .strip_prefix("interface ")
-                .unwrap()
-                .trim();
+            let name = trimmed.strip_prefix("interface ").unwrap().trim();
             if name.is_empty() {
                 return Err(Error::UnknownHeader(String::new()));
             }

@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-3-2-1",
+  "cmd": "test -f rust/awg-profile/src/firmware_config.rs && cd rust && cargo test --locked -p nfqws2-awg-profile --lib firmware_config",
+  "base_rev": "07f0d8e75427d91ea5d1d77fbcb9499f953a6366",
+  "head_rev": "4d3e6bd6c56d1cef2273dbe8a81013240c5dddda",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test firmware_config::tests::unclosed_block_errors ... ok\ntest firmware_config::tests::parse_two_wireguard_blocks ... ok\n\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 388 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T05:41:32Z",
+  "self_review": "Добавлен модуль firmware_config.rs (парсер блоков interface WireguardN, включая wireguard asc, пиры и !-терминатор) + экспорт в lib.rs; 7 unit-тестов покрывают разбор двух блоков, игнор не-Wireguard, незакрытый блок, невалидный ключ, пустой конфиг и asc. Проверено: red→green зелёный (--lib firmware_config, 7 passed), check.sh --fast, полный check.sh. Секретов нет, allowed_paths соблюдены, CHANGELOG и галочка 3.2.1 обновлены."
+}

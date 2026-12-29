@@ -63,15 +63,15 @@ VERSION=$(printf '%s' "$r" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
 [ -n "$VERSION" ] && ok "версия панели ($VERSION)" || bad "версия панели не определена"
 
 r=$(api GET /api/system/settings)
-expect "kanal канала задан" '"update_channel"' "$r"
+expect "канал обновлений задан" '"update_channel"' "$r"
 CHANNEL=$(printf '%s' "$r" | sed -n 's/.*"update_channel":"\([^"]*\)".*/\1/p')
 case "$CHANNEL" in stable|dev) ok "канал обновлений ($CHANNEL)" ;; *) bad "неизвестный канал: ${CHANNEL:-отсутствует}" ;; esac
 
 r=$(api GET /api/update/status)
-expect "обновление не läuft" '"running":false' "$r"
+expect "обновление не выполняется" '"running":false' "$r"
 
 # Backup — read-only snapshot, не меняет настройки/канал.
-r=$(api POST /api/system/backup '{}')
+api POST /api/system/backup '{}' >/dev/null
 [ "$(code)" = 200 ] && ok "бэкап: HTTP 200" || bad "бэкап (HTTP $(code))"
 [ -s "$BODY" ] && ok "бэкап: непустой ответ" || bad "бэкап: пустой ответ"
 

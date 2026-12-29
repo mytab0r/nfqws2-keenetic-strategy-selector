@@ -18,9 +18,6 @@ ROOT = Path(__file__).resolve().parents[2]
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
 
-SMOKE_REPORT_RE = re.compile(r"^(format|version|channel|finished_at|result|failed)=(.*)$", re.M)
-
-
 def parse_smoke_report(text: str) -> dict[str, str]:
     data: dict[str, str] = {}
     for line in text.splitlines():

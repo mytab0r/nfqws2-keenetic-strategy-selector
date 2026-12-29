@@ -240,12 +240,13 @@ export default function System() {
         <Row title="Перезапуск селектора" desc="SIGTERM текущему процессу и автоматический перезапуск сервиса. ~6 секунд недоступности. Повторно инициализирует маршрутизацию, прокси, авто-AWG и DNS-сервер.">
           <Button variant="danger" onClick={onRestart} disabled={restarting}>{restarting ? "перезапуск…" : "Перезапустить"}</Button>
         </Row>
-        <Row
-          title="Канал обновлений"
-          desc="Dev — свежие изменения после каждого коммита (может быть нестабильным). Stable — после полного гейта check.sh и router-тестсьюта на реальном Keenetic."
-        >
-          <UpdateChannelPicker value={s.update_channel} onChange={onChannel} busy={channelBusy} />
-        </Row>
+        <div className="border-t border-line-soft pt-3.5">
+          <div className="text-[13.5px] font-medium">Канал обновлений</div>
+          <div className="mt-0.5 text-xs text-muted">Откуда панель берёт обновления. Смена канала сразу сохраняется.</div>
+          <div className="mt-3">
+            <UpdateChannelPicker value={s.update_channel} onChange={onChannel} busy={channelBusy} />
+          </div>
+        </div>
       </Card>
 
       <Ports />
@@ -302,29 +303,26 @@ export default function System() {
 export function UpdateChannelPicker({ value, onChange, busy }: { value: "stable" | "dev"; onChange: (next: "stable" | "dev") => void; busy: boolean }) {
   const pick = (next: "stable" | "dev") => { if (!busy) onChange(next); };
 
-  const channel = (key: "stable" | "dev", title: string, desc: string) => (
-    <label key={key} className="block cursor-pointer rounded border border-line p-3 hover:bg-line-soft focus-within:ring-2 focus-within:ring-accent transition-colors min-w-0">
-      <input
-        type="radio"
-        name="update_channel"
-        value={key}
-        checked={value === key}
-        onChange={() => pick(key)}
-        disabled={busy}
-        className="sr-only peer"
-        aria-label={title}
-      />
-      <div className="flex items-start gap-3 peer-checked:bg-accent-bg peer-checked:ring-1 peer-checked:ring-accent peer-checked:rounded peer-checked:border-accent">
-        <span className="shrink-0 peer-checked:bg-accent peer-checked:text-accent-foreground peer-checked:border-accent flex h-4 w-4 items-center justify-center rounded-full border border-line">
-          {value === key && <span className="h-2 w-2 rounded-full bg-current" />}
+  const channel = (key: "stable" | "dev", title: string, desc: string) => {
+    const selected = value === key;
+    return (
+      <label key={key} className={`flex min-w-0 cursor-pointer items-start gap-3 rounded border p-3 transition-colors focus-within:ring-2 focus-within:ring-accent ${selected ? "border-accent bg-accent-bg" : "border-line hover:bg-line-soft"}`}>
+        <input
+          type="radio"
+          name="update_channel"
+          value={key}
+          checked={selected}
+          onChange={() => pick(key)}
+          disabled={busy}
+          className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--c-accent)] focus-visible:outline-none disabled:opacity-50"
+        />
+        <span className="min-w-0">
+          <span className="block text-[13px] font-semibold">{title}</span>
+          <span className="mt-0.5 block text-xs leading-relaxed text-muted">{desc}</span>
         </span>
-        <div className="min-w-0">
-          <div className="text-[13px] font-semibold">{title}</div>
-          <div className="mt-0.5 text-xs text-muted leading-relaxed">{desc}</div>
-        </div>
-      </div>
-    </label>
-  );
+      </label>
+    );
+  };
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">

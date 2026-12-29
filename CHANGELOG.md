@@ -5,7 +5,7 @@
 
 ## [Unreleased]
 
-### UI: канал обновлений стабильный/дев в настройках панели + гейт релиза
+### UI: канал обновлений stable/dev в настройках панели + гейт релиза
 
 - `frontend/src/types/api.ts`: в `SystemSettings` добавлено поле `update_channel: "stable" | "dev"`.
 - `frontend/src/features/system/System.tsx`: карточка «Канал обновлений» с `UpdateChannelPicker` (Stable/Dev, радиокнопки, описания, тост, busy-состояние, доступность через нативный `<input type="radio">`); сохранение через `POST /api/system/settings` с `{ update_channel }`.
@@ -14,6 +14,8 @@
 - `scripts/agent/release.py`: `validate_router_report` (format, PASS, failed=0, версия, свежесть 7 дней) и аргумент `release --router-report`; без отчёта release не запускается (кроме `--dry-run`).
 - `scripts/agent/tests/test_release.py`: тесты `validate_router_report` и гейта release без отчёта.
 - `docs/release-policy.md`: раздел «Flow канала» (dev = каждый push в n2s, stable = после гейта check.sh + router-смоука).
+
+### AWG: выбор свободного слота `WireguardN` при экспорте профиля (пункт 3.4.1 change `rust-awg-selfheal`)
 
 - `free_slot` (`rust/awg-profile/src/firmware_config.rs`): возвращает первый свободный номер слота `WireguardN` (0..=13) из `show running-config`; `None`, если все 14 слотов заняты. Занятые слоты берутся из блоков `interface WireguardN`; не-`Wireguard` интерфейсы и некорректные суффиксы игнорируются. Тесты: `firmware_config::tests::free_slot_*`.
 

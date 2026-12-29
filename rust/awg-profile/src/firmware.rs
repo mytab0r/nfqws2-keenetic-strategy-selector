@@ -876,8 +876,13 @@ pub fn apply_bindings(doc: &mut serde_json::Value, live: &[LiveInterface], keene
             continue;
         }
         row["config"]["client_iface"] = serde_json::Value::String(want.clone());
-        if keenetic && want.starts_with("nwg") && !public_key.is_empty() {
-            set_firmware_link(&mut row["config"], &want, &public_key, crate::now());
+        let peer_key = live
+            .iter()
+            .find(|iface| iface.name == want)
+            .map(|iface| iface.public_key.as_str())
+            .unwrap_or("");
+        if keenetic && want.starts_with("nwg") && !peer_key.is_empty() {
+            set_firmware_link(&mut row["config"], &want, peer_key, crate::now());
         } else if !want.starts_with("nwg") {
             clear_firmware_link(&mut row["config"]);
         }

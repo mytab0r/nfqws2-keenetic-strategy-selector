@@ -2,7 +2,7 @@ use super::{
     conf, invalid, nested, resolve_endpoint, supervisor, uapi_message, ActiveReplacementPeer,
     Managed, NativeRemovalSeal, NestedOuter, Runtime, Spec, Tunnel,
 };
-use crate::runtime::{EngineChoice, request, select_engine_probed};
+use crate::runtime::{request, select_engine_ordered, EngineChoice};
 use nfqws2_router_command::{Runner, System};
 use nfqws2_store::Store;
 use serde_json::json;
@@ -2192,31 +2192,23 @@ pub fn start_router(
                 runtime.remember_probe(probe_key, true);
                 return Ok(tunnel);
             }
+            None if reusable => return Err(kernel_unsupported_error(&runtime.root, &System)),
             None => {
-                // 3.2.2: ядро не приняло профиль (EINVAL/EOPNOTSUPP) — выбираем
-                // RustUserspace, если есть артефакт n2s-awg-engine, иначе ошибка
-                // выбора движка; kernel-линк не создаётся.
+                // 3.2.2: ядро отклонило профиль (EINVAL/EOPNOTSUPP). Явно
+                // выбираем следующий движок: RustUserspace при артефакте, иначе
+                // возвращаем причину None вместо невнятного падения.
+                runtime.remember_probe(probe_key, false);
                 let artifact = runtime.engine.exists().then_some(runtime.engine.as_path());
-                match select_engine_probed(
-                    &System,
-                    &native,
-                    true,
-                    artifact,
-                    &[],
-                    &order,
-                    true,
-                    &spec.iface,
-                    &spec.conf,
-                    Instant::now() + Duration::from_secs(6),
-                )? {
-                    EngineChoice::RustUserspace => {
-                        runtime.remember_probe(probe_key, false);
-                    }
+                match select_engine_ordered(&native, true, artifact, &[], &order, false) {
+                    EngineChoice::RustUserspace => {}
                     EngineChoice::None(reason) => {
-                        runtime.remember_probe(probe_key, false);
                         return Err(invalid(&format!("движок недоступен: {reason}")));
                     }
-                    _ => runtime.remember_probe(probe_key, false),
+                    other => {
+                        return Err(invalid(&format!(
+                            "после отказа ядра выбран неожиданный движок: {other:?}"
+                        )));
+                    }
                 }
             }
         }
@@ -3096,6 +3088,38 @@ mod tests {
             );
             assert!(!root.path().join("var/run/amneziawg/awg3.sock").exists());
             assert!(!tunnel.alive());
+        }
+
+        #[test]
+        fn kernel_refusal_without_engine_artifact_reports_selection_reason() {
+            let root = tempfile::tempdir().unwrap();
+            native_fixture(root.path(), Some("4.9-ndm-6"), false);
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let spec = kernel_spec("awg3");
+            let (mock, calls) = KernelMock::new(
+                vec![Ok(String::new()), Ok(String::new()), Ok(String::new())],
+                vec![refused_input()],
+            );
+            let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
+            let error =
+                match start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db) {
+                    Err(error) => error,
+                    Ok(_) => panic!("expected engine selection error"),
+                };
+            let message = error.to_string();
+            assert!(
+                message.contains("артефакт Rust-движка отсутствует"),
+                "{message}"
+            );
+            let rendered = calls_text(&calls);
+            assert!(
+                rendered.iter().any(|call| call == "ip link del dev awg3"),
+                "{rendered:?}"
+            );
+            assert!(
+                !rendered.iter().any(|call| call.contains("amneziawg-go")),
+                "{rendered:?}"
+            );
         }
 
         #[test]

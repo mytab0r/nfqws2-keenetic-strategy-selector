@@ -122,7 +122,7 @@ pub(crate) fn select_engine(
 #[allow(
     clippy::too_many_arguments,
     dead_code,
-    reason = "public API covered by unit tests; launch-path wiring in 3.2.2"
+    reason = "public API covered by unit tests; launch path selects via kernel::apply"
 )]
 pub(crate) fn select_engine_probed(
     run: &dyn nfqws2_router_command::Runner,

@@ -524,3 +524,9 @@
 - **Наблюдение:** 2026-12-29 `rust/panel/src/preflight.rs` сам проверял `sys/module/amneziawg` и `engine["installed"]` и печатал «Rust-движка в сборке нет / выбран amneziawg-go», хотя выбор движка уже живёт в `Runtime::engine()` (`select_engine`). Preflight и запуск туннеля могли разойтись.
 - **Правило:** preflight обязан читать `engine`/`reason` из `Runtime::engine()` и интерпретировать значения `native-firmware`/`rust-userspace`/`kernel`/`none`; при `none` — явная ошибка выбора движка со ссылкой на kmod-amneziawg или встроенный Rust-движок. Не дублировать детект модуля/бинарника.
 - **Проверка:** тест `preflight_engine_absence_reports_selection_error` в `rust/panel/src/preflight.rs` (mock Runner через `AppState::open`, пустой корень → `awg-engine.ok == false`, detail содержит «ошибка выбора движка»).
+
+## L-043 Не реализовывать дважды — проверить задачу на базе перед кодом
+- **Область:** awg-engine,tasks
+- **Наблюдение:** пункт 3.1.1 change `rust-awg-engine` уже реализован на базе: `a70fe6d` (`native_firmware_does_not_start_engine` в `rust/awg-profile/tests/native_engine_not_started.rs`), `35243d2` (статус `engine`/`reason` в `GET /api/awg2`, тест `awg2_status_exposes_engine_choice_and_reason` в `rust/panel/src/awg_profiles/tests.rs`), а также `engine_status_reports_native_firmware_without_own_engine` и `native_awg_detected_when_ndm_kernel_and_xt_wgobfs` в `runtime.rs`.
+- **Правило:** перед началом правки проверить, не закрыта ли задача существующими коммитами (git-история, тесты, гейт на базе). Если поведение уже покрыто — не писать дублирующий код, закрыть чеклист.
+- **Проверка:** `cargo test --locked -p nfqws2-awg-profile` и `cargo test --locked -p nfqws2-strategy awg2_status_exposes_engine_choice_and_reason` зелёные; `scripts/agent/check.sh --fast` зелёный.

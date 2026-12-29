@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-universal-proxy-config-1-7",
+  "cmd": "grep -nE \"^\\- \\[x\\] 1\\.7 \u041e\u0431\u043d\u043e\u0432\u0438\u0442\u044c .mihomo-rust. / CHANGELOG.md. \u0438 \u043f\u0440\u043e\u0433\u043d\u0430\u0442\u044c .scripts/agent/check.sh. \u043f\u043e\u0441\u043b\u0435 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438.$\" openspec/changes/universal-proxy-config/tasks.md && echo \"task-1-7-done\"",
+  "base_rev": "e0e6b89043f2f9f3d24548b3a6aa9c49ea02fa08",
+  "head_rev": "e0e6b89043f2f9f3d24548b3a6aa9c49ea02fa08",
+  "red_rc": 1,
+  "green_rc": 1,
+  "red_failed": true,
+  "green_passed": false,
+  "red_log_tail": "",
+  "green_log_tail": "",
+  "weak": "\u043b\u043e\u0433\u0438 \u043a\u0440\u0430\u0441\u043d\u043e\u0433\u043e \u0438 \u0437\u0435\u043b\u0451\u043d\u043e\u0433\u043e \u0441\u043e\u0432\u043f\u0430\u0434\u0430\u044e\u0442 \u2014 \u0442\u0435\u0441\u0442 \u043d\u0435 \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043e\u0442 \u0444\u0438\u043a\u0441\u0430",
+  "generated_at": "2026-12-29T04:25:47Z"
+}

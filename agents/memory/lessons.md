@@ -60,6 +60,17 @@
   и обновляются только при явном ручном пересборе всех таргетов.
 
 ## L-022 Аддитивное поле профиля не ломает старые документы (пункт 3.1.1 change `rust-awg-selfheal`)
+- **Область:** awg-profile
+- **Наблюдение:** 2026-12: поле `firmware_link` добавлено аддитивно, старые документы без поля валидны.
+- **Правило:** аддитивные поля профиля не ломают старые документы; при наличии поля валидируется форма, секресы не хранятся.
+- **Проверка:** `firmware::firmware_link_tests` + `validate_profile`.
+
+## L-023 Kernel-профиль проверяется перед выбором KernelModule (пункт 3.2.1 change `rust-awg-engine`)
+- **Область:** awg-profile
+- **Наблюдение:** `select_engine_ordered` при `kernel=true` сразу отдаёт `KernelModule` без проверки, что ядро принимает профиль — при неподдерживаемом профиле панель выбрала бы ядерный путь и сломала бы туннель.
+- **Правило:** выбор `KernelModule` только после `kernel::profile_supported` (`awg setconf` rc=0); отказ профиля → `RustUserspace` (есть артефакт) или `None` с причиной (без артефакта).
+- **Проверка:** `runtime::tests::{kernel_module_when_awg_set_succeeds, kernel_unsupported_profile_falls_to_userspace, kernel_unsupported_profile_without_artifact_reports_none}` (mock Runner, фикстура `awg set` rc=0/EINVAL).
+
 - **Область:** awg-profile, firmware, change-запрос
 - **Наблюдение:** поле `firmware_link = { iface, peer_pubkey, linked_at }` в `server.config`
   моделируется для 3.1.2 (идентичность/мерж прошивки). Как аддитивное, оно не должно

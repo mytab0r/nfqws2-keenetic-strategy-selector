@@ -42,6 +42,11 @@
 - В `select_engine_ordered` (`rust/awg-profile/src/runtime.rs`) добавлена проверка: если `kernel=true` и среди `occupied` есть имя `nwg*`, возвращается `EngineChoice::None` с причиной "конфликт имени с nwg*/kernel" вместо тихого fallback на `KernelModule`.
 - Добавлены unit-тесты: `nwg_interface_conflict_reports_engine_selection_error`, `nwg_occupied_without_kernel_falls_through`, `kernel_without_nwg_picks_kernel_module`.
 
+### AWG: kmod-amneziawg — профиль проверяется перед выбором KernelModule (пункт 3.2.1 change `rust-awg-engine`)
+
+- `kernel::profile_supported` (`rust/awg-profile/src/kernel.rs`) применяет профиль через `awg setconf`: rc=0 → профиль поддерживается (`KernelModule` без userspace), EINVAL/EOPNOTSUPP → не поддерживается. `Runtime::select_engine_probed` при загруженном модуле возвращает `KernelModule` только если профиль принят ядром, иначе — `RustUserspace` (есть артефакт `n2s-awg-engine`) или `None` с причиной «артефакт отсутствует» (краевой случай 3.2.2).
+- Тесты: `runtime::tests::{kernel_module_when_awg_set_succeeds, kernel_unsupported_profile_falls_to_userspace, kernel_unsupported_profile_without_artifact_reports_none}` (mock Runner, фикстура `awg set`).
+
 ### Panel: Bound::bind устойчив к гонке на эфемерном порту
 
 - **Bind не падает с AddrInUse при гонке TCP/UDP** (fix `fix-385-bound-bind`): `Bound::bind` при эфемерном порте (`port == 0`) перебиндит TCP на новый эфемерный порт и повторит UDP при `AddrInUse` (до 8 попыток); для фиксированного порта ошибка возвращается сразу. Публичный API не меняется.

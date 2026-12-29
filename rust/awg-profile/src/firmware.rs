@@ -748,16 +748,22 @@ mod tests {
     }
 }
 
-/// Pick the firmware tunnel that carries the same server identity (peer
-/// public key). Addresses and names may differ between firmware versions.
+/// Pick the firmware tunnel that carries the same server identity.
+/// Primary match: peer public key. Fallback: endpoint host (IP) match, because
+/// the same server may be re-addressed between firmware versions while its
+/// endpoint host stays the same. Port is intentionally ignored.
 pub fn matching_interface<'a>(
     live: &'a [LiveInterface],
     public_key: &str,
+    endpoint: Option<&std::net::IpAddr>,
 ) -> Option<&'a LiveInterface> {
-    if public_key.is_empty() {
-        return None;
+    if !public_key.is_empty() {
+        if let Some(iface) = live.iter().find(|iface| iface.public_key == public_key) {
+            return Some(iface);
+        }
     }
-    live.iter().find(|iface| iface.public_key == public_key)
+    let ip = endpoint?;
+    live.iter().find(|iface| iface.endpoint.ip() == *ip)
 }
 
 /// Explain a binding that the kernel can never carry: an `awg*` device the
@@ -837,10 +843,14 @@ pub fn apply_bindings(doc: &mut serde_json::Value, live: &[LiveInterface], keene
         let current_valid = live
             .iter()
             .any(|iface| iface.name == current && iface.public_key == public_key);
+        let endpoint = row["config"]["endpoint"]
+            .as_str()
+            .and_then(|v| v.parse::<std::net::SocketAddr>().ok())
+            .map(|a| a.ip());
         let want = if keenetic {
             if current_valid {
                 None
-            } else if let Some(iface) = matching_interface(live, public_key) {
+            } else if let Some(iface) = matching_interface(live, public_key, endpoint.as_ref()) {
                 Some(iface.name.clone())
             } else if current.starts_with("nwg") {
                 free_awg(&mut used, i)
@@ -974,6 +984,26 @@ mod binding_tests {
         ]});
         assert!(apply_bindings(&mut doc, &live("nwg9", "FOREIGN"), true));
         assert_eq!(doc["servers"][0]["config"]["client_iface"], "awg1");
+    }
+
+    #[test]
+    fn keenetic_binds_by_endpoint_host_when_key_mismatches() {
+        // Профиль с чужим ключом, но endpoint-хост совпадает с живым nwg-туннелем.
+        let mut doc = json!({"servers":[{
+            "config":{"client_iface":"awg2","public_key":"FOREIGN",
+                      "endpoint":"203.0.113.1:443"}
+        }]});
+        let live = vec![LiveInterface {
+            name: "nwg2".into(),
+            public_key: "KEY".into(),
+            endpoint: "203.0.113.1:443".parse().unwrap(),
+            allowed: vec!["0.0.0.0/0".into()],
+            handshake: 0,
+            rx: 0,
+            tx: 0,
+        }];
+        assert!(apply_bindings(&mut doc, &live, true));
+        assert_eq!(doc["servers"][0]["config"]["client_iface"], "nwg2");
     }
 
     #[test]

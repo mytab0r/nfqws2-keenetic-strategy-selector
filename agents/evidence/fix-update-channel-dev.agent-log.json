@@ -1,0 +1,3 @@
+TEST_CMD: cd rust && cargo test --locked -p nfqws2-strategy --features compact test_installer_env_includes_channel 2>&1 | grep -E "test .*test_installer_env_includes_channel \.\.\. ok" — на base_rev теста нет (0 совпадений, grep rc=1 → красный), на head_rev тест проходит (rc=0 → зелёный). red_green.sh: RED→GREEN ПОДТВЕРЖДЁН.
+
+SELF_REVIEW: проверено — install_cli передаёт N2S_CHANNEL из read_channel(config) в окружение packaging/install.sh (dev-канал больше не падает на stable-фиде 404), дефолт stable без настроек; юнит-тест реально исполняется под feature compact (проверено отдельным запуском: 1 passed) и в compact.yml test-host; ensure_compact_feed переписывает stable→dev без дубля; секретов нет; публичный контракт awg.json не менялся.

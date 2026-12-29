@@ -1,0 +1,14 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-3-1-1",
+  "cmd": "cargo test -p nfqws2-awg-profile --lib firmware_link_tests",
+  "base_rev": "d720048",
+  "head_rev": "454b3c9",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nCompiling nfqws2-awg-profile v0.1.0\n   Compiling nfqws2-awg-profile v0.1.0 (/mnt/data/n2s-lab/src/.claude/worktrees/issue-428/rust/awg-profile)\nerror[E0425]: cannot find function `validate_firmware_link` in module `firmware`\n   --> rust/awg-profile/src/lib.rs:128:15\n    |\n128 |     firmware::validate_firmware_link(v)?;\n    |               ^^^^^^^^^^^^^^^^^^^^^^^ not found in `firmware`\n\nerror: could not compile `nfqws2-awg-profile` (lib test) due to 1 previous error\n",
+  "green_log_tail": "\nrunning 4 tests\ntest firmware::firmware_link_tests::firmware_link_is_additive_and_absent_is_valid ... ok\ntest firmware::firmware_link_tests::set_and_clear_firmware_link_roundtrip ... ok\ntest firmware::firmware_link_tests::validate_firmware_link_accepts_wireguard_iface_and_key ... ok\ntest firmware::firmware_link_tests::validate_firmware_link_rejects_bad_form ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 380 filtered out; finished in 0.00s\n",
+  "generated_at": "2026-12-29T09:45:00Z",
+  "self_review": "Перепроверил: `firmware_link` аддитивен (поле отсутствует — документ валиден), `validate_firmware_link` отбрасывает не-объект, пустой iface, не nwg*/awg* iface, невалидный ключ и нечисловой linked_at; `set_firmware_link`/`clear_firmware_link` — roundtrip; `lib.rs` вызывает валидацию в `validate` только если поле присутствует; тест падает на базе `d720048` (компиляция не проходит: `validate_firmware_link` отсутствует) и зелёный на `247d044` (4/4). Секретов в diff нет, путь `rust/awg-profile/src/firmware.rs` в allowed_paths change, contract check `--fast` и полный `check.sh` зелёные."
+}

@@ -125,6 +125,7 @@ fn validate_profile(v: &Value) -> io::Result<()> {
     {
         return Err(invalid("неизвестный тип профиля AWG"));
     }
+    firmware::validate_firmware_link(v)?;
     Ok(())
 }
 fn validate(doc: &Value) -> io::Result<()> {

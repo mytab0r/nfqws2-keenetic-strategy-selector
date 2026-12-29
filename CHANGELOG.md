@@ -5,6 +5,9 @@
 
 ## [Unreleased]
 
+### AWG: пул свободных адресов `/24` (пункт 3.3.1 change `rust-awg-selfheal`)
+
+- Модуль `address_pool` (`rust/awg-profile/src/address_pool.rs`): `Pool::occupied` собирает занятые адреса подсети `/24` из `ip -o addr show`, `allowed-ips` пиров `show running-config` и адресов профилей `awg.json`; `Pool::first_free` возвращает первый свободный хост `.1`–`.254` или `None`. Тесты: `address_pool::tests`.
 ### AWG: привязка профиля к `nwgN` на Keenetic (пункт 3.2.2 change `rust-awg-selfheal`)
 
 - `apply_bindings` (`rust/awg-profile/src/firmware.rs`) при привязке профиля к живому туннелю прошивки `nwg*` записывает `server.config.firmware_link = { iface, peer_pubkey, linked_at }`; при уходе с `nwg*` ссылка очищается. `iface_source = firmware` отдаётся `platform_info` панели. Тесты: `firmware::binding_tests::keenetic_records_firmware_link_when_binding_to_nwg`, `awg_profiles::tests::keenetic_router_root_binds_profile_to_nwg_with_firmware_iface_source`.

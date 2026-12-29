@@ -9,6 +9,10 @@
 
 - `apply_bindings` (`rust/awg-profile/src/firmware.rs`) при привязке профиля к живому туннелю прошивки `nwg*` записывает `server.config.firmware_link = { iface, peer_pubkey, linked_at }`; при уходе с `nwg*` ссылка очищается. `iface_source = firmware` отдаётся `platform_info` панели. Тесты: `firmware::binding_tests::keenetic_records_firmware_link_when_binding_to_nwg`, `awg_profiles::tests::keenetic_router_root_binds_profile_to_nwg_with_firmware_iface_source`.
 
+
+### AWG: отказ ядра (EINVAL/EOPNOTSUPP) — явный выбор RustUserspace или причина (пункт 3.2.2 change `rust-awg-engine`)
+
+- При отказе ядра применить профиль (`EINVAL`/`EOPNOTSUPP`) `start_router` больше не проваливается молча: выбор следующего движка идёт через `select_engine_ordered` (`RustUserspace` при наличии артефакта `n2s-awg-engine`, иначе ошибка с причиной «артефакт Rust-движка отсутствует»). Тест: `kernel_refusal_without_engine_artifact_reports_selection_reason`.
 ### AWG: поле `firmware_link` в модели профиля (пункт 3.1.1 change `rust-awg-selfheal`)
 
 - Аддитивное поле `server.config.firmware_link = { iface, peer_pubkey, linked_at }` связывает профиль с живым туннелем прошивки (`nwg*`/`awg*`). Поле опционально: отсутствие не ошибка, старые документы валидны; при наличии валидируется форма (непустой `iface`, валидный Curve25519-ключ `peer_pubkey`, unix-время `linked_at`). Секреты в поле не хранятся.

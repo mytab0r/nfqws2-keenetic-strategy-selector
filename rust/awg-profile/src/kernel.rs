@@ -64,7 +64,7 @@ pub(crate) fn apply(
 /// Probe whether the loaded kmod-amneziawg implements this profile: `awg setconf`
 /// accepted (rc=0) → supported; EINVAL/EOPNOTSUPP → unsupported → userspace.
 /// Any other refusal is an explicit error carrying the tool's diagnostic.
-/// Covered by unit tests in `runtime::tests`; wired into the launch path in 3.2.2.
+/// Covered by unit tests in `runtime::tests`; launch falls back via `kernel::apply`.
 #[allow(
     dead_code,
     reason = "public API covered by unit tests; launch-path wiring in 3.2.2"

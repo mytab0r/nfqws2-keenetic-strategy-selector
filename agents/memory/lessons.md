@@ -518,3 +518,9 @@
 - **Проверка:** unit-тесты `launcher_starts_n2s_awg_engine_not_amneziawg_go` и
   `engine_path_uses_build_resource_binary_name`, `cargo test -p nfqws2-awg-profile`,
   `cargo test -p nfqws2-strategy`, полный `scripts/agent/check.sh` зелёный.
+
+## L-042 Preflight движка — только из `Runtime::engine`, не своя проверка файлов
+- **Область:** rust,panel,preflight
+- **Наблюдение:** 2026-12-29 `rust/panel/src/preflight.rs` сам проверял `sys/module/amneziawg` и `engine["installed"]` и печатал «Rust-движка в сборке нет / выбран amneziawg-go», хотя выбор движка уже живёт в `Runtime::engine()` (`select_engine`). Preflight и запуск туннеля могли разойтись.
+- **Правило:** preflight обязан читать `engine`/`reason` из `Runtime::engine()` и интерпретировать значения `native-firmware`/`rust-userspace`/`kernel`/`none`; при `none` — явная ошибка выбора движка со ссылкой на kmod-amneziawg или встроенный Rust-движок. Не дублировать детект модуля/бинарника.
+- **Проверка:** тест `preflight_engine_absence_reports_selection_error` в `rust/panel/src/preflight.rs` (mock Runner через `AppState::open`, пустой корень → `awg-engine.ok == false`, detail содержит «ошибка выбора движка»).

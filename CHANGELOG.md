@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### AWG: preflight берёт выбор движка из `Runtime::engine` (пункт 2.5.2 change `rust-awg-engine`)
+
+- `GET /api/system/preflight` (проверка `awg-engine`) больше не ссылается на `amneziawg-go`: движок и причина берутся из того же `select_engine`, что и запуск туннеля; при отсутствии артефакта `n2s-awg-engine` без нативного/ядерного пути отдаётся явная ошибка выбора движка «нужен kmod-amneziawg или встроенный Rust-движок».
+- Тест `preflight_engine_absence_reports_selection_error` (mock Runner, пустой корень): `awg-engine` → `ok: false` с ошибкой выбора движка.
+
 ### AWG: кросс-сборка n2s-awg-engine под aarch64/armv7/mipsel (пункт 2.5.1 change `rust-awg-engine`)
 
 - `scripts/build-rust-compact.sh` собирает `n2s-awg-engine` под те же три арки, что и панель, и передаёт бинарник в `build-compact-feed.py` (`--awg-engine`).

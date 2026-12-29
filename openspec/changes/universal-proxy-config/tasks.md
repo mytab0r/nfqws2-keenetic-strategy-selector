@@ -19,7 +19,7 @@
       Проверка: браузерная проверка и UI-тесты.
       Сделано: фронтенд `frontend/src/features/mihomo/Index.tsx` — кнопки импорт/экспорт на вкладке, модалка импорта с предпросмотром имён/типов узлов, дедуп конфликтов через суффикс ` #N`, скачивание YAML через `GET /api/mihomo/export`; тест `MihomoContent shows import and export actions when running` (падает на базе, зелёный после фикса).
 - [x] 1.6.2 Пройти `ui-checklist` для импорта/экспорта mihomo.
-- [ ] 1.7 Обновить `mihomo-rust` / `CHANGELOG.md` и прогнать `scripts/agent/check.sh` после реализации.
+- [x] 1.7 Обновить `mihomo-rust` / `CHANGELOG.md` и прогнать `scripts/agent/check.sh` после реализации.
 
 ## Открытые вопросы
 

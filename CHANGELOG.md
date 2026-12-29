@@ -70,6 +70,10 @@
 
 - Пройден `ui-checklist` для модалки импорта/экспорта Mihomo: загрузка/ошибка/список узлов, занятые элементы отключаются с текстом процесса, пустой states deliberate, 375/768/1280 без горизонтального overflow (проверено в реальном браузере Chromium), тап-цель кнопки импорта 140×32 px, метки полей и фокус через нативный `<input>`/`<button>`, ошибка с `role="alert"`, секреты не показываются. Frontend `npm test -- --run` 372 passed, `npm run build:compact` зелёный.
 
+### Universal proxy config — change завершён (пункт 1.7)
+
+- `CHANGELOG.md` обновлён записями пунктов 1.1–1.6.2 change `universal-proxy-config` (WG/AWG/URI/.ovpn/TrustTunnel конвертеры, безопасный импорт документа, ZIP-импорт с слиянием, канонический документ, API чтения/замены/экспорта, UI импорт/экспорт, ui-checklist); пункт 1.7 выполнен — `scripts/agent/check.sh --fast` зелёный, эскалация `agents/escalations/E-openspec-next-universal-proxy-config-1-7.md` убрана.
+
 ### Mihomo
 
 - **Подписки mihomo** (пункт 4.1.1 change `mihomo-rust`): URL провайдера +

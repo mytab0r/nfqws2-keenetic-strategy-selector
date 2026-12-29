@@ -1,3 +1,4 @@
+use crate::kernel::profile_supported;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -112,6 +113,44 @@ pub(crate) fn select_engine(
     occupied: &[String],
 ) -> EngineChoice {
     select_engine_ordered(native, kernel, artifact, occupied, &default_order(), true)
+}
+
+/// 3.2.1: выбор движка с проверкой профиля ядром. Когда `kernel=true` и artifact есть,
+/// пробуем `awg setconf` (rc=0 → supported). Если профиль поддерживается → `KernelModule`,
+/// иначе `RustUserspace` (есть artifact) или `None` (без артефакта).
+/// При `kernel=false` или нет артефакта — fallback к обычному выбору.
+#[allow(
+    clippy::too_many_arguments,
+    dead_code,
+    reason = "public API covered by unit tests; launch-path wiring in 3.2.2"
+)]
+pub(crate) fn select_engine_probed(
+    run: &dyn nfqws2_router_command::Runner,
+    native: &Value,
+    kernel: bool,
+    artifact: Option<&Path>,
+    occupied: &[String],
+    order: &[String],
+    firmware_probe: bool,
+    iface: &str,
+    conf: &str,
+    deadline: Instant,
+) -> io::Result<EngineChoice> {
+    if kernel {
+        match profile_supported(run, iface, conf, deadline)? {
+            true => return Ok(EngineChoice::KernelModule),
+            false => {
+                if artifact.is_some() {
+                    return Ok(EngineChoice::RustUserspace);
+                }
+                return Ok(EngineChoice::None(
+                    "артефакт Rust-движка отсутствует".to_string(),
+                ));
+            }
+        }
+    }
+    let choice = select_engine_ordered(native, kernel, artifact, occupied, order, firmware_probe);
+    Ok(choice)
 }
 
 /// Запустить userspace-движок, только если выбран `RustUserspace`.
@@ -1016,7 +1055,33 @@ pub(crate) fn uapi(buf: &[u8], now: u64, v: &mut Value) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::engine_order::engine_order_with_default;
+    use nfqws2_router_command::Diagnostic;
+    use std::collections::VecDeque;
     struct Dump(std::sync::Mutex<std::vec::IntoIter<io::Result<String>>>);
+
+    struct Probe {
+        run: VecDeque<(String, String)>,
+        input: VecDeque<Diagnostic>,
+    }
+
+    impl nfqws2_router_command::Runner for Probe {
+        fn run(&self, program: &str, _: &[&str], _: std::time::Instant) -> io::Result<String> {
+            let (expected, reply) = self.run.front().unwrap();
+            assert_eq!(program, expected.as_str());
+            Ok(reply.clone())
+        }
+
+        fn run_input_diagnostic(
+            &self,
+            program: &str,
+            _: &[&str],
+            _: &[u8],
+            _: std::time::Instant,
+        ) -> io::Result<Diagnostic> {
+            assert_eq!(program, "awg");
+            Ok(self.input.front().unwrap().clone())
+        }
+    }
 
     impl Dump {
         fn new(replies: Vec<io::Result<String>>) -> Self {
@@ -1790,5 +1855,110 @@ mod tests {
             engine_order_with_default(&doc),
             vec!["firmware", "awgtun", "amneziawg-go"]
         );
+    }
+
+    /// 3.2.1: kmod-amneziawg — модуль есть и профиль поддерживается (`awg set` rc=0)
+    /// → `KernelModule` без userspace.
+    #[test]
+    fn kernel_module_when_awg_set_succeeds() {
+        let native = json!({
+            "detected": true,
+            "obfs_module": true,
+            "usable": false,
+            "reason": "wireguard не загружен"
+        });
+        let artifact = Some(std::path::Path::new("/fake/engine"));
+        let run = Probe {
+            run: VecDeque::from([("awg".to_owned(), String::new())]),
+            input: VecDeque::from([Diagnostic {
+                stdout: String::new(),
+                stderr: String::new(),
+                success: true,
+            }]),
+        };
+        let choice = select_engine_probed(
+            &run,
+            &native,
+            true,
+            artifact,
+            &[],
+            &default_order(),
+            true,
+            "awg3",
+            "[Interface]\nJc = 5\n",
+            Instant::now() + Duration::from_secs(1),
+        )
+        .unwrap();
+        assert_eq!(choice, EngineChoice::KernelModule);
+    }
+
+    /// 3.2.2 краевой случай: EINVAL → `RustUserspace` если артефакт есть.
+    #[test]
+    fn kernel_unsupported_profile_falls_to_userspace() {
+        let native = json!({
+            "detected": true,
+            "obfs_module": true,
+            "usable": false,
+            "reason": "wireguard не загружен"
+        });
+        let artifact = Some(std::path::Path::new("/fake/engine"));
+        let run = Probe {
+            run: VecDeque::new(),
+            input: VecDeque::from([Diagnostic {
+                stdout: String::new(),
+                stderr: "Invalid argument".into(),
+                success: false,
+            }]),
+        };
+        let choice = select_engine_probed(
+            &run,
+            &native,
+            true,
+            artifact,
+            &[],
+            &default_order(),
+            true,
+            "awg3",
+            "[Interface]\nJc = 5\n",
+            Instant::now() + Duration::from_secs(1),
+        )
+        .unwrap();
+        assert_eq!(choice, EngineChoice::RustUserspace);
+    }
+
+    /// EINVAL без артефакта → `None` с причиной.
+    #[test]
+    fn kernel_unsupported_profile_without_artifact_reports_none() {
+        let native = json!({
+            "detected": true,
+            "obfs_module": true,
+            "usable": false,
+            "reason": "wireguard не загружен"
+        });
+        let run = Probe {
+            run: VecDeque::new(),
+            input: VecDeque::from([Diagnostic {
+                stdout: String::new(),
+                stderr: "Invalid argument".into(),
+                success: false,
+            }]),
+        };
+        let choice = select_engine_probed(
+            &run,
+            &native,
+            true,
+            None,
+            &[],
+            &default_order(),
+            true,
+            "awg3",
+            "[Interface]\nJc = 5\n",
+            Instant::now() + Duration::from_secs(1),
+        )
+        .unwrap();
+        assert!(matches!(
+            choice,
+            EngineChoice::None(ref reason) if reason.contains("артефакт")
+        ));
     }
 }

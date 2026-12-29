@@ -93,7 +93,7 @@
 - [x] 3.1.2 Конфликт имени с `nwg*`/kernel — ошибка выбора, а не тихий
       fallback; проверка: unit-тест на mock `Runner` с конфликтом имени →
       ошибка выбора движка.
-- [ ] 3.2.1 Совместимость с `kmod-amneziawg`: модуль есть и профиль
+- [x] 3.2.1 Совместимость с `kmod-amneziawg`: модуль есть и профиль
       поддерживается → `KernelModule` без userspace; проверка: unit на
       mock `Runner` с фикстурой `awg set` rc=0 → `KernelModule`.
 - [ ] 3.2.2 При `EINVAL`/`EOPNOTSUPP` — выбор `RustUserspace` (при

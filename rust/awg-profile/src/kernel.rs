@@ -61,6 +61,39 @@ pub(crate) fn apply(
     }
 }
 
+/// Probe whether the loaded kmod-amneziawg implements this profile: `awg setconf`
+/// accepted (rc=0) → supported; EINVAL/EOPNOTSUPP → unsupported → userspace.
+/// Any other refusal is an explicit error carrying the tool's diagnostic.
+/// Covered by unit tests in `runtime::tests`; wired into the launch path in 3.2.2.
+#[allow(
+    dead_code,
+    reason = "public API covered by unit tests; launch-path wiring in 3.2.2"
+)]
+pub(crate) fn profile_supported(
+    run: &dyn Runner,
+    iface: &str,
+    conf: &str,
+    deadline: Instant,
+) -> io::Result<bool> {
+    match run.run_input_diagnostic(
+        "awg",
+        &["setconf", iface, "/dev/stdin"],
+        conf.as_bytes(),
+        deadline,
+    ) {
+        Ok(Diagnostic { success: true, .. }) => Ok(true),
+        Ok(Diagnostic { stderr, .. }) if unsupported(&stderr) => Ok(false),
+        Ok(Diagnostic { stderr, .. }) => Err(io::Error::other(format!(
+            "ядро отклонило профиль AWG: {}",
+            refusal_reason(&stderr)
+        ))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(io::Error::other(
+            "инструмент awg не найден (пакет amneziawg-tools)",
+        )),
+        Err(error) => Err(error),
+    }
+}
+
 const AWG_PARAMETERS: [&str; 16] = [
     "Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4", "I1", "I2", "I3", "I4",
     "I5",

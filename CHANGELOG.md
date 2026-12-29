@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### AWG: проверка свободы имени перед созданием `awgN` (пункт 2.4.1 change `rust-awg-engine`)
+
+- Перед запуском userspace-движка (`rust/awg-profile/src/client/linux.rs`, `start_router`) вызывается `check_interface` (`rust/awg-engine/src/iface_check.rs`): `/sys/class/net/<iface>` не должен существовать, сокет не занят (`ip link show` через `Runner`), маркер владельца `<root>/var/run/amneziawg/<iface>.n2s-owner` свободен. Чужой/занятый интерфейс → явная ошибка, без удаления и без перепривязки; `nwg*` никогда не трогается. Тесты: `engine_refuses_foreign_interface`, `engine_skips_occupied_name`, `nwg_interface_never_checked` в `rust/awg-engine/tests/iface.rs`.
+
 ### AWG: переаллокация дубликата адреса (пункт 3.3.2 change `rust-awg-selfheal`)
 
 - `reallocate_duplicates` (`rust/awg-profile/src/address_pool.rs`): в группе профилей с одинаковым IP адрес сохраняет первый по документу, остальные получают первый свободный адрес своей `/24` из пула; меняется только IP в `peers[0].address` (`config` и `applied_config`), ключи и endpoint не трогаются. Подключено к лечению `awg.address.panel_collision` в doctor (`heal_panel_collision`, только с подтверждением, бэкап `awg.json` и запись в журнал). Тесты: `address_pool::tests::reallocate_duplicates_*`, `doctor::tests::panel_collision_heal_reallocates_duplicate_after_confirm`.

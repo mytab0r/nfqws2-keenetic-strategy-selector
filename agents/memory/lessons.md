@@ -551,6 +551,12 @@
 - **Правило:** preflight обязан читать `engine`/`reason` из `Runtime::engine()` и интерпретировать значения `native-firmware`/`rust-userspace`/`kernel`/`none`; при `none` — явная ошибка выбора движка со ссылкой на kmod-amneziawg или встроенный Rust-движок. Не дублировать детект модуля/бинарника.
 - **Проверка:** тест `preflight_engine_absence_reports_selection_error` в `rust/panel/src/preflight.rs` (mock Runner через `AppState::open`, пустой корень → `awg-engine.ok == false`, detail содержит «ошибка выбора движка»).
 
+## L-044 Свободное имя `awgN` проверяется перед созданием, а не после
+- **Область:** awg-engine,awg-profile,start
+- **Наблюдение:** 2026-12-29 перед созданием `awgN` userspace-движком не было проверки занятости имени. Запуск `launcher::spawn` на занятом/чужом интерфейсе мог бы перехватить его без удаления, но тихо — без явного отказа.
+- **Правило:** перед `launcher::spawn` (`start_router`, userspace-ветка) вызывать `nfqws2_awg_engine::iface_check::check_interface`: `/sys/class/net/<iface>` не существует, сокет не занят (`ip link show` через `Runner`), маркер владельца `<root>/var/run/amneziawg/<iface>.n2s-owner` свободен. `nwg*` никогда не проверяется и не трогается. Ошибка — явная, без удаления и перепривязки.
+- **Проверка:** тесты `engine_refuses_foreign_interface`, `engine_skips_occupied_name`, `nwg_interface_never_checked` в `rust/awg-engine/tests/iface.rs` (красные на базе, зелёные после фикса), `cargo test -p nfqws2-awg-engine`, `cargo test -p nfqws2-awg-profile`, полный `scripts/agent/check.sh` зелёный.
+
 ## L-043 Не реализовывать дважды — проверить задачу на базе перед кодом
 - **Область:** awg-engine,tasks
 - **Наблюдение:** пункт 3.1.1 change `rust-awg-engine` уже реализован на базе: `a70fe6d` (`native_firmware_does_not_start_engine` в `rust/awg-profile/tests/native_engine_not_started.rs`), `35243d2` (статус `engine`/`reason` в `GET /api/awg2`, тест `awg2_status_exposes_engine_choice_and_reason` в `rust/panel/src/awg_profiles/tests.rs`), а также `engine_status_reports_native_firmware_without_own_engine` и `native_awg_detected_when_ndm_kernel_and_xt_wgobfs` в `runtime.rs`.

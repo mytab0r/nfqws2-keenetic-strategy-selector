@@ -8,7 +8,7 @@
 use nfqws2_router_command::Runner;
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     net::SocketAddr,
     path::Path,
@@ -1153,5 +1153,251 @@ mod firmware_link_tests {
         let mut cfg = json!({"endpoint":"192.0.2.1:51820","peers":[]});
         cfg["firmware_link"] = json!({"iface":"nwg6","peer_pubkey":"w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=","linked_at":"bad"});
         assert!(super::validate_firmware_link(&cfg).is_err());
+    }
+}
+
+/// Read-only отчёт слияния профилей панели и живых туннелей прошивки (`nwg*` на Keenetic).
+///
+/// Категории отчёта:
+///  - `linked` — профиль панели уже привязан к живому туннелю прошивки
+///    (совпадение по `public_key`, фолбэк по хосту `endpoint` при пустом ключе);
+///  - `conflicts` — хост `endpoint` профиля совпадает с живым туннелем, но ключ другой;
+///  - `importable` — живой туннель прошивки без профиля в панели;
+///  - `exportable` — профиль панели, которого нет на роутере.
+///
+/// Ничего не меняет: не пишет на диск, не вызывает `ndmc`, не мутирует `doc`.
+pub fn merge_report(doc: &Value, live: &[LiveInterface]) -> Value {
+    let servers = doc["servers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+
+    // Живые туннели, индексированные по ключу пира и по хосту endpoint.
+    let by_key: HashMap<&str, &LiveInterface> = live
+        .iter()
+        .filter_map(|i| {
+            if i.public_key.is_empty() {
+                None
+            } else {
+                Some((i.public_key.as_str(), i))
+            }
+        })
+        .collect();
+    let by_endpoint: HashMap<std::net::IpAddr, &LiveInterface> =
+        live.iter().map(|i| (i.endpoint.ip(), i)).collect();
+
+    let mut linked = Vec::new();
+    let mut conflicts = Vec::new();
+    let mut exportable = Vec::new();
+    let mut used_live: HashSet<&str> = HashSet::new();
+
+    for row in &servers {
+        let id = row["id"].as_str().unwrap_or("");
+        let name = row["name"].as_str().unwrap_or("");
+        let config = row
+            .get("config")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let public_key = config
+            .get("public_key")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let endpoint_ip = config
+            .get("endpoint")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse::<SocketAddr>().ok())
+            .map(|a| a.ip());
+        let endpoint_str = config
+            .get("endpoint")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+
+        // Совпадение по первичному ключу пира — профиль уже связан с туннелем.
+        if !public_key.is_empty() {
+            if let Some(iface) = by_key.get(public_key).copied() {
+                used_live.insert(iface.name.as_str());
+                linked.push(json!({
+                    "server_id": id,
+                    "server_name": name,
+                    "iface": iface.name,
+                    "peer_pubkey": iface.public_key,
+                    "matched_by": "key",
+                }));
+                continue;
+            }
+        }
+
+        // Фолбэк по хосту endpoint: пустой ключ → связь, непустой ключ → конфликт.
+        if let Some(ip) = endpoint_ip.as_ref() {
+            if let Some(iface) = by_endpoint.get(ip).copied() {
+                if public_key.is_empty() || iface.public_key == public_key {
+                    used_live.insert(iface.name.as_str());
+                    linked.push(json!({
+                        "server_id": id,
+                        "server_name": name,
+                        "iface": iface.name,
+                        "peer_pubkey": iface.public_key,
+                        "matched_by": "endpoint",
+                    }));
+                    continue;
+                }
+                // Тот же хост, другой ключ — конфликт.
+                conflicts.push(json!({
+                    "server_id": id,
+                    "server_name": name,
+                    "conflict_type": "endpoint_conflict",
+                    "iface": iface.name,
+                    "firmware_peer_pubkey": iface.public_key,
+                }));
+                continue;
+            }
+        }
+
+        exportable.push(json!({
+            "server_id": id,
+            "server_name": name,
+            "endpoint": endpoint_str,
+        }));
+    }
+
+    // Живые туннели без профиля в панели — кандидаты на импорт.
+    let mut importable = Vec::new();
+    for iface in live {
+        if !used_live.contains(iface.name.as_str()) {
+            importable.push(json!({
+                "iface": iface.name,
+                "peer_pubkey": iface.public_key,
+                "endpoint": iface.endpoint.to_string(),
+            }));
+        }
+    }
+
+    json!({
+        "linked": linked,
+        "conflicts": conflicts,
+        "importable": importable,
+        "exportable": exportable,
+    })
+}
+
+#[cfg(test)]
+mod merge_report_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn server(id: &str, name: &str, public_key: &str, endpoint: &str) -> Value {
+        json!({
+            "id": id,
+            "name": name,
+            "config": {
+                "public_key": public_key,
+                "endpoint": endpoint,
+                "client_iface": "",
+                "peers": [{"address": "10.0.0.1/24"}],
+            }
+        })
+    }
+
+    fn live_iface(name: &str, public_key: &str, endpoint: &str) -> LiveInterface {
+        LiveInterface {
+            name: name.to_owned(),
+            public_key: public_key.to_owned(),
+            endpoint: endpoint.parse().unwrap(),
+            allowed: vec![],
+            handshake: 0,
+            rx: 0,
+            tx: 0,
+        }
+    }
+
+    fn doc_of(servers: Vec<Value>) -> Value {
+        json!({"servers": servers})
+    }
+
+    #[test]
+    fn merge_report_links_by_public_key() {
+        let key = "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=";
+        let doc = doc_of(vec![server("s1", "Профиль 1", key, "203.0.113.1:443")]);
+        let live = vec![live_iface("nwg2", key, "203.0.113.1:443")];
+        let report = merge_report(&doc, &live);
+        assert_eq!(report["linked"].as_array().unwrap().len(), 1);
+        assert_eq!(report["linked"][0]["iface"], "nwg2");
+        assert_eq!(report["linked"][0]["matched_by"], "key");
+        assert!(report["conflicts"].as_array().unwrap().is_empty());
+        assert!(report["importable"].as_array().unwrap().is_empty());
+        assert!(report["exportable"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn merge_report_links_by_endpoint_host_when_key_empty() {
+        let doc = doc_of(vec![server("s1", "Профиль 1", "", "203.0.113.1:443")]);
+        let live = vec![live_iface(
+            "nwg2",
+            "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=",
+            "203.0.113.1:443",
+        )];
+        let report = merge_report(&doc, &live);
+        assert_eq!(report["linked"].as_array().unwrap().len(), 1);
+        assert_eq!(report["linked"][0]["matched_by"], "endpoint");
+        assert!(report["conflicts"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn merge_report_conflict_when_same_endpoint_different_key() {
+        let doc = doc_of(vec![server("s1", "Профиль 1", "KEY-A", "203.0.113.1:443")]);
+        let live = vec![live_iface("nwg2", "KEY-B", "203.0.113.1:443")];
+        let report = merge_report(&doc, &live);
+        assert_eq!(report["conflicts"].as_array().unwrap().len(), 1);
+        assert_eq!(report["conflicts"][0]["conflict_type"], "endpoint_conflict");
+        assert!(report["linked"].as_array().unwrap().is_empty());
+        assert!(report["exportable"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn merge_report_exportable_when_no_firmware_tunnel() {
+        let doc = doc_of(vec![server("s1", "Профиль 1", "KEY-A", "203.0.113.1:443")]);
+        let report = merge_report(&doc, &[]);
+        assert_eq!(report["exportable"].as_array().unwrap().len(), 1);
+        assert_eq!(report["exportable"][0]["server_id"], "s1");
+    }
+
+    #[test]
+    fn merge_report_importable_when_firmware_tunnel_without_profile() {
+        let doc = doc_of(vec![]);
+        let live = vec![live_iface("nwg9", "KEY-X", "198.51.100.7:51820")];
+        let report = merge_report(&doc, &live);
+        assert_eq!(report["importable"].as_array().unwrap().len(), 1);
+        assert_eq!(report["importable"][0]["iface"], "nwg9");
+    }
+
+    #[test]
+    fn merge_report_mixed_categories() {
+        let key_linked = "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=";
+        let doc = doc_of(vec![
+            server("s1", "Связан", key_linked, "203.0.113.1:443"),
+            server("s2", "Конфликт", "OTHER", "203.0.113.1:443"),
+            server("s3", "На экспорт", "KEY-S3", "192.0.2.10:443"),
+        ]);
+        let live = vec![
+            live_iface("nwg2", key_linked, "203.0.113.1:443"),
+            live_iface("nwg9", "KEY-IMPORT", "198.51.100.7:51820"),
+        ];
+        let report = merge_report(&doc, &live);
+        assert_eq!(report["linked"].as_array().unwrap().len(), 1);
+        assert_eq!(report["conflicts"].as_array().unwrap().len(), 1);
+        assert_eq!(report["exportable"].as_array().unwrap().len(), 1);
+        assert_eq!(report["importable"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn merge_report_does_not_mutate_document() {
+        let key = "w0ARTzOApRTL1nBds09arldmYgXp5ToRxtx7MXZvMzs=";
+        let doc = doc_of(vec![server("s1", "Профиль 1", key, "203.0.113.1:443")]);
+        let before = doc.clone();
+        let live = vec![live_iface("nwg2", key, "203.0.113.1:443")];
+        let _ = merge_report(&doc, &live);
+        assert_eq!(doc, before);
     }
 }

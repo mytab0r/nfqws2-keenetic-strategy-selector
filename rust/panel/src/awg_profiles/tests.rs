@@ -736,3 +736,34 @@ async fn awg2_status_exposes_engine_choice_and_reason() {
     ));
     assert!(!engine["reason"].as_str().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn firmware_merge_route_reports_empty_categories() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = http::AppState::open(
+        nfqws2_config::Config {
+            data_dir: dir.path().display().to_string(),
+            ..Default::default()
+        },
+        dir.path(),
+        true,
+    )
+    .unwrap();
+    let app = http::router(state);
+    let response = app
+        .oneshot(
+            Request::get("/api/awg2/firmware/merge")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let json: Value = serde_json::from_slice(&body).unwrap();
+    for key in ["linked", "conflicts", "importable"] {
+        assert_eq!(json[key], json!([]), "{key}");
+    }
+    // Профиль по умолчанию без живого туннеля прошивки попадает в exportable.
+    assert_eq!(json["exportable"][0]["server_id"], "awg0");
+}

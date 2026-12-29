@@ -10,5 +10,6 @@
   "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 494 filtered out; finished in 0.00s\n\n",
   "green_log_tail": "2026-12-29 02:58:11 [http] GET /api/system/preflight 0ms\ntest preflight::tests::preflight_engine_absence_reports_selection_error ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 494 filtered out; finished in 0.02s\n\n",
   "weak": null,
-  "generated_at": "2026-12-28T23:58:11Z"
+  "generated_at": "2026-12-28T23:58:11Z",
+  "self_review": "прочитан дифф preflight.rs (engine/reason из state.awg_runtime.engine(), none → ошибка выбора движка), тест preflight_engine_absence_reports_selection_error проходит, red→green подтверждён, полный гейт перегнан (fmt; C10 пересобран после устаревшего бинаря)"
 }

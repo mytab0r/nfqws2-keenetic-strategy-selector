@@ -1,14 +1,15 @@
 {
   "task": "openspec-next-universal-proxy-config-1-6-2",
   "cmd": "cd frontend && npm test -- --run",
-  "base_rev": "d7200483964a251dade9282ae0e7a588bf459fa4",
-  "head_rev": "d7200483964a251dade9282ae0e7a588bf459fa4",
+  "base_rev": "2befe8af7e29c018e2b263b4ccefd00f3f78790b",
+  "head_rev": "f7c7cfaa6cec527e4d66ba5a07b77f53ebd5e0e1",
   "red_rc": 1,
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
-  "red_log_tail": "    at ModuleJob._link (node:internal/modules/esm/module_job:182:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.23.5\n",
-  "green_log_tail": "# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1706.42361\n",
+  "red_log_tail": "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'esbuild' imported from /mnt/data/n2s-lab/src/.claude/worktrees/issue-429/frontend/scripts/test.mjs\n\nNode.js v22.23.5\n",
+  "green_log_tail": "1..372\n# tests 372\n# pass 372\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1657.972818\n",
   "weak": null,
-  "generated_at": "2026-12-29T02:55:47Z"
+  "generated_at": "2026-12-29T03:47:00Z",
+  "self_review": "Перепроверил: npm test -- --run 372 пройдено, 0 упало; build:compact зелёный; check.sh --fast зелёный (C12 закрыт коммитом CHANGELOG.md); ui-checklist в реальном браузере Chromium: 375/768/1280 без горизонтального overflow, тап-цель кнопки импорта 140×32 px, ошибка с role=\"alert\", секреты не показываются, busy-состояния отключают кнопки."
 }

@@ -62,6 +62,10 @@
 - **API чтения/замены/экспорта** (пункт 1.1.2): `GET /api/mihomo/config` читает документ, `POST /api/mihomo/config` идемпотентно заменяет его с валидацией `mihomo -t -f` и откатом при ошибке, `GET /api/mihomo/export` отдаёт `config.yaml` вложением `mihomo.yaml` (no-store). Секреты маскируются в ошибках.
 - **UI импорт/экспорт mihomo** (пункт 1.6.1 change `universal-proxy-config`): вкладка Mihomo получила кнопки «Импорт» и «Экспорт YAML». Импорт открывает модалку с выбором файла (YAML/JSON/ZIP), предпросмотром имён и типов узлов без секретов, разрешением конфликтов имён (суффикс ` #N`) и применением через `POST /api/mihomo/apply`. Экспорт скачивает `config.yaml` как `mihomo.yaml`. Проверено UI-тестом `MihomoContent shows import and export actions when running`.
 
+### Panel: Mihomo импорт/экспорт — ui-checklist пройден (пункт 1.6.2 change `universal-proxy-config`)
+
+- Пройден `ui-checklist` для модалки импорта/экспорта Mihomo: загрузка/ошибка/список узлов, занятые элементы отключаются с текстом процесса, пустой states deliberate, 375/768/1280 без горизонтального overflow (проверено в реальном браузере Chromium), тап-цель кнопки импорта 140×32 px, метки полей и фокус через нативный `<input>`/`<button>`, ошибка с `role="alert"`, секреты не показываются. Frontend `npm test -- --run` 372 passed, `npm run build:compact` зелёный.
+
 ### Mihomo
 
 - **Подписки mihomo** (пункт 4.1.1 change `mihomo-rust`): URL провайдера +

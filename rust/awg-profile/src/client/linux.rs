@@ -3,6 +3,7 @@ use super::{
     Managed, NativeRemovalSeal, NestedOuter, Runtime, Spec, Tunnel,
 };
 use crate::runtime::{request, select_engine_ordered, EngineChoice};
+use n2s_awg_engine::iface_check::check_interface;
 use nfqws2_router_command::{Runner, System};
 use nfqws2_store::Store;
 use serde_json::json;
@@ -2185,6 +2186,13 @@ pub fn start_router(
             )
         })
         .filter(|_| engine["installed"] == true);
+    // 2.4.1: перед созданием awgN userspace-движком проверить, что имя свободно —
+    // sysfs, занятость сокета и маркер владельца. nwg* движок не трогает никогда.
+    // Вызов здесь (до any move `kernel_run`), только если пойдём по userspace.
+    if userspace_pos.is_some() {
+        check_interface(&runtime.root, &spec.iface, kernel_run.as_ref())?;
+    }
+
     if firmware_pos.is_some_and(|pos| userspace_pos.is_none_or(|userspace| pos < userspace)) {
         load_native_module(&runtime.root, kernel_run.as_ref())?;
         match start_kernel(runtime, &spec, &cfg, kernel_run)? {

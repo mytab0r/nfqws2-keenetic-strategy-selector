@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### AWG: проверка свободы имени перед созданием `awgN` (пункт 2.4.1 change `rust-awg-engine`)
+
+- Перед запуском userspace-движка (`rust/awg-profile/src/client/linux.rs`, `start_router`) вызывается `check_interface` (`rust/awg-engine/src/iface_check.rs`): `/sys/class/net/<iface>` не должен существовать, сокет не занят (`ip link show` через `Runner`), маркер владельца `<root>/var/run/amneziawg/<iface>.n2s-owner` свободен. Чужой/занятый интерфейс → явная ошибка, без удаления и без перепривязки; `nwg*` никогда не трогается. Тесты: `engine_refuses_foreign_interface`, `engine_skips_occupied_name`, `nwg_interface_never_checked` в `rust/awg-engine/tests/iface.rs`.
+
 ### AWG: отчёт слияния профилей и туннелей прошивки (пункт 3.5.1 change `rust-awg-selfheal`)
 
 - `merge_report` (`rust/awg-profile/src/firmware.rs`) и `GET /api/awg2/firmware/merge` (`rust/panel/src/awg_profiles.rs`): read-only отчёт `linked`/`conflicts`/`importable`/`exportable` по профилям панели и живым `nwg*` (связь по `public_key`, фолбэк по хосту endpoint; тот же endpoint с другим ключом — `endpoint_conflict`). Тесты: `firmware::merge_report_tests`, `awg_profiles::tests::firmware_merge_route_reports_empty_categories`.

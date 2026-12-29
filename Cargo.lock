@@ -1103,7 +1103,9 @@ version = "0.1.0"
 dependencies = [
  "blake2",
  "libc",
+ "nfqws2-router-command",
  "snow",
+ "tempfile",
  "x25519-dalek",
 ]
 
@@ -1134,6 +1136,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
+ "n2s-awg-engine",
  "nfqws2-config",
  "nfqws2-dns",
  "nfqws2-router-command",

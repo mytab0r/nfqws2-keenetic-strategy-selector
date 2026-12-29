@@ -562,3 +562,9 @@
 - **Наблюдение:** пункт 3.1.1 change `rust-awg-engine` уже реализован на базе: `a70fe6d` (`native_firmware_does_not_start_engine` в `rust/awg-profile/tests/native_engine_not_started.rs`), `35243d2` (статус `engine`/`reason` в `GET /api/awg2`, тест `awg2_status_exposes_engine_choice_and_reason` в `rust/panel/src/awg_profiles/tests.rs`), а также `engine_status_reports_native_firmware_without_own_engine` и `native_awg_detected_when_ndm_kernel_and_xt_wgobfs` в `runtime.rs`.
 - **Правило:** перед началом правки проверить, не закрыта ли задача существующими коммитами (git-история, тесты, гейт на базе). Если поведение уже покрыто — не писать дублирующий код, закрыть чеклист.
 - **Проверка:** `cargo test --locked -p nfqws2-awg-profile` и `cargo test --locked -p nfqws2-strategy awg2_status_exposes_engine_choice_and_reason` зелёные; `scripts/agent/check.sh --fast` зелёный.
+
+## L-044 Зависший таймаут 3× — проверить, не сделан ли пункт уже на базе
+- **Область:** awg-engine,mihomo,tasks
+- **Наблюдение:** пункт 4.1.1 change `rust-awg-engine` трижды уходил в таймаут раннера (40 мин), потому что агент находил код уже готовым: `Target::Mihomo`, `check_target_conflict`, `mihomo_hooks` и тесты `mihomo_target_tests` (`rust/awg-rules/src/kernel/plan.rs`) пришли ещё в `d539013` (mihomo 3.1, PR #95).
+- **Правило:** если задача про стыковку «X не занимает интерфейс/таблицу Y», сначала искать готовые тесты/проверки на базе; если покрыто — закрыть пункт `[x]` с ссылками на существующие тесты, а не переписывать.
+- **Проверка:** тесты `mihomo_target_validates_and_coexists_with_awg_zones`, `zone_cannot_target_awg_and_mihomo_at_once`, `mihomo_hooks_use_dedicated_table_and_leave_firmware_policies_alone` в `rust/awg-rules/src/kernel/plan.rs` зелёные в CI; `scripts/agent/check.sh --fast` зелёный.

@@ -40,7 +40,7 @@ pub use firmware::{
     missing_iface_warnings, vpn_prefix, LiveInterface,
 };
 pub use firmware_config::{
-    parse_running_config, AmneziaObfuscation, WireguardConfig, WireguardPeer,
+    free_slot, parse_running_config, AmneziaObfuscation, WireguardConfig, WireguardPeer,
 };
 mod firmware_merge;
 pub use firmware_merge::transact;

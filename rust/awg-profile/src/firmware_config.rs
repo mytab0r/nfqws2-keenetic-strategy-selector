@@ -53,6 +53,21 @@ pub struct WireguardPeer {
     pub description: Option<String>,
 }
 
+/// Освобождённый слот `WireguardN` (0..=13) в `show running-config`.
+/// Все занятые слоты берутся из распарсенных блоков интерфейсов; первый незанятый
+/// номер возвращается, `None` если все 14 слотов заняты.
+pub fn free_slot(running_config: &str) -> Result<Option<u8>, Error> {
+    let taken: std::collections::HashSet<u8> = parse_running_config(running_config)?
+        .iter()
+        .filter_map(|cfg| {
+            cfg.iface
+                .strip_prefix("Wireguard")
+                .and_then(|n| n.parse::<u8>().ok())
+        })
+        .collect();
+    Ok((0u8..=13).find(|n| !taken.contains(n)))
+}
+
 /// Ошибка разбора running-config.
 #[derive(Debug)]
 pub enum Error {
@@ -451,5 +466,39 @@ mod tests {
             parse_running_config(text),
             Err(Error::InvalidAsc(_))
         ));
+    }
+
+    #[test]
+    fn free_slot_returns_zero_when_empty() {
+        assert_eq!(free_slot("").unwrap(), Some(0));
+    }
+
+    #[test]
+    fn free_slot_skips_non_wireguard_interfaces() {
+        let text = "interface Bridge0\n    description LAN\n    !\n";
+        assert_eq!(free_slot(text).unwrap(), Some(0));
+    }
+
+    #[test]
+    fn free_slot_picks_first_free_number() {
+        let text = concat!(
+            "interface Wireguard0\n    !\n",
+            "interface Wireguard2\n    !\n",
+        );
+        assert_eq!(free_slot(text).unwrap(), Some(1));
+    }
+
+    #[test]
+    fn free_slot_none_when_all_taken() {
+        let text = (0u8..=13)
+            .map(|n| format!("interface Wireguard{n}\n    !\n"))
+            .collect::<String>();
+        assert_eq!(free_slot(&text).unwrap(), None);
+    }
+
+    #[test]
+    fn free_slot_ignores_invalid_suffix() {
+        let text = "interface WireguardX\n    !\n";
+        assert_eq!(free_slot(text).unwrap(), Some(0));
     }
 }

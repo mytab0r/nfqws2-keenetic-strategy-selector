@@ -42,6 +42,8 @@ pub use firmware::{
 pub use firmware_config::{
     parse_running_config, AmneziaObfuscation, WireguardConfig, WireguardPeer,
 };
+mod firmware_merge;
+pub use firmware_merge::transact;
 mod deploy;
 pub mod doctor;
 mod endpoint;

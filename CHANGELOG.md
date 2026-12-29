@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### AWG: транзакция `ndmc` с rollback (пункт 3.4.2 change `rust-awg-selfheal`)
+
+- Модуль `firmware_merge` (`rust/awg-profile/src/firmware_merge.rs`): `transact` выполняет шаги `ndmc -c <cmd>` последовательно; при первой ошибке откатывает уже применённые шаги в обратном порядке (`rollback`-команды); возвращает дифф `show running-config` до/после. Тесты: `firmware_merge::tests` (подставной раннер).
+
 ### AWG: переаллокация дубликата адреса (пункт 3.3.2 change `rust-awg-selfheal`)
 
 - `reallocate_duplicates` (`rust/awg-profile/src/address_pool.rs`): в группе профилей с одинаковым IP адрес сохраняет первый по документу, остальные получают первый свободный адрес своей `/24` из пула; меняется только IP в `peers[0].address` (`config` и `applied_config`), ключи и endpoint не трогаются. Подключено к лечению `awg.address.panel_collision` в doctor (`heal_panel_collision`, только с подтверждением, бэкап `awg.json` и запись в журнал). Тесты: `address_pool::tests::reallocate_duplicates_*`, `doctor::tests::panel_collision_heal_reallocates_duplicate_after_confirm`.

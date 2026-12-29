@@ -62,6 +62,39 @@ fn platform_info_maps_keenetic_openwrt_and_unknown() {
     assert_eq!(platform_info(keenetic.path()), ("keenetic", "firmware"));
 }
 
+/// 3.2.2: `iface_source = firmware`, `client_iface = nwgN` на фикстуре router_root
+/// (ключи совпадают — профиль привязывается к live-туннелю прошивки).
+#[test]
+fn keenetic_router_root_binds_profile_to_nwg_with_firmware_iface_source() {
+    use nfqws2_awg_profile::apply_bindings;
+    use serde_json::json;
+
+    // router_root: Keenetic с live-туннелем nwg2 в sys/class/net
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("bin")).unwrap();
+    std::fs::create_dir_all(root.path().join("opt/bin")).unwrap();
+    std::fs::write(root.path().join("bin/ndmc"), b"").unwrap();
+    std::fs::write(root.path().join("opt/bin/sh"), b"").unwrap();
+    std::fs::create_dir_all(root.path().join("sys/class/net/nwg2")).unwrap();
+
+    let (platform, iface_source) = platform_info(root.path());
+    assert_eq!(platform, "keenetic");
+    assert_eq!(iface_source, "firmware");
+
+    let mut doc = json!({"servers":[{"config":{"client_iface":"awg2","public_key":"KEY"}}]});
+    let live = vec![nfqws2_awg_profile::LiveInterface {
+        name: "nwg2".into(),
+        public_key: "KEY".into(),
+        endpoint: "203.0.113.1:443".parse().unwrap(),
+        allowed: vec![],
+        handshake: 0,
+        rx: 0,
+        tx: 0,
+    }];
+    assert!(apply_bindings(&mut doc, &live, true));
+    assert_eq!(doc["servers"][0]["config"]["client_iface"], "nwg2");
+}
+
 #[test]
 fn keenetic_markers_win_over_openwrt() {
     let dir = tempfile::tempdir().unwrap();

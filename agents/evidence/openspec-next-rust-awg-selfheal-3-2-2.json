@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-3-2-2",
+  "cmd": "grep -q 'set_firmware_link(&mut row\\[\"config\"\\]' rust/awg-profile/src/firmware.rs && cd rust && cargo test --locked -p nfqws2-awg-profile --lib keenetic_records_firmware_link_when_binding_to_nwg",
+  "base_rev": "0b382acaea8e0c8f394fad2a3b5239d3fe227666",
+  "head_rev": "7759a2e2f4d7389ad16321926fdb2bd286d67a73",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "running 1 test\ntest firmware::binding_tests::keenetic_records_firmware_link_when_binding_to_nwg ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 398 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-29T07:54:59Z",
+  "self_review": "apply_bindings (firmware.rs) при привязке к живому nwg* на Keenetic пишет firmware_link={iface,peer_pubkey,linked_at}; при уходе с nwg* очищает его. iface_source=firmware уже отдаёт platform_info (покрыто тестом в panel). Тесты: firmware::binding_tests::keenetic_records_firmware_link_when_binding_to_nwg (включая идемпотентность и очистку) и panel awg_profiles::tests::keenetic_router_root_binds_profile_to_nwg_with_firmware_iface_source. CHANGELOG и галочка 3.2.2 обновлены, секретов нет, allowed_paths соблюдены."
+}

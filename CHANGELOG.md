@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### AWG: привязка профиля к `nwgN` на Keenetic (пункт 3.2.2 change `rust-awg-selfheal`)
+
+- `apply_bindings` (`rust/awg-profile/src/firmware.rs`) при привязке профиля к живому туннелю прошивки `nwg*` записывает `server.config.firmware_link = { iface, peer_pubkey, linked_at }`; при уходе с `nwg*` ссылка очищается. `iface_source = firmware` отдаётся `platform_info` панели. Тесты: `firmware::binding_tests::keenetic_records_firmware_link_when_binding_to_nwg`, `awg_profiles::tests::keenetic_router_root_binds_profile_to_nwg_with_firmware_iface_source`.
+
 ### AWG: поле `firmware_link` в модели профиля (пункт 3.1.1 change `rust-awg-selfheal`)
 
 - Аддитивное поле `server.config.firmware_link = { iface, peer_pubkey, linked_at }` связывает профиль с живым туннелем прошивки (`nwg*`/`awg*`). Поле опционально: отсутствие не ошибка, старые документы валидны; при наличии валидируется форма (непустой `iface`, валидный Curve25519-ключ `peer_pubkey`, unix-время `linked_at`). Секреты в поле не хранятся.

@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-3-1-2",
+  "cmd": "cargo test -p nfqws2-awg-profile --lib firmware::binding_tests::keenetic_binds_by_endpoint_host_when_key_mismatches",
+  "base_rev": "d720048",
+  "head_rev": "78e72cd",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "weak": false,
+  "red_log_tail": "\nrunning 1 test\ntest firmware::binding_tests::keenetic_binds_by_endpoint_host_when_key_mismatches ... FAILED\n\nfailures:\n---- firmware::binding_tests::keenetic_binds_by_endpoint_host_when_key_mismatches stdout ----\nthread '...' panicked at rust/awg-profile/src/firmware.rs:1004:9:\nassertion failed: apply_bindings(&mut doc, &live, true)\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 384 filtered out; finished in 0.00s\n",
+  "green_log_tail": "\nrunning 5 tests\ntest firmware::binding_tests::off_keenetic_returns_nwg_binding_to_engine_iface ... ok\ntest firmware::binding_tests::keenetic_rebinds_foreign_firmware_tunnel_to_free_engine_iface ... ok\ntest firmware::binding_tests::keenetic_binds_by_endpoint_host_when_key_mismatches ... ok\ntest firmware::binding_tests::keenetic_binds_by_server_key_without_duplicates ... ok\ntest firmware::binding_tests::dead_awg_binding_is_reported_as_a_visible_warning ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 380 filtered out; finished in 0.00s\n",
+  "generated_at": "2026-12-29T09:50:00Z",
+  "self_review": "`matching_interface` первично по `public_key`, фолбэк по хосту endpoint (IpAddr, порт игнорируется). Вызов в `apply_bindings` передаёт `endpoint.as_ref()` только на Keenetic; `endpoint` из row[config][endpoint] парсится как SocketAddr. Тест `keenetic_binds_by_endpoint_host_when_key_mismatches`: чужой ключ `FOREIGN`, endpoint `203.0.113.1:443`, живой `nwg2` с ключом `KEY` и тем же endpoint-хостом → привязка к `nwg2`. Мутация (отключён фолбэк) даёт red (assertion failed), восстановление — green (5/5). Вызов `matching_interface` единственный (внутри `apply_bindings`), экспортирован через `lib.rs`. Sekretов в diff нет, путь `rust/awg-profile/src/firmware.rs` в allowed_paths change, `check.sh --fast` зелёный, CHANGELOG и checkbox 3.1.2 обновлены, файл эскалации удалён."
+}

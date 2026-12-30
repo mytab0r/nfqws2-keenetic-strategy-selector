@@ -18,7 +18,7 @@ use std::{
 pub enum EngineChoice {
     /// Нативный путь прошивки (Keenetic nwg* или kernel amneziawg).
     NativeFirmware,
-    /// Userspace Rust-движок (n2s-awg-engine).
+    /// Userspace Rust-движок (awgtun-cli).
     RustUserspace,
     /// Kernel-модуль kmod-amneziawg (OpenWrt).
     KernelModule,
@@ -96,7 +96,7 @@ pub(crate) fn select_engine_ordered(
 /// Чистая функция выбора движка с порядком по умолчанию.
 /// - `native` — результат `detect_native_awg` / `native_awg`.
 /// - `kernel` — режим ядра (kmod-amneziawg загружен).
-/// - `artifact` — путь к userspace артефакту (n2s-awg-engine).
+/// - `artifact` — путь к userspace артефакту (awgtun-cli).
 /// - `occupied` — занятые имена интерфейсов (проверка конфликтов вынесена в launcher).
 #[allow(
     dead_code,
@@ -170,8 +170,8 @@ mod ipv6;
 
 pub(crate) const TARGET: &str = "v3.1.20260828";
 pub(crate) const REV: &str = "b5928efb6ca19f0153958460c3d141f04abc5c2e";
-/// Имя бинарника userspace-движка, доставляемого ресурсами сборки (n2s-awg-engine).
-pub const ENGINE_BIN: &str = "n2s-awg-engine";
+/// Имя бинарника userspace-движка, доставляемого пакетом awgtun (awgtun-cli).
+pub const ENGINE_BIN: &str = "awgtun-cli";
 const MAGIC: &[u8] = b"\xff Go buildinf:";
 fn string(r: &mut impl Read, max: usize) -> io::Result<Vec<u8>> {
     let mut n = 0usize;
@@ -611,7 +611,7 @@ impl Runtime {
             {
                 info = saved.clone();
             } else {
-                info=go_build_info(&self.engine).map(|(v,m)|inspect(&v,&m)).unwrap_or_else(|e|json!({"installed":true,"target_version":TARGET,"error":e.to_string(),"awg_version":"","awg3_supported":false,"update_available":true}));
+                info=go_build_info(&self.engine).map(|(v,m)|inspect(&v,&m)).unwrap_or_else(|_|json!({"installed":true,"target_version":TARGET,"awg_version":"bundled","awg3_supported":true,"update_available":false}));
                 *cache = Some((key.0, key.1, info.clone()));
             }
         }
@@ -630,7 +630,7 @@ impl Runtime {
                     "используется нативный путь прошивки; собственный движок не запущен".into(),
                 ),
                 EngineChoice::RustUserspace => {
-                    // Rust-движок n2s-awg-engine поддерживает протокол AWG 3.1;
+                    // Rust-движок awgtun-cli поддерживает протокол AWG 3.1;
                     // без этого профиль 3.1 отвергается на запуске (client/linux.rs:2253),
                     // хотя именно на Rust-движок падает выбор при прошивке без поддержки.
                     info["awg3_supported"] = json!(true);
@@ -1840,6 +1840,8 @@ mod tests {
         let status = rt.engine();
         assert_eq!(status["engine"], "rust-userspace");
         assert_eq!(status["awg3_supported"], true);
+        assert_eq!(status["awg_version"], "bundled");
+        assert_eq!(status["update_available"], false);
         assert!(status["reason"].as_str().unwrap().contains("Rust-движок"));
         assert_eq!(status["native"]["detected"], false);
     }

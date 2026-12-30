@@ -114,7 +114,7 @@ impl Resolver {
                 // новая — по n2s-awg-engine; учитываем оба имени.
                 (
                     Key::AwgEngineDir,
-                    Some(&["amneziawg-go", "n2s-awg-engine"][..]),
+                    Some(&["amneziawg-go", "n2s-awg-engine", "awgtun-cli"][..]),
                 ),
                 (Key::AwgConfigDir, None),
             ] {

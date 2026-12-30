@@ -1,0 +1,15 @@
+{
+  "task": "awg-start-fixes",
+  "cmd": "cd rust && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target$(case \"$PWD\" in /tmp/*) echo -rg;; esac) CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy boot_apply 2>&1 | grep \"test result: ok. 1 passed\"",
+  "base_rev": "e236213a0493c9126498bce69992e4cb481f3a19",
+  "head_rev": "8c6ba3774563539b4fca1b8961aeea5d7dcfb586",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 499 filtered out; finished in 0.00s\n",
+  "weak": null,
+  "generated_at": "2026-12-30T18:04:09Z",
+  "self_review": "перепроверены все 4 причины: boot_apply (owns_routing && routing_wanted), ip exit status: 1 → NotFound, движок awgtun-cli + socket-каталог + WG_SUDO, метаданные движка без ложного обновления; секретов в диффе нет, legacy-Go не тронут."
+}

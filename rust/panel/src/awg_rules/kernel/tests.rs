@@ -150,3 +150,11 @@ fn stale_revision_cases() {
     // saved is zero - not stale
     assert!(!stale_revision(0, 70));
 }
+
+#[test]
+fn boot_apply_restores_only_owned_wanted_policy() {
+    assert!(boot_apply_needed(true, true));
+    assert!(!boot_apply_needed(true, false));
+    assert!(!boot_apply_needed(false, true));
+    assert!(!boot_apply_needed(false, false));
+}

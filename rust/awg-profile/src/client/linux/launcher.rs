@@ -126,6 +126,9 @@ pub fn run_launcher(engine: &Path, iface: &str) -> io::Result<()> {
         .env("GOMEMLIMIT", limit)
         .env("GOGC", gc)
         .env("GODEBUG", "madvdontneed=1")
+        .env("WG_SUDO", "true")
+        .env("WG_THREADS", "2")
+        .env("WG_LOG_LEVEL", "error")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

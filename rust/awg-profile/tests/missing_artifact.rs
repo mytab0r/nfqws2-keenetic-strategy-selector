@@ -108,7 +108,7 @@ fn missing_artifact_reports_build_for_architecture() {
     let arch = std::env::consts::ARCH;
     assert!(message.contains("движок недоступен"), "{message}");
     assert!(
-        message.contains("артефакт n2s-awg-engine отсутствует"),
+        message.contains("артефакт awgtun-cli отсутствует"),
         "{message}"
     );
     assert!(message.contains(arch), "{message}");

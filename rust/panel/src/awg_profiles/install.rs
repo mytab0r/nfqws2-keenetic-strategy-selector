@@ -81,6 +81,9 @@ async fn install(s: &Shared) -> io::Result<String> {
         .try_lock()
         .map_err(|_| bad("установка уже запущена"))?;
     let dst = s.awg_runtime.engine_path().to_path_buf();
+    if dst.file_name().and_then(|n| n.to_str()) != Some("n2s-awg-engine") {
+        return Err(bad("встроенный движок обновляется пакетом awgtun"));
+    }
     if s.awg_runtime.engine()["tun_ok"] != true {
         return Err(bad("недоступен /dev/net/tun, необходим драйвер TUN"));
     }

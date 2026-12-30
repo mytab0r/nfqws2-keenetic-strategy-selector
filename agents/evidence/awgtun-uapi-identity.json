@@ -1,0 +1,14 @@
+{
+  "task": "awgtun-uapi-identity",
+  "cmd": "CARGO_TARGET_DIR=/mnt/data/caches/n2s-target cargo clean -p nfqws2-awg-profile && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target cargo test -p nfqws2-awg-profile --lib status_requires_exact_local_and_remote_keys",
+  "base_rev": "1fd7fd0139b579a5acdd767c654d07d29f825fa6",
+  "head_rev": "80c9b86c8d597e64f541dda2c7b94a3ec56e6d13",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    client::legacy::tests::status_requires_exact_local_and_remote_keys_and_a_complete_single_peer_reply\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `-p nfqws2-awg-profile --lib`\n",
+  "green_log_tail": "running 1 test\ntest client::legacy::tests::status_requires_exact_local_and_remote_keys_and_a_complete_single_peer_reply ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.01s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-30T21:33:06Z"
+}

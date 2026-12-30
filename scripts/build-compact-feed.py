@@ -26,13 +26,16 @@ TOOL_LINK = "../tools/nfqws2-tools"
 CATALOG = ROOT / "internal/services/strategy/core/catalog/builtin.json"
 
 # awgtun-cli userspace WireGuard engine, pinned to upstream commit 738ce7e.
+# mipsel is built with packaging/patches/awgtun-mips-tunsetiff.patch: upstream
+# hardcodes x86 TUNSETIFF (0x400454ca), while MIPS ioctl needs libc::TUNSETIFF
+# (0x800454ca); otherwise tunnel start fails with EBADFD.
 # SHA256 pins are keyed by the normalized router arch (aarch64/armv7/mipsel).
 AWGTUN = "nfqws2-strategy-awgtun"
 AWGTUN_COMMIT = "738ce7e26b520dd621571e913a53bdc9795fc2f5"
 AWGTUN_SHA256 = {
     "aarch64": "59555940c867b749ef95b1d3c7f5f3c753cabae654662ba38be335dbabb4d23d",
     "armv7": "b15c16114136a27fa1df5c87e88e4a577d5c39080543a8ae59c0ee30a816f75b",
-    "mipsel": "95e63862b948737f7a903ae450d918c237e7d6832150bf13dbbd9fc4c5002597",
+    "mipsel": "03f7986db238138b3466e2cab0590d8733be0494171fca0b29091cd9afc448ba",
 }
 
 # n2s-awg-engine userspace AmneziaWG engine, built from rust/awg-engine.

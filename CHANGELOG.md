@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### AWG: исправлен запуск туннелей MIPS через awgtun-cli
+
+- `awgtun-cli` для mipsel пересобран с `packaging/patches/awgtun-mips-tunsetiff.patch`: upstream подставляет x86-константу `TUNSETIFF = 0x400454ca`, а на MIPS нужен `libc::TUNSETIFF` (`0x800454ca`), иначе `ioctl` возвращает `EBADFD` и движок завершается с «движок AWG завершился до настройки».
+- `scripts/build-compact-feed.py`: обновлён SHA256-пин mipsel `awgtun-cli` (`03f7986…`).
 ### Упаковка: определение архитектуры при установке через opkg
 
 - `packaging/install.sh`, `packaging/bootstrap.sh`: если вложенный `opkg print-architecture` недоступен (postinst держит lock), архитектура читается из `/opt/etc/opkg.conf` / `/etc/opkg.conf` с выбором максимального приоритета.

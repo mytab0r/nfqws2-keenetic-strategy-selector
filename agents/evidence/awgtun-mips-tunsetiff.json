@@ -1,0 +1,15 @@
+{
+  "task": "awgtun-mips-tunsetiff",
+  "cmd": "python3 scripts/test-compact-feed.py CompactFeedTest.test_awgtun_mipsel_patch_drops_hardcoded_tunsetiff",
+  "base_rev": "44a96ac7ab061668276ee83883443a33447fa1c2",
+  "head_rev": "ff659504aa29cd4e0d4be304a278c673c65d86f0",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "FileNotFoundError: ... /packaging/patches/awgtun-mips-tunsetiff.patch\n",
+  "green_log_tail": "Ran 1 test in 0.001s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-30T20:41:05Z",
+  "self_review": "причина: awgtun-cli mipsel собирался с hardcoded x86 TUNSETIFF 0x400454ca, на MIPS ioctl даёт EBADFD и движок падает до настройки. Фикс: патч packaging/patches/awgtun-mips-tunsetiff.patch убирает константу и использует libc::TUNSETIFF; mipsel-бинарь пересобран (sha256 03f7986..., immediate 0x800454ca, старый 0x400454ca отсутствует), пин в build-compact-feed.py обновлён. Секретов нет, legacy-Go не тронут."
+}

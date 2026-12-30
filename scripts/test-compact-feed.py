@@ -455,6 +455,11 @@ class CompactFeedTest(unittest.TestCase):
         path.write_bytes(bytes(elf))
         return path
 
+    def test_awgtun_mipsel_patch_drops_hardcoded_tunsetiff(self):
+        patch = (builder.ROOT / "packaging/patches/awgtun-mips-tunsetiff.patch").read_text()
+        self.assertIn("-const TUNSETIFF: u64 = 0x4004_54ca;", patch)
+        self.assertNotIn("+const TUNSETIFF", patch)
+
     def test_awgtun_absent_without_binary(self):
         self.build()
         self.assertNotIn(builder.AWGTUN, (self.args.out / "Packages").read_text())

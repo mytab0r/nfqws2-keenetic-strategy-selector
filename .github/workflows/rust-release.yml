@@ -115,7 +115,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           N2S_CHANNEL: ${{ steps.version.outputs.channel }}
-          # Prebuilt awgtun-cli (commit ${{ env.AWGTUN_COMMIT }}) for mipsel feed.
+          # Prebuilt awgtun-cli (commit ${{ env.AWGTUN_COMMIT }} + awgtun-mips-tunsetiff.patch) for mipsel feed.
           N2S_AWGTUN_BIN: /mnt/data/awgtun-build/target/mipsel-unknown-linux-musl/release/awgtun-cli  # machine-scan: allow
           N2S_MIHOMO_BIN: ${{ runner.temp }}/mihomo/mihomo
           TMPDIR: ${{ runner.temp }}

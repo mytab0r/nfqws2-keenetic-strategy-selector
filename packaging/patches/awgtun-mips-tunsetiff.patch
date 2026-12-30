@@ -1,0 +1,13 @@
+diff --git a/awgtun/src/device/tun_linux.rs b/awgtun/src/device/tun_linux.rs
+index dee2999..c400996 100644
+--- a/awgtun/src/device/tun_linux.rs
++++ b/awgtun/src/device/tun_linux.rs
+@@ -6,8 +6,6 @@ use libc::*;
+ use std::io;
+ use std::os::unix::io::{AsRawFd, RawFd};
+ 
+-const TUNSETIFF: u64 = 0x4004_54ca;
+-
+ #[repr(C)]
+ union IfrIfru {
+     ifru_addr: sockaddr,

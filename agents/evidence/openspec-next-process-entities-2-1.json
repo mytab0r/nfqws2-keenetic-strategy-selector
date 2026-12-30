@@ -1,15 +1,15 @@
 {
   "task": "openspec-next-process-entities-2-1",
-  "cmd": "python3 -m unittest scripts.agent.tests.test_sync_entities -k test_task_annotations_parse_status_depends_on",
+  "cmd": "python3 /tmp/test_project_fields_redgreen.py",
   "base_rev": "582f84f088f9e094ce84eef28ff2a8d7af341363",
-  "head_rev": "9693fc54e5fe23f68991a82522300bbd82773c92",
-  "red_rc": 0,
+  "head_rev": "58dcdc523d44deb2340312a45c1c31347858bdb8",
+  "red_rc": 1,
   "green_rc": 0,
-  "red_failed": false,
+  "red_failed": true,
   "green_passed": true,
-  "red_log_tail": "\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nOK\n",
-  "green_log_tail": ".\n----------------------------------------------------------------------\nRan 1 test in 0.003s\n\nOK\n",
+  "red_log_tail": "Traceback (most recent call last):\n  File \"/tmp/test_project_fields_redgreen.py\", line 23, in <module>\n    assert se.project_fields(t) == {\"Status\": \"Todo\", \"Priority\": \"P1\", \"Epic/Story\": \"demo/1\"}, se.project_fields(t)\n           ^^^^^^^^^^^^^^^^^\nAttributeError: module 'sync_entities' has no attribute 'project_fields'\n",
+  "green_log_tail": "OK\n",
   "weak": null,
-  "generated_at": "2026-12-30T11:43:26Z",
-  "self_review": "границы allowed_paths соблюдены, тест падал на базе и проходит после фикса, оба гейта зелёные, секретов нет, legacy-Go не трогал."
+  "generated_at": "2026-12-30T11:48:37Z",
+  "self_review": "SELF_REVIEW: project_fields() добавлен в sync_entities.py — собирает Status (Todo/Done по done), Priority/Severity из labels, Epic/Story из parent; add_to_project заполняет поля best-effort (без scope project / без известных fieldId — пропуск, sync не прерывается); apply_ops передаёт project_fields(ent). Тест test_project_fields в test_sync_entities.py. red_green: на базе 582f84f AttributeError project_fields (rc=1), с фиксом 58dcdc5 проходит (rc=0), weak=null."
 }

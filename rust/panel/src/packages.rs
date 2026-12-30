@@ -43,7 +43,11 @@ struct Package {
     package: String,
 }
 fn allowed(pkg: &str) -> bool {
-    pkg == "tcpdump" || (cfg!(feature = "compact") && MODULES.contains(&pkg))
+    pkg == "tcpdump"
+        || (cfg!(feature = "compact") && MODULES.contains(&pkg))
+        || crate::modules::REGISTRY
+            .iter()
+            .any(|m| m.feed_package == Some(pkg))
 }
 fn executable(path: &Path) -> bool {
     let Ok(meta) = path.metadata() else {
@@ -313,6 +317,8 @@ mod tests {
         }
         assert_eq!(allowed(MODULES[0]), cfg!(feature = "compact"));
         assert!(allowed("tcpdump"));
+        assert!(allowed("nfqws2-strategy-mihomo"));
+        assert!(!allowed("nfqws2-strategy-evil"));
     }
     #[cfg(unix)]
     #[tokio::test]

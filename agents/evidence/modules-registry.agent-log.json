@@ -1,0 +1,5 @@
+{
+  "task": "modules-registry",
+  "result": "Реестр модулей rust/panel/src/modules/registry.rs (Module, ModuleKind, REGISTRY с mihomo, registry_is_valid) подключён в main.rs; packages::allowed() принимает пакеты из REGISTRY (nfqws2-strategy-mihomo) и отвергает чужие; юнит-тесты modules:: и allowed() зелёные; scripts/agent/check.sh --fast зелёный.",
+  "text": "SELF_REVIEW: изменены rust/panel/src/modules/*, rust/panel/src/main.rs, rust/panel/src/packages.rs, CHANGELOG.md, openspec/changes/module-registry/tasks.md (1.1), agents/evidence/modules-registry*; секретов и legacy-Go нет; cargo test modules:: и allowed() зелёные; http.rs не тронут — маршруты модулей появятся в 1.4/1.5 по дизайну."
+}

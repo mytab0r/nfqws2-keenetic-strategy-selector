@@ -5,7 +5,7 @@
 
 ## 1. Минимальный вертикальный срез: реестр + модуль `mihomo`
 
-- [ ] 1.1 Создать модуль `rust/panel/src/modules/` с реестром дескрипторов
+- [x] 1.1 Создать модуль `rust/panel/src/modules/` с реестром дескрипторов
       (`Module`, `ModuleKind`, `REGISTRY` с `mihomo`), подключить в
       `main.rs`/`http.rs`; расширить `packages::allowed()` пакетами реестра.
       Проверка: `cargo test --locked -p nfqws2-strategy modules::` —

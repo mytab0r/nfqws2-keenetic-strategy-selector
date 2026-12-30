@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Модули: реестр дескрипторов и whitelist пакетов
+
+- Новый модуль `rust/panel/src/modules/` (`Module`, `ModuleKind`, `REGISTRY` с `mihomo`, `registry_is_valid()`); подключён в `main.rs`.
+- `packages::allowed()` разрешает пакеты из `REGISTRY` (`nfqws2-strategy-mihomo`) и по-прежнему отвергает чужие; список `MODULES` и поведение `compact` не изменены.
+
 ### AWG: awgtun-cli распознаётся по own_public_key в UAPI
 
 - `rust/awg-profile/src/client/legacy.rs`: `reported_identity`/`matching_peer` принимают `own_public_key` из `get=1` awgtun-cli (там нет `private_key`), сверяя публичные ключи интерфейса и пира. Формат `private_key`+`public_key` для amneziawg-go и старых receipt-ов сохранён.

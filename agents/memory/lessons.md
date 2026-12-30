@@ -568,3 +568,9 @@
 - **Наблюдение:** пункт 4.1.1 change `rust-awg-engine` трижды уходил в таймаут раннера (40 мин), потому что агент находил код уже готовым: `Target::Mihomo`, `check_target_conflict`, `mihomo_hooks` и тесты `mihomo_target_tests` (`rust/awg-rules/src/kernel/plan.rs`) пришли ещё в `d539013` (mihomo 3.1, PR #95).
 - **Правило:** если задача про стыковку «X не занимает интерфейс/таблицу Y», сначала искать готовые тесты/проверки на базе; если покрыто — закрыть пункт `[x]` с ссылками на существующие тесты, а не переписывать.
 - **Проверка:** тесты `mihomo_target_validates_and_coexists_with_awg_zones`, `zone_cannot_target_awg_and_mihomo_at_once`, `mihomo_hooks_use_dedicated_table_and_leave_firmware_policies_alone` в `rust/awg-rules/src/kernel/plan.rs` зелёные в CI; `scripts/agent/check.sh --fast` зелёный.
+
+## L-045 `iface_source` фиксируется при выборе пути прошивки
+- **Область:** awg-profile,start
+- **Наблюдение:** при успешном старте нативного пути прошивки (Keenetic `nwg*` / `kmod-amneziawg`) в `start_router` не фиксировалось, что профиль ушёл на `firmware` — `config.iface_source` в `awg.json` оставалось пустым/awg*.
+- **Правило:** после успешного `start_kernel` в ветке `firmware` в `start_router` записать `config.iface_source = "firmware"` для строки профиля в документе (если профиль есть в документе). Тихий пропуск, если профиля нет в документе.
+- **Проверка:** тест `start_router_records_firmware_iface_source_when_native_used` в `rust/awg-profile/src/client/linux.rs` (красный на базе, зелёный после фикса), `cargo test --locked -p nfqws2-awg-profile`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo fmt --check`.

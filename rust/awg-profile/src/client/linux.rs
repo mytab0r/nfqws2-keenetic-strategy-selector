@@ -2198,6 +2198,18 @@ pub fn start_router(
         match start_kernel(runtime, &spec, &cfg, kernel_run)? {
             Some(tunnel) => {
                 runtime.remember_probe(probe_key, true);
+                // 4.1.1: профиль ушёл на путь прошивки — фиксируем iface_source.
+                // Документ может не содержать профиль (early-path тесты) — тогда просто пропускаем.
+                let id = spec.id.clone();
+                crate::edit_document(db, move |doc| {
+                    if let Some(row) = doc["servers"]
+                        .as_array_mut()
+                        .and_then(|rows| rows.iter_mut().find(|r| r["id"] == id))
+                    {
+                        row["config"]["iface_source"] = json!("firmware");
+                    }
+                    Ok(())
+                })?;
                 return Ok(tunnel);
             }
             None if reusable => return Err(kernel_unsupported_error(&runtime.root, &System)),
@@ -3566,6 +3578,62 @@ mod tests {
             );
             assert!(!kernel_marker(root.path(), "nwg4").exists());
             assert!(root.path().join("sys/class/net/nwg4").exists());
+        }
+
+        /// 4.1.1: capability-проба прошла, выбран путь прошивки — `iface_source`
+        /// фиксируется в документе профиля (`firmware`, не `awgtun`/`awg*`).
+        #[test]
+        fn start_router_records_firmware_iface_source_when_native_used() {
+            let root = tempfile::tempdir().unwrap();
+            native_fixture(root.path(), None, true);
+            std::fs::create_dir_all(root.path().join("sys/class/net/nwg4")).unwrap();
+
+            let spec = kernel_spec("nwg4");
+            let _cfg = kernel_cfg();
+            let db = nfqws2_store::Store::open(root.path().join("data")).unwrap();
+
+            crate::edit_document(&db, |doc| {
+                let rows = doc["servers"].as_array_mut().unwrap();
+                rows.push(json!({
+                    "id": "profile1",
+                    "name": "Test",
+                    "config": {
+                        "client_iface": "nwg4",
+                        "public_key": OWN,
+                        "peers": [{"address": "10.9.0.2/24"}],
+                        "mtu": 1420,
+                        "endpoint": "192.0.2.10:443",
+                    }
+                }));
+                Ok(())
+            })
+            .unwrap();
+
+            let runtime = Runtime::new(root.path(), root.path().join("engine"));
+            let (mock, _calls) = KernelMock::new(
+                vec![
+                    Ok(AMNEZIAWG_LINK.into()), // kernel_reusable: ip -d link show
+                    Ok(NWG4_DUMP.into()),      // kernel_reusable: awg show dump
+                    Ok(AMNEZIAWG_LINK.into()), // start_kernel: ip -d link show
+                    Ok(NWG4_DUMP.into()),      // start_kernel: awg show dump
+                    Ok(String::new()),         // apply: awg showconf
+                    Ok(String::new()),         // verify_parameters readback (unused)
+                ],
+                vec![ok_input()], // apply: awg setconf ok
+            );
+
+            let _tunnel =
+                start_router(&runtime, spec, &[], false, false, None, Box::new(mock), &db)
+                    .expect("native tunnel");
+
+            let doc = crate::read(&db).unwrap();
+            let row = doc["servers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == "profile1")
+                .unwrap();
+            assert_eq!(row["config"]["iface_source"], "firmware");
         }
     }
 }

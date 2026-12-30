@@ -36,6 +36,11 @@
 ### AWG: транзакция `ndmc` с rollback (пункт 3.4.2 change `rust-awg-selfheal`)
 
 - Модуль `firmware_merge` (`rust/awg-profile/src/firmware_merge.rs`): `transact` выполняет шаги `ndmc -c <cmd>` последовательно; при первой ошибке откатывает уже применённые шаги в обратном порядке (`rollback`-команды); возвращает дифф `show running-config` до/после. Тесты: `firmware_merge::tests` (подставной раннер).
+
+### AWG: `iface_source` фиксируется при выборе пути прошивки (пункт 4.1.1 change `rust-awg-selfheal`)
+
+- `start_router` (`rust/awg-profile/src/client/linux.rs`): после успешного `start_kernel` (путь прошивки/ядро, capability-проба пройдена) записывает `config.iface_source = "firmware"` для строки профиля в `awg.json`; если профиля нет в документе — тихий пропуск. Тест: `start_router_records_firmware_iface_source_when_native_used` в `rust/awg-profile/src/client/linux.rs`.
+
 ### Compact-панель: self-update на dev-канале (передача N2S_CHANNEL установщику)
 
 - `install_cli` (`rust/panel/src/update/compact.rs`) теперь передаёт в `install.sh` переменную `N2S_CHANNEL` (берётся через `read_channel`, отфильтровано до `stable|dev`). Раньше канал не передавался, и `ensure_compact_feed()` перезаписывал feed на `stable`, из-за чего обновление с `update_channel: dev` падало с 404 на `gh-pages/stable`.

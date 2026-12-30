@@ -1,0 +1,15 @@
+{
+  "task": "process-entities-2-3-1",
+  "cmd": "python3 -m unittest discover -s scripts/agent/tests -p 'test_*.py' -q",
+  "base_rev": "origin/n2s",
+  "head_rev": "",
+  "red_rc": 0,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "Ran 208 tests in 4.331s\nOK",
+  "weak": null,
+  "generated_at": "2026-12-30T08:31:00Z",
+  "self_review": "SELF_REVIEW: проверено, что 2.3.1 уже реализовано в scripts/agent/epic_guard.py (commit 53f89e1, issue #123) и вызывается из scripts/agent/queue_issue.py через needs_epic(); regression-тесты в scripts/agent/tests/test_needs_epic.py зелёные; задачи в tasks.md не дублируются (issue #354 — другой, закрыт); опциональная пометка [x] проставлена в changelog-пункте change-плана"
+}

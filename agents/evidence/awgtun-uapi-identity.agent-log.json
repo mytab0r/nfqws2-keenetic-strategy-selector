@@ -1,0 +1,5 @@
+{
+  "task": "awgtun-uapi-identity",
+  "result": "awgtun-cli отдаёт own_public_key без private_key; reported_identity/matching_peer теперь принимают публичную личность из UAPI и сверяют с ключом, выведенным из PrivateKey конфига, сохраняя legacy-хеш для amneziawg-go и старых receipt-ов; unit-тест и evidence red→green (agents/evidence/awgtun-uapi-identity.json), полный гейт зелёный.",
+  "text": "SELF_REVIEW: изменены только rust/awg-profile/src/client/legacy.rs, CHANGELOG.md, agents/evidence/awgtun-uapi-identity.json и этот журнал; секретов и legacy-Go в диффе нет; red→green подтверждён (weak: null); полный scripts/agent/check.sh зелёный."
+}

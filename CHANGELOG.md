@@ -416,6 +416,16 @@
   `detected/obfs_module`. `detect_native_available` в doctor.rs сообщает о vermagic mismatch
   отдельно, не влияя на `usable`.
 
+### AWG: итоги изменения самолечения и отказа от Go (пункт 4.4.2 change `rust-awg-selfheal`)
+
+- `docs/rust-native.md`: раздел «Отказ от Go-движка / миграция» зафиксировал, что `amneziawg-go`
+  удалён из поставки и из кода панели; управление туннелями AWG доверено прошивке/ядру
+  (`nwg*`/`kmod-amneziawg`) и `awgtun` (`engine_order = ["firmware", "awgtun"]`); `amneziawg-go`
+  остался только как read-only детектор `awg.engine.foreign_go` в `GET /api/system/doctor`
+  (лечение — `Manual`). Порядок и миграция с работы на Go описаны в том же разделе.
+- `CHANGELOG.md`: отдельные пункты change `rust-awg-selfheal` (0.1–4.4.1) уже отражены
+  в `[Unreleased]`; этот пункт закрывает change — задача 4.4.2 помечена в `tasks.md`.
+
 ## [2.0.0-ea-1+rust51]
 
 ### mihomo

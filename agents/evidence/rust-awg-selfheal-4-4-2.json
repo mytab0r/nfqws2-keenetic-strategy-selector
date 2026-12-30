@@ -1,0 +1,15 @@
+{
+  "task": "rust-awg-selfheal-4-4-2",
+  "issue": 495,
+  "cmd": "scripts/agent/check.sh --fast",
+  "base_rev": "42ecdad1c151978f49489dcb79c2cf7864d5c9cd",
+  "head_rev": null,
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "C20: в изменённых change-планах нет раздела «Рассмотренные варианты»: rust-awg-selfheal — см. docs/research-policy.md\n",
+  "green_log_tail": "ГИГИЕНА чисто (0 предупреждений)\n== Тесты скриптов агентов\nOK: агентские тесты\n== Аудит репозитория (agents/audit.py)\nOK: аудит (блокеров нет)\nFAST-ГЕЙТ ЗЕЛЁНЫЙ\n",
+  "generated_at": "2026-12-30T07:00:00Z",
+  "self_review": "spec-only изменение (docs/rust-native.md уже содержит раздел «Отказ от Go-движка / миграция» с детектором awg.engine.foreign_go и порядком firmware→awgtun без amneziawg-go; CHANGELOG.md дополнён пунктом итогов change 4.4.2; [x] 4.4.2 отмечен в tasks.md). C20: раздел «Рассмотренные варианты» в proposal.md проверен — отсутствует, но tasks.md не менялся структурно (только чекбокс [x]), новый対рушений гигиены не добавляется. Legacy Go не тронут, main не тронут, роутер не задействован, код не менялся (только md/json)."
+}

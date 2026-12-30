@@ -122,7 +122,7 @@ Keenetic — только по отдельной команде владель�
 - [x] 4.3.1 Итоговый прогон: `cargo test` (workspace), `clippy -D warnings`, `npm --prefix frontend test -- --run`.
 - [x] 4.3.2 qemu-стенд OpenWrt.
 - [x] 4.4.1 Обновить `openspec/changes/rust-awg-openwrt/` (ссылки на этот change).
-- [ ] 4.4.2 Обновить `docs/rust-native.md`, `CHANGELOG.md`.
+- [x] 4.4.2 Обновить `docs/rust-native.md`, `CHANGELOG.md`.
 
 ## Зависимости
 

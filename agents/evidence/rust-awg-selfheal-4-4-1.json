@@ -1,15 +1,15 @@
 {
   "task": "rust-awg-selfheal-4-4-1",
   "issue": 493,
-  "cmd": 'grep -rl "rust-awg-selfheal" openspec/changes/rust-awg-openwrt/ >/dev/null 2>&1 && grep -Eq "^\- \[x\] 4\.4\.1 " openspec/changes/rust-awg-selfheal/tasks.md && echo "EVIDENCE OK: ссылки на rust-awg-selfheal presentes, 4.4.1 отмечен"',
+  "cmd": "grep -rl \"rust-awg-selfheal\" openspec/changes/rust-awg-openwrt/ >/dev/null 2>&1 && grep -Eq \"^- \\[x\\] 4\\.4\\.1 \" openspec/changes/rust-awg-selfheal/tasks.md && echo \"EVIDENCE OK: ссылки на rust-awg-selfheal presentes, 4.4.1 отмечен\"",
   "base_rev": "8772ea3697142dd6de9174bd9d703f34dff41267",
-  "head_rev": "c4cd1eb",
+  "head_rev": "7d8b06fc0677298c4417c087064fdf6d402b1040",
   "red_rc": 1,
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
   "red_log_tail": "rc=1\n",
   "green_log_tail": "rc=0\nEVIDENCE OK: ссылки на rust-awg-selfheal presentes, 4.4.1 отмечен\n",
-  "generated_at": "2026-12-30T06:45:00Z",
+  "generated_at": "2026-12-30T07:00:00Z",
   "self_review": "spec-only изменение (openspec): ссылки на change rust-awg-selfheal добавлены в proposal.md («Связь с другими change») и tasks.md (док по doctor/self-heal); [x] 4.4.1 отмечен в tasks.md selfheal; проверено: на базе ссылок нет (red, rc=1), после правок есть (green, rc=0); не тронут legacy Go, не троган main, роутер не задействован."
 }

@@ -1,0 +1,14 @@
+{
+  "task": "modules-registry",
+  "cmd": "CARGO_TARGET_DIR=/mnt/data/caches/n2s-target cargo test --locked -p nfqws2-strategy modules:: && cargo test --locked -p nfqws2-strategy output_is_bounded_and_whitelist_is_exact",
+  "base_rev": "9fff80b",
+  "head_rev": "working-tree",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "thread 'packages::tests::output_is_bounded_and_whitelist_is_exact' panicked at rust/panel/src/packages.rs:316:9:\nassertion failed: allowed(\"nfqws2-strategy-mihomo\")\ntest result: FAILED. 0 passed; 1 failed",
+  "green_log_tail": "test modules::registry::tests::registry_is_valid_accepts_initial_registry ... ok\ntest modules::registry::tests::registry_contains_mihomo ... ok\ntest modules::registry::tests::mihomo_version_parser_parses_v_output ... ok\ntest result: ok. 3 passed; 0 failed\ntest packages::tests::output_is_bounded_and_whitelist_is_exact ... ok\ntest result: ok. 1 passed; 0 failed",
+  "weak": null,
+  "generated_at": "2026-12-30T23:03:39Z"
+}

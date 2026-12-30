@@ -120,7 +120,7 @@ Keenetic — только по отдельной команде владель�
 - [x] 4.1.2 Тест: профиль AWG 3.1 на прошивке без поддержки → Rust-движок.
 - [x] 4.2 Убрать из кода последние упоминания Go как движка (`grep -rn 'amneziawg-go' rust/` — только детектор и docs).
 - [x] 4.3.1 Итоговый прогон: `cargo test` (workspace), `clippy -D warnings`, `npm --prefix frontend test -- --run`.
-- [ ] 4.3.2 qemu-стенд OpenWrt.
+- [x] 4.3.2 qemu-стенд OpenWrt.
 - [ ] 4.4.1 Обновить `openspec/changes/rust-awg-openwrt/` (ссылки на этот change).
 - [ ] 4.4.2 Обновить `docs/rust-native.md`, `CHANGELOG.md`.
 

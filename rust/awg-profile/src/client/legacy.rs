@@ -77,6 +77,16 @@ fn identity(private: [u8; 32], public: [u8; 32]) -> [u8; 32] {
 }
 
 #[cfg(any(unix, test))]
+fn public_identity(own_public: [u8; 32], peer_public: [u8; 32]) -> [u8; 32] {
+    Sha256::new()
+        .chain_update(b"awgtun-own-public-key")
+        .chain_update(own_public)
+        .chain_update(peer_public)
+        .finalize()
+        .into()
+}
+
+#[cfg(any(unix, test))]
 pub(super) fn reported_identity(response: &[u8]) -> Option<[u8; 32]> {
     let text = std::str::from_utf8(response).ok()?;
     let key = |field: &str| {
@@ -91,17 +101,28 @@ pub(super) fn reported_identity(response: &[u8]) -> Option<[u8; 32]> {
         }
         (actual != [0; 32]).then_some(actual)
     };
-    Some(identity(key("private_key=")?, key("public_key=")?))
+    let has = |field: &str| text.lines().any(|line| line.starts_with(field));
+    let peer = key("public_key=")?;
+    if has("private_key=") && !has("own_public_key=") {
+        Some(identity(key("private_key=")?, peer))
+    } else if has("own_public_key=") && !has("private_key=") {
+        Some(public_identity(key("own_public_key=")?, peer))
+    } else {
+        None
+    }
 }
 
 #[cfg(any(target_os = "linux", test))]
 pub(super) fn matching_peer(spec: &Spec, response: &[u8]) -> Option<[u8; 32]> {
-    let expected = expected_identity(spec)?;
+    let legacy = expected_identity(spec)?;
+    let public = expected_public_identity(spec)?;
+    let reported = reported_identity(response)?;
+    if reported != legacy && reported != public {
+        return None;
+    }
     let mut status = json!({});
-    (crate::runtime::uapi(response, crate::now(), &mut status).is_ok()
-        && status["running"] == true
-        && reported_identity(response) == Some(expected))
-    .then_some(expected)
+    (crate::runtime::uapi(response, crate::now(), &mut status).is_ok() && status["running"] == true)
+        .then_some(reported)
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -109,6 +130,16 @@ fn expected_identity(spec: &Spec) -> Option<[u8; 32]> {
     let key =
         |name: &str| conf::key(spec.conf.lines().find_map(|l| l.strip_prefix(name))?, false).ok();
     Some(identity(key("PrivateKey = ")?, key("PublicKey = ")?))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn expected_public_identity(spec: &Spec) -> Option<[u8; 32]> {
+    let key =
+        |name: &str| conf::key(spec.conf.lines().find_map(|l| l.strip_prefix(name))?, false).ok();
+    let own =
+        curve25519_dalek::montgomery::MontgomeryPoint::mul_base_clamped(key("PrivateKey = ")?)
+            .to_bytes();
+    Some(public_identity(own, key("PublicKey = ")?))
 }
 
 impl Runtime {

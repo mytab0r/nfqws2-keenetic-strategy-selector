@@ -126,6 +126,31 @@ class ParserTests(unittest.TestCase):
         self.assertIn("mihomo-rust/2.1", keys)
         self.assertTrue(any(k.startswith("rust-awg-selfheal/") for k in keys))
 
+    def test_task_annotations_parse_status_depends_on(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_spec(root)
+            (root / "openspec/changes/demo/tasks.md").write_text(
+                "# Tasks\n\n## 1. Фаза\n\n- [ ] 1.1 Задача со статусом и зависимостями "
+                "{status:In Progress, dependsOn:demo/1.2, demo/1.3, priority:P1}\n", encoding="utf-8")
+            ents = se.parse_change(root, "demo")
+            t = [e for e in ents if e.key == "demo/1.1"][0]
+            self.assertEqual(t.status, "In Progress")
+            self.assertEqual(t.depends_on, ["demo/1.2", "demo/1.3"])
+
+    def test_managed_block_includes_status_depends_on(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_spec(root)
+            ent = [e for e in se.parse_change(root, "demo") if e.key == "demo/1.1"][0]
+            ent.status = "In Progress"
+            ent.depends_on = ["demo/1.2"]
+            block = se.managed_block(ent, {"demo/1": 7})
+            self.assertIn("Status: In Progress", block)
+            self.assertIn("DependsOn: demo/1.2", block)
+
     def test_managed_block_preserves_manual_text(self):
         import tempfile
         with tempfile.TemporaryDirectory() as td:

@@ -37,6 +37,8 @@ class Entity:
     labels: list[str] = field(default_factory=list)
     milestone: str = ""
     body: str = ""
+    status: str = ""  # Projects v2 Status (Todo/In Progress/Done/...)
+    depends_on: list[str] = field(default_factory=list)  # task-ключи, от которых зависит
 
     @property
     def marker(self) -> str:
@@ -48,10 +50,18 @@ def _annotations(text: str) -> tuple[str, dict[str, str]]:
     if not m:
         return text.strip(), {}
     out = {}
-    for part in m.group(1).split(","):
-        if ":" in part:
-            k, v = part.split(":", 1)
-            out[k.strip()] = v.strip()
+    parts = m.group(1).split(",")
+    merged: list[str] = []
+    for part in parts:
+        part = part.strip()
+        if part and ":" in part:
+            merged.append(part)
+        elif merged:
+            # значение с запятой (например dependsOn:a, b) продолжает предыдущий ключ
+            merged[-1] += "," + part
+    for part in merged:
+        k, v = part.split(":", 1)
+        out[k.strip()] = v.strip()
     return text[:m.start()].strip(), out
 
 
@@ -94,7 +104,9 @@ def parse_change(root: Path, slug: str) -> list[Entity]:
             ent = Entity(kind="task", slug=slug, key=key, title=f"[task] {title}",
                          done=tm.group(1).lower() == "x", parent=f"{slug}/{task_story}",
                          labels=["type:task", "priority:" + ann.get("priority", "P2")],
-                         milestone=release if False else release)
+                         milestone=release if False else release,
+                         status=ann.get("status", ""),
+                         depends_on=[d.strip() for d in ann.get("dependsOn", "").split(",") if d.strip()])
             if ann.get("area"):
                 ent.labels.append(f"area:{ann['area']}")
             cur = ent
@@ -137,6 +149,10 @@ def managed_block(ent: Entity, numbers: dict[str, int]) -> str:
             lines.append(f"{k.capitalize()}: {v}")
     if ent.milestone:
         lines.append(f"Release: {ent.milestone}")
+    if ent.status:
+        lines.append(f"Status: {ent.status}")
+    if ent.depends_on:
+        lines.append(f"DependsOn: {', '.join(ent.depends_on)}")
     lines.append(MANAGED_END)
     return "\n".join(lines)
 

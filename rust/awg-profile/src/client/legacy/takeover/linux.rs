@@ -80,7 +80,7 @@ fn command(dir: &Path, iface: &str) -> bool {
         return false;
     };
     let mut a = bytes.split(|v| *v == 0);
-    a.next().and_then(|s| s.rsplit(|v| *v == b'/').next()) == Some(b"n2s-awg-engine")
+    a.next().and_then(|s| s.rsplit(|v| *v == b'/').next()) == Some(b"amneziawg-go")
         && a.next() == Some(iface.as_bytes())
         && a.next() == Some(b"")
         && a.next().is_none()

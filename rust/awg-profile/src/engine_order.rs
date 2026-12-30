@@ -36,8 +36,7 @@ pub fn engine_order_value(raw: &Value) -> Option<Vec<String>> {
     valid_order(&values).then_some(values)
 }
 
-/// Порядок движков для документа. Внешний движок не входит в default:
-/// стартует только при явном `engine_order` пользователя.
+/// Порядок движков для документа. Go-движок удалён и в default не входит.
 pub fn engine_order_with_default(raw: &Value) -> Vec<String> {
     let raw = raw.get("engine_order").unwrap_or(raw);
     engine_order_value(raw)

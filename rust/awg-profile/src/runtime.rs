@@ -27,7 +27,7 @@ pub enum EngineChoice {
 }
 
 /// Порядок движков по умолчанию для чистой функции выбора без документа.
-/// Внешний Go-движок не входит в default — стартует только при явном `engine_order`.
+/// Go-движок удалён и в default не входит.
 fn default_order() -> Vec<String> {
     vec![
         crate::engine_order::ENGINE_FIRMWARE.into(),
@@ -76,8 +76,6 @@ pub(crate) fn select_engine_ordered(
                 }
             }
             crate::engine_order::ENGINE_AWGTUN if artifact.is_some() => {
-                // До появления отдельного пути awgtun (2.3) оба имени
-                // указывают на установленный userspace-артефакт.
                 return EngineChoice::RustUserspace;
             }
             _ => {}
@@ -285,7 +283,9 @@ fn inspect(ver: &str, mods: &str) -> Value {
             _ => (),
         }
     }
-    let is_v3 = path == "github.com/n2s-lab/n2s-awg-engine"
+    // compat: buildinfo читается только у бинарника старого Go-движка;
+    // встроенный движок — Rust, у него Go buildinfo нет.
+    let is_v3 = path == "github.com/amnezia-vpn/amneziawg-go/v3"
         && (rev == REV || release(version).is_some_and(|v| v >= semver::Version::new(3, 1, 0)));
     if matches!(version, "" | "(devel)") && rev == REV {
         version = TARGET;
@@ -1481,7 +1481,7 @@ mod tests {
         h[15] = 2;
         fixture.extend(h);
         string(&mut fixture, b"go1.26.11");
-        let deps=format!("mod\tgithub.com/n2s-lab/n2s-awg-engine\t(devel)\nbuild\tvcs.revision={REV}\nbuild\t-tags=n2s_router_memory_v1\ndep\tgolang.org/x/crypto\tv0.57.0\ndep\tgolang.org/x/net\tv0.59.0\ndep\tgolang.org/x/sys\tv0.48.0\n");
+        let deps=format!("mod\tgithub.com/amnezia-vpn/amneziawg-go/v3\t(devel)\nbuild\tvcs.revision={REV}\nbuild\t-tags=n2s_router_memory_v1\ndep\tgolang.org/x/crypto\tv0.57.0\ndep\tgolang.org/x/net\tv0.59.0\ndep\tgolang.org/x/sys\tv0.48.0\n");
         let mut m = vec![0; 16];
         m.extend(deps.as_bytes());
         m.extend([0; 16]);
@@ -1871,8 +1871,7 @@ mod tests {
         assert!(order.iter().any(|n| n == "awgtun"));
     }
 
-    /// engine_path() берёт имя из ресурсов сборки (n2s-awg-engine), а не
-    /// внешнего движка.
+    /// engine_path() берёт имя из ресурсов сборки (n2s-awg-engine).
     #[test]
     fn engine_path_uses_build_resource_binary_name() {
         let dir = tempfile::tempdir().unwrap();
@@ -1881,13 +1880,13 @@ mod tests {
     }
 
     #[test]
-    fn external_engine_starts_only_when_explicitly_ordered() {
-        // Пустой документ → внешний движок не в порядке, даже если бинарник есть на диске.
+    fn invalid_engine_order_falls_back_to_default() {
+        // Пустой документ → порядок по умолчанию.
         assert_eq!(
             engine_order_with_default(&json!({})),
             vec!["firmware", "awgtun"]
         );
-        // amneziaw-g не валиден в engine_order — возвращается default.
+        // Неизвестное имя невалидно в engine_order — возвращается default.
         let doc = json!({"engine_order": ["firmware", "awgtun", "unknown"]});
         assert_eq!(engine_order_with_default(&doc), vec!["firmware", "awgtun"]);
     }

@@ -23,7 +23,7 @@ fn only_the_confirmed_boot_process_socket_interface_and_profile_can_be_adopted()
     symlink("socket:[345]", root.join("proc/12/fd/4")).unwrap();
     fs::write(
         root.join("proc/12/cmdline"),
-        b"/opt/usr/bin/n2s-awg-engine\0awg0\0",
+        b"/opt/usr/bin/amneziawg-go\0awg0\0",
     )
     .unwrap();
     fs::write(

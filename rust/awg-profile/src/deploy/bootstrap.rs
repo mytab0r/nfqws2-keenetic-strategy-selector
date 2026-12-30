@@ -108,13 +108,13 @@ mod script {
         let probe = r#"set -eu
 export PATH=/usr/bin:/usr/sbin:/bin:/sbin
 ready() {
-  test -x /usr/bin/n2s-awg-engine && test -x /usr/bin/awg-quick &&
+  test -x /usr/bin/amneziawg-go && test -x /usr/bin/awg-quick &&
     test -x /usr/local/libexec/nfqws-awg-quick-userspace || return 1
   awg --version 2>/dev/null | grep -Fq '@TOOLS_VERSION@' || return 1
-  grep -Fq 'cmd /usr/bin/n2s-awg-engine' /usr/local/libexec/nfqws-awg-quick-userspace || return 1
+  grep -Fq 'cmd /usr/bin/amneziawg-go' /usr/local/libexec/nfqws-awg-quick-userspace || return 1
   reader=/usr/local/lib/nfqws-awg/go@GO_VERSION@/bin/go
   if ! test -x "$reader"; then reader=$(command -v go) || return 1; fi
-  metadata=$("$reader" version -m /usr/bin/n2s-awg-engine 2>/dev/null) || return 1
+  metadata=$("$reader" version -m /usr/bin/amneziawg-go 2>/dev/null) || return 1
 @METADATA_CHECK@
 }
 if ready; then echo ready; exit 0; fi
@@ -184,7 +184,7 @@ mod tests {
             .split_once("if ready; then echo ready; exit 0; fi")
             .unwrap();
         assert!(!probe.contains("apt-get") && !probe.contains("install -m"));
-        assert!(probe.contains("version -m /usr/bin/n2s-awg-engine"));
+        assert!(probe.contains("version -m /usr/bin/amneziawg-go"));
         assert!(installs.contains(&super::script::LOCK.replace("\r\n", "\n")));
         assert!(installs.contains("GOTOOLCHAIN=local") && installs.contains("-mod=readonly"));
     }

@@ -38,7 +38,7 @@ impl Runtime {
         #[cfg(target_os = "linux")]
         {
             let root = std::path::Path::new("/");
-            let runtime = Self::new(root, root.join("opt/usr/bin/n2s-awg-engine"));
+            let runtime = Self::new(root, root.join("opt/usr/bin/amneziawg-go"));
             let doc = read(db)?;
             let row = find(&doc, id)?;
             if !wanted(row) || !row["applied_config"].is_null() {
@@ -86,7 +86,7 @@ impl Runtime {
         #[cfg(target_os = "linux")]
         {
             let root = std::path::Path::new("/");
-            let runtime = Self::new(root, root.join("opt/usr/bin/n2s-awg-engine"));
+            let runtime = Self::new(root, root.join("opt/usr/bin/amneziawg-go"));
             let doc = read(db)?;
             let graph = (!nested.is_empty())
                 .then(|| super::super::failover::Graph::load(&doc))

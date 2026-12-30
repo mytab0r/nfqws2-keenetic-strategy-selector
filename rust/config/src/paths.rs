@@ -110,13 +110,18 @@ impl Resolver {
         });
         if openwrt {
             for (key, marker) in [
-                (Key::AwgEngineDir, Some("n2s-awg-engine")),
+                // compat: старая legacy-раскладка OpenWrt определялась по Go-движку,
+                // новая — по n2s-awg-engine; учитываем оба имени.
+                (
+                    Key::AwgEngineDir,
+                    Some(&["amneziawg-go", "n2s-awg-engine"][..]),
+                ),
                 (Key::AwgConfigDir, None),
             ] {
                 let native = &paths[key as usize];
                 let legacy = rooted(PATHS[key as usize].0);
                 let installed = |dir: &Path| match marker {
-                    Some(bin) => dir.join(bin).is_file(),
+                    Some(bins) => bins.iter().any(|bin| dir.join(bin).is_file()),
                     None => dir.is_dir(),
                 };
                 if !installed(native) && installed(&legacy) {

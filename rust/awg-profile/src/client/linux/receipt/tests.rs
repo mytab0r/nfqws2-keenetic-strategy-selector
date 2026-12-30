@@ -94,7 +94,7 @@ fn unselected_socket_requires_current_native_receipts_and_exact_own_uapi_mark() 
     fs::create_dir(&proc_dir).unwrap();
     let executable = std::env::current_exe().unwrap();
     symlink(&executable, proc_dir.join("exe")).unwrap();
-    fs::write(proc_dir.join("cmdline"), b"amneziawg-go\0-f\0awg0\0").unwrap();
+    fs::write(proc_dir.join("cmdline"), b"n2s-awg-engine\0-f\0awg0\0").unwrap();
     let stat = |current: u32| {
         fs::write(
             proc_dir.join("stat"),
@@ -262,7 +262,7 @@ fn panel_restart_reclaims_only_the_exact_own_engine_and_explicit_stop_releases_i
     let proc_dir = root.join("proc").join(pid.to_string());
     fs::create_dir(&proc_dir).unwrap();
     symlink(&suite, proc_dir.join("exe")).unwrap();
-    fs::write(proc_dir.join("cmdline"), b"amneziawg-go\0-f\0awg0\0").unwrap();
+    fs::write(proc_dir.join("cmdline"), b"n2s-awg-engine\0-f\0awg0\0").unwrap();
     let stat = |start: u32| format!("{pid} (awg) S {} {start}", "0 ".repeat(18));
     fs::write(proc_dir.join("stat"), stat(150)).unwrap();
     let until = Instant::now() + Duration::from_secs(4);
@@ -365,7 +365,7 @@ fn spawn_fixture(root: &std::path::Path, iface: &str, suite: &std::path::Path) -
     let proc_dir = root.join("proc").join(pid.to_string());
     fs::create_dir(&proc_dir).unwrap();
     symlink(suite, proc_dir.join("exe")).unwrap();
-    fs::write(proc_dir.join("cmdline"), b"amneziawg-go\0-f\0awg0\0").unwrap();
+    fs::write(proc_dir.join("cmdline"), b"n2s-awg-engine\0-f\0awg0\0").unwrap();
     fs::write(
         proc_dir.join("stat"),
         format!("{pid} (awg) S {} 150", "0 ".repeat(18)),

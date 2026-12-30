@@ -1,9 +1,8 @@
 //! Read tunnels created and owned by the router firmware (Keenetic `nwg*`).
 //!
-//! The panel normally launches its own userspace `amneziawg-go`, which exposes
-//! a UAPI socket per `awg*` device. Firmware-owned tunnels have no such socket;
-//! their live peer state is available through `wg show <iface> dump`. This
-//! module discovers those `nwg*` devices.
+//! Firmware-owned tunnels have no userspace socket; their live peer state is
+//! available through `wg show <iface> dump`. This module discovers those
+//! `nwg*` devices.
 
 use nfqws2_router_command::Runner;
 use serde_json::{json, Value};

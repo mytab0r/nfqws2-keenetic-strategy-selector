@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### AWG: удалены последние упоминания Go-движка из кода (пункт 4.2 change `rust-awg-selfheal`)
+
+- `engine_order` (`rust/awg-profile/src/engine_order.rs`) больше не принимает `amneziawg-go`: допустимы только `firmware` и `awgtun`; старый сохранённый порядок с Go невалиден и сводится к default `["firmware", "awgtun"]`. `select_engine_ordered`/`start_router` больше не матчат Go-движок.
+- `rust/config/src/paths.rs`: маркер legacy-раскладки OpenWrt учитывает и `amneziawg-go` (старые установки), и `n2s-awg-engine`; в аварийных Go-путях оставлены compat-упоминания (handoff старого Go-процесса, VPS deploy, разбор Go buildinfo, детектор `awg.engine.foreign_go`).
+- Тесты и комментарии обновлены под Rust-движок `n2s-awg-engine`.
+
 ### AWG: матрица выбора движка + тест статуса роутера (пункт 4.2.1 change `rust-awg-engine`)
 
 - `docs/contracts.md`: матрица «платформа/натив/ядро → движок» (`native-firmware` / `rust-userspace` / `kernel` / `none`) с причинами (`reason`), отдаваемыми в `GET /api/awg2` (`rust/awg-profile/src/runtime.rs::engine_for`).

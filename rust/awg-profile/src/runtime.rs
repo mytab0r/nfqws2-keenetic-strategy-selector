@@ -27,7 +27,7 @@ pub enum EngineChoice {
 }
 
 /// Порядок движков по умолчанию для чистой функции выбора без документа.
-/// `amneziawg-go` не входит в default — стартует только при явном `engine_order`.
+/// Go-движок удалён и в default не входит.
 fn default_order() -> Vec<String> {
     vec![
         crate::engine_order::ENGINE_FIRMWARE.into(),
@@ -75,11 +75,7 @@ pub(crate) fn select_engine_ordered(
                     return EngineChoice::KernelModule;
                 }
             }
-            crate::engine_order::ENGINE_AWGTUN | crate::engine_order::ENGINE_GO
-                if artifact.is_some() =>
-            {
-                // До появления отдельного пути awgtun (2.3) оба имени
-                // указывают на установленный userspace-артефакт.
+            crate::engine_order::ENGINE_AWGTUN if artifact.is_some() => {
                 return EngineChoice::RustUserspace;
             }
             _ => {}
@@ -287,6 +283,8 @@ fn inspect(ver: &str, mods: &str) -> Value {
             _ => (),
         }
     }
+    // compat: buildinfo читается только у бинарника старого Go-движка;
+    // встроенный движок — Rust, у него Go buildinfo нет.
     let is_v3 = path == "github.com/amnezia-vpn/amneziawg-go/v3"
         && (rev == REV || release(version).is_some_and(|v| v >= semver::Version::new(3, 1, 0)));
     if matches!(version, "" | "(devel)") && rev == REV {
@@ -1806,7 +1804,7 @@ mod tests {
     #[test]
     fn engine_order_can_put_userspace_before_firmware() {
         let native = json!({"detected": true, "obfs_module": true, "usable": true});
-        let order = vec!["amneziawg-go".to_string(), "firmware".to_string()];
+        let order = vec!["awgtun".to_string(), "firmware".to_string()];
         let choice = select_engine_ordered(
             &native,
             false,
@@ -1864,38 +1862,33 @@ mod tests {
     }
 
     #[test]
-    fn default_order_never_includes_go_engine() {
+    fn default_order_has_only_rust_engines() {
         let order = default_order();
         assert_eq!(
             order,
             vec![String::from("firmware"), String::from("awgtun")]
         );
-        assert!(!order.iter().any(|n| n == "amneziawg-go"));
+        assert!(order.iter().any(|n| n == "awgtun"));
     }
 
-    /// engine_path() берёт имя из ресурсов сборки (n2s-awg-engine), а не
-    /// amneziawg-go.
+    /// engine_path() берёт имя из ресурсов сборки (n2s-awg-engine).
     #[test]
     fn engine_path_uses_build_resource_binary_name() {
         let dir = tempfile::tempdir().unwrap();
         let rt = Runtime::new(dir.path(), dir.path().join(ENGINE_BIN));
         assert_eq!(rt.engine_path(), dir.path().join(ENGINE_BIN).as_path());
-        assert!(!rt.engine_path().to_string_lossy().contains("amneziawg-go"));
     }
 
     #[test]
-    fn go_engine_starts_only_when_explicitly_ordered() {
-        // Пустой документ → Go не в порядке, даже если бинарник есть на диске.
+    fn invalid_engine_order_falls_back_to_default() {
+        // Пустой документ → порядок по умолчанию.
         assert_eq!(
             engine_order_with_default(&json!({})),
             vec!["firmware", "awgtun"]
         );
-        // Явный engine_order с amneziawg-go хранится как есть.
-        let doc = json!({"engine_order": ["firmware", "awgtun", "amneziawg-go"]});
-        assert_eq!(
-            engine_order_with_default(&doc),
-            vec!["firmware", "awgtun", "amneziawg-go"]
-        );
+        // Неизвестное имя невалидно в engine_order — возвращается default.
+        let doc = json!({"engine_order": ["firmware", "awgtun", "unknown"]});
+        assert_eq!(engine_order_with_default(&doc), vec!["firmware", "awgtun"]);
     }
 
     /// 3.2.1: kmod-amneziawg — модуль есть и профиль поддерживается (`awg set` rc=0)

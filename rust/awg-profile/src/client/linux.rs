@@ -279,7 +279,7 @@ impl Owner {
                 last_handshake = s["last_handshake"].as_u64().unwrap_or_default();
             },
         )?;
-        // Official amneziawg-go omits fwmark for an unmarked socket.
+        // Userspace engine omits fwmark for an unmarked socket.
         // A nested owner must still report its exact nonzero mark.
         let socket_mark = match (mark, expected_outer) {
             (Some(mark), _) => mark,
@@ -2179,12 +2179,7 @@ pub fn start_router(
         .filter(|_| firmware_capable && probe_supported != Some(false));
     let userspace_pos = order
         .iter()
-        .position(|name| {
-            matches!(
-                name.as_str(),
-                crate::engine_order::ENGINE_AWGTUN | crate::engine_order::ENGINE_GO
-            )
-        })
+        .position(|name| matches!(name.as_str(), crate::engine_order::ENGINE_AWGTUN))
         .filter(|_| engine["installed"] == true);
     // 2.4.1: перед созданием awgN userspace-движком проверить, что имя свободно —
     // sysfs, занятость сокета и маркер владельца. nwg* движок не трогает никогда.
@@ -3103,7 +3098,7 @@ mod tests {
                 "{rendered:?}"
             );
             assert!(
-                !rendered.iter().any(|call| call.contains("amneziawg-go")),
+                !rendered.iter().any(|call| call.contains("n2s-awg-engine")),
                 "{rendered:?}"
             );
             assert!(!root.path().join("var/run/amneziawg/awg3.sock").exists());
@@ -3137,7 +3132,7 @@ mod tests {
                 "{rendered:?}"
             );
             assert!(
-                !rendered.iter().any(|call| call.contains("amneziawg-go")),
+                !rendered.iter().any(|call| call.contains("n2s-awg-engine")),
                 "{rendered:?}"
             );
         }

@@ -1,0 +1,15 @@
+{
+  "task": "doctor-background-log",
+  "cmd": "cargo test --locked -p nfqws2-awg-profile doctor::tests::orphan_route_ignores_keenetic_policy_rules",
+  "base_rev": "628e509",
+  "head_rev": "433f0a9",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "thread 'doctor::tests::orphan_route_ignores_keenetic_policy_rules' panicked: Finding { found: true, summary: \"осиротевших fwmark-правил/таблиц: 2\" }\ntest result: FAILED. 0 passed; 1 failed",
+  "green_log_tail": "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 431 filtered out; finished in 0.01s",
+  "weak": null,
+  "generated_at": "2026-12-30T17:00:00Z",
+  "self_review": "Проверено: фоновый лог doctor дедуплицирует находки и не теряет успешный detect; routing_state логируется раз до смены/очистки и проверяется в фоне раз в 60с без открытия UI; фильтр orphan не трогает правила/таблицы Keenetic (fwmark 0x0ffffxxx, таблицы 4096+); тест падает на базе и проходит с фиксом; секретов и запрещённых путей в диффе нет."
+}

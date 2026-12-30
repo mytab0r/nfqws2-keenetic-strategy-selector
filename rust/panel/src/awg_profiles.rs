@@ -38,6 +38,17 @@ pub(crate) fn profile_status(s: &Shared) -> std::io::Result<Value> {
     let (platform, iface_source) = platform_info(&s.router_root);
     value["platform"] = Value::String(platform.into());
     value["iface_source"] = Value::String(iface_source.into());
+    let error = value["routing_state"]["error"].as_str().unwrap_or("");
+    let mut last = s
+        .routing_error_logged
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if error.is_empty() {
+        last.clear();
+    } else if *last != error {
+        s.logs.append("awg2", "warn", &format!("routing: {error}"));
+        *last = error.to_owned();
+    }
     Ok(value)
 }
 
@@ -779,7 +790,9 @@ pub async fn restore(state: &Shared) {
     let weak = std::sync::Arc::downgrade(state);
     tokio::spawn(async move {
         let mut last_error = String::new();
+        let mut last_status_error = String::new();
         let mut last_apply = std::time::Instant::now();
+        let mut last_status = std::time::Instant::now();
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             let Some(s) = weak.upgrade() else {
@@ -791,6 +804,21 @@ pub async fn restore(state: &Shared) {
             if last_apply.elapsed() >= std::time::Duration::from_secs(30) {
                 last_apply = std::time::Instant::now();
                 crate::awg_rules::kernel::boot_apply(&s).await;
+            }
+            // Логируем ошибку routing_state без открытой страницы панели:
+            // profile_status сам дедуплицирует текст через routing_error_logged.
+            if last_status.elapsed() >= std::time::Duration::from_secs(60) {
+                last_status = std::time::Instant::now();
+                let st = s.clone();
+                match blocking(move || profile_status(&st)).await {
+                    Ok(_) => last_status_error.clear(),
+                    Err(e) if e.1 != last_status_error => {
+                        last_status_error = e.1.clone();
+                        s.logs
+                            .append("awg2", "warn", &format!("статус профиля: {}", e.1));
+                    }
+                    Err(_) => {}
+                }
             }
             if !s.awg_runtime.has_managed_clients() {
                 continue;

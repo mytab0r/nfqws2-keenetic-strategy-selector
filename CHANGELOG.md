@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Doctor: фоновые находки и ошибки маршрутов пишутся в лог; ложные orphan-правила Keenetic
+
+- `rust/panel/src/doctor.rs`: таймер раз в 60с теперь логирует новые находки doctor (с дедупликацией до смены/исчезновения) и ошибки `detect`, а не выбрасывает успешный отчёт.
+- `rust/panel/src/awg_profiles.rs`: ошибка `routing_state` пишется в журнал `awg2` один раз до изменения текста; статус проверяется в фоне раз в 60с, даже если страница панели не открыта.
+- `rust/awg-profile/src/doctor.rs`: `awg.rules.orphan_route` больше не считает своими правила и таблицы Keenetic (fwmark `0x0ffffxxx`, таблицы 4096+); проверяются только метки с битом 28 / `0xa` и таблицы 700, 4070, 828..998.
+
 ### Process-entities: Projects v2 поля/связи в sync (process-entities 2.1)
 
 - `scripts/agent/sync_entities.py`: задачи парсят аннотации `{status:..., dependsOn:...}` и выводят `Status:`/`DependsOn:` в управляемый блок issue; `add_to_project` принимает `fields` (best-effort, без scope `project` — пропуск с предупреждением).

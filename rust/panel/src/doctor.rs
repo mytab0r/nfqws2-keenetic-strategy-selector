@@ -113,22 +113,10 @@ async fn apply(
 /// Startup pass: log all findings, then apply `auto && Blocking` heals.
 /// Called from `awg_profiles::restore` before tunnels are raised.
 pub(crate) fn startup(s: &Shared) {
-    use nfqws2_awg_profile::doctor::{detect, heal_auto_blocking, Severity};
+    use nfqws2_awg_profile::doctor::{detect, heal_auto_blocking};
+    let mut seen = std::collections::HashSet::new();
     match detect(&s.router_root, &s.store, &System) {
-        Ok(report) => {
-            for check in report.checks.iter().filter(|c| c.finding.found) {
-                let level = match check.severity {
-                    Severity::Blocking => "warn",
-                    Severity::Warn => "warn",
-                    Severity::Info => "info",
-                };
-                s.logs.append(
-                    "doctor",
-                    level,
-                    &format!("{}: {}", check.id, check.finding.summary),
-                );
-            }
-        }
+        Ok(report) => log_findings(&s.logs, &report, &mut seen),
         Err(e) => s.logs.append("doctor", "warn", &format!("detect: {e}")),
     }
     match heal_auto_blocking(&s.router_root, &s.store, &System) {
@@ -145,7 +133,7 @@ pub(crate) fn startup(s: &Shared) {
     }
     // 60 с, только чтение: détect所有 находки и пишем их в лог, никогда не мутируем ФС.
     // Лечение выполняется только startup (auto && Blocking) или POST /api/system/doctor/apply с confirm.
-    *s.doctor_timer.lock().unwrap() = Some(start_timer(s));
+    *s.doctor_timer.lock().unwrap() = Some(start_timer(s, seen));
 }
 
 /// Остановить 60-с цикл детекта при выключении панели.
@@ -158,16 +146,64 @@ pub(crate) fn shutdown(state: &Shared) {
 /// 60-с read-only цикл: detect(all) каждый такт, пишет находки в лог.
 /// Никогда не вызывает heal — только observe. Панель не блокируется (слабая ссылка
 /// на состояние, вывод при исчезновении процесса).
-fn start_timer(state: &Shared) -> tokio::task::JoinHandle<()> {
+fn severity_level(severity: nfqws2_awg_profile::doctor::Severity) -> &'static str {
+    use nfqws2_awg_profile::doctor::Severity;
+    match severity {
+        Severity::Blocking | Severity::Warn => "warn",
+        Severity::Info => "info",
+    }
+}
+
+fn log_findings(
+    logs: &nfqws2_monitor::LogBuffer,
+    report: &nfqws2_awg_profile::doctor::DetectReport,
+    seen: &mut std::collections::HashSet<String>,
+) {
+    let current: std::collections::HashSet<String> = report
+        .checks
+        .iter()
+        .filter(|c| c.finding.found)
+        .map(|c| {
+            format!(
+                "{}:{}:{}",
+                c.id,
+                c.finding.summary,
+                severity_level(c.severity)
+            )
+        })
+        .collect();
+    for check in report.checks.iter().filter(|c| c.finding.found) {
+        let key = format!(
+            "{}:{}:{}",
+            check.id,
+            check.finding.summary,
+            severity_level(check.severity)
+        );
+        if seen.insert(key) {
+            logs.append(
+                "doctor",
+                severity_level(check.severity),
+                &format!("{}: {}", check.id, check.finding.summary),
+            );
+        }
+    }
+    seen.retain(|key| current.contains(key));
+}
+
+fn start_timer(
+    state: &Shared,
+    mut seen: std::collections::HashSet<String>,
+) -> tokio::task::JoinHandle<()> {
     let weak = Arc::downgrade(state);
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
             let Some(s) = weak.upgrade() else { break };
-            if let Err(e) = nfqws2_awg_profile::doctor::detect(&s.router_root, &s.store, &System) {
-                s.logs
-                    .append("doctor", "warn", &format!("detect(timer): {e}"));
-                continue;
+            match nfqws2_awg_profile::doctor::detect(&s.router_root, &s.store, &System) {
+                Ok(report) => log_findings(&s.logs, &report, &mut seen),
+                Err(e) => s
+                    .logs
+                    .append("doctor", "warn", &format!("detect(timer): {e}")),
             }
         }
     })
@@ -621,5 +657,32 @@ mod tests {
             state.doctor_timer.lock().unwrap().is_none(),
             "doctor timer должен быть остановлен после shutdown"
         );
+    }
+    #[test]
+    fn periodic_log_deduplicates_until_finding_changes_or_clears() {
+        use nfqws2_awg_profile::doctor::{DetectEntry, Finding, Severity};
+        let logs = nfqws2_monitor::LogBuffer::default();
+        let mut seen = std::collections::HashSet::new();
+        let report = |summary: Option<&str>| nfqws2_awg_profile::doctor::DetectReport {
+            checks: vec![DetectEntry {
+                id: "awg.engine.native_available",
+                title: "",
+                severity: Severity::Warn,
+                auto: false,
+                finding: Finding {
+                    found: summary.is_some(),
+                    summary: summary.unwrap_or("").into(),
+                    details: None,
+                },
+            }],
+        };
+        log_findings(&logs, &report(Some("a")), &mut seen);
+        log_findings(&logs, &report(Some("a")), &mut seen);
+        assert_eq!(logs.snapshot("doctor", 10).entries.len(), 1);
+        log_findings(&logs, &report(Some("b")), &mut seen);
+        assert_eq!(logs.snapshot("doctor", 10).entries.len(), 2);
+        log_findings(&logs, &report(None), &mut seen);
+        log_findings(&logs, &report(Some("b")), &mut seen);
+        assert_eq!(logs.snapshot("doctor", 10).entries.len(), 3);
     }
 }

@@ -49,6 +49,7 @@ pub struct AppState {
     pub active_test: Arc<std::sync::atomic::AtomicBool>,
     pub router_root: std::path::PathBuf,
     pub doctor_timer: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
+    pub routing_error_logged: std::sync::Mutex<String>,
 }
 pub type Shared = Arc<AppState>;
 
@@ -151,6 +152,7 @@ impl AppState {
             active_test: Default::default(),
             router_root: router_root.to_path_buf(),
             doctor_timer: Default::default(),
+            routing_error_logged: Default::default(),
         }))
     }
 }

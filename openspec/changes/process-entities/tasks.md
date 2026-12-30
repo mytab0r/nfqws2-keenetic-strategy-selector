@@ -6,7 +6,7 @@
 - [x] 1.4 thread_id в outcomes.jsonl; timeline в STATE
 - [x] 1.5 workflow entities.yml (push n2s по openspec + dispatch)
 - [x] 1.6 PROJECT.md §11 принципы + ссылка из AGENTS.md
-- [ ] 2.1 Projects v2 поля/связи (status, priority, severity, epic/story, dependsOn)
+- [x] 2.1 Projects v2 поля/связи (status, priority, severity, epic/story, dependsOn)
       — после выдачи scope `project` и `N2S_PROJECT_NUMBER` (E-process-entities)
 - [x] 2.2.1 CI-падение → issue `type:bug` с дедупом по fingerprint (issue-triage):
       детект падения, отпечаток, создание/обновление issue.

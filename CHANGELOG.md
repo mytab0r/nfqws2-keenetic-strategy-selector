@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Process-entities: Projects v2 поля/связи в sync (process-entities 2.1)
+
+- `scripts/agent/sync_entities.py`: задачи парсят аннотации `{status:..., dependsOn:...}` и выводят `Status:`/`DependsOn:` в управляемый блок issue; `add_to_project` принимает `fields` (best-effort, без scope `project` — пропуск с предупреждением).
+- Тесты: `test_sync_entities.py` — парсинг `status`/`dependsOn` и их отражение в managed-блоке.
+
 ### Релиз: публикация фида не зависит от `/tmp` на self-hosted runner
 
 - `.github/workflows/rust-release.yml`: шаг «Publish feed to gh-pages» клонирует `gh-pages` в `$RUNNER_TEMP/gh-pages.XXXXXX` с `TMPDIR=${{ runner.temp }}` — на раннере `/tmp` имеет режим `0700 root`, пользователь `runner` получал `mktemp: Permission denied`.

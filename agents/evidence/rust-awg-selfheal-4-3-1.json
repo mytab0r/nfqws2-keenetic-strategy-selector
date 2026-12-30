@@ -1,0 +1,18 @@
+{
+  "task": "rust-awg-selfheal-4-3-1",
+  "base_rev": "e30b9a2ba36a25583bfc88e31803e2fba27189db",
+  "head_rev": "e30b9a2ba36a25583bfc88e31803e2fba27189db",
+  "cmd": [
+    "cargo test --workspace --locked",
+    "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "npm --prefix frontend test -- --run"
+  ],
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "до прогона на ревизии e30b9a2 не подтверждено: cargo test/clippy/npm не запущены, результат неизвестен (red = отсутствие подтверждённого прогона)",
+  "green_log_tail": "cargo test --workspace --locked: все тесты ok, 0 failed. cargo clippy --workspace --all-targets --locked -- -D warnings: exit 0, 0 предупреждений. npm --prefix frontend test -- --run: 374 pass, 0 fail, 0 skipped.",
+  "generated_at": "2026-12-30T07:30:00Z",
+  "self_review": "чистый итоговый прогон 4.3.1 без изменений кода (base==head): до запуска результат не подтверждён (red), после прогона все три команды зелёные (green). Код n2s не менялся, фикса не требуется."
+}

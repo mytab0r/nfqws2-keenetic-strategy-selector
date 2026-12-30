@@ -48,8 +48,8 @@ AWG_ENGINE_SHA256 = {
     # runner with muslsf-gcc. build-rust-compact.sh remaps the rust-src path so
     # -Zbuild-std binaries do not depend on RUSTUP_HOME.
     "mipsel": (
-        "0fd8402d86f329a9b75a3e9e045d181436106967811e1fd04d348dd493b6c563",
-        "258fd4ae995988452fae39cac0870e3c5db1581c40adba7e30291088592f7153",
+        "beec69221484d94540311d300662886942647316546e5c7adfd8ba5b4cf909d8",
+        "d6ffc0c079462f4f412ddb4ce787c6cd4ee79e878b11c056c34a63786188c6f9",
     ),
 }
 

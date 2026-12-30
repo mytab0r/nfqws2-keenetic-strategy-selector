@@ -420,11 +420,12 @@ jobs:
           export AR_mipsel_unknown_linux_musl=llvm-ar
           export CARGO_TARGET_MIPSEL_UNKNOWN_LINUX_MUSL_LINKER="$PWD/scripts/rust-mips-cc.py"
           sysroot=$(rustc +nightly-2026-07-11 --print sysroot)
+          cargo_home="${CARGO_HOME:-$HOME/.cargo}"
           mkdir -p dist/awg-engine
           for target in aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf mipsel-unknown-linux-musl; do
             case "$target" in
               mipsel*)
-                RUSTFLAGS="-Ctarget-feature=+crt-static -Clink-self-contained=no --remap-path-prefix=$sysroot=/rustc" \
+                RUSTFLAGS="-Ctarget-feature=+crt-static -Clink-self-contained=no --remap-path-prefix=$sysroot=/rustc --remap-path-prefix=$cargo_home=/cargo" \
                   cargo +nightly-2026-07-11 build --release --locked -Zbuild-std=std,panic_abort \
                   --target "$target" --target-dir target/awg-engine -p n2s-awg-engine ;;
               *)

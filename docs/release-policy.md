@@ -83,9 +83,10 @@ histories`). Пока bootstrap не сделан, stable-фид не обнов
 `n2s-awg-engine` собирается из `rust/awg-engine` в том же job, но перед упаковкой
 его SHA256 сверяется с `AWG_ENGINE_SHA256` в `scripts/build-compact-feed.py`
 (защита от подмены бинаря). Бинарь встраивает пути `rust-src` при
-`-Zbuild-std`, поэтому `scripts/build-rust-compact.sh` и job `awg-engine`
-передают `--remap-path-prefix=<sysroot>=/rustc`: хэш не зависит от `RUSTUP_HOME`
-и хоста раннера.
+`-Zbuild-std` и пути registry (`~/.cargo/registry`), поэтому
+`scripts/build-rust-compact.sh` и job `awg-engine` передают
+`--remap-path-prefix=<sysroot>=/rustc` и `--remap-path-prefix=<cargo_home>=/cargo`:
+хэш не зависит от `RUSTUP_HOME`, `CARGO_HOME` и хоста раннера.
 
 - `mipsel`: два допустимых хэша — zig cc (hosted CI, `compact.yml`) и
   muslsf-gcc (self-hosted runner, `rust-release.yml`).

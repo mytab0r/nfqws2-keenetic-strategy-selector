@@ -11,6 +11,13 @@
 - `scripts/build-compact-feed.py`: обновлены `AWG_ENGINE_SHA256` — mipsel (zig cc и muslsf-gcc), aarch64 и armv7 (профиль `LTO=false`, как в фид-сборках).
 - `.github/workflows/compact.yml`: job `awg-engine` собирает движок с профилем фид-сборок и сверяет хэши всех трёх архитектур с `AWG_ENGINE_SHA256` на каждом PR.
 - `scripts/agent/hygiene.py`: правило C23 — изменение `rust/awg-engine` требует обновления пинов в том же PR; `docs/release-policy.md` описывает процесс и фактическое состояние bootstrap `main`.
+
+### AWG: ротация WARP endpoint больше не блокирует переподключение именованных туннелей
+
+- `Generation` (`rust/awg-rules/src/sources.rs`) получила поле `format`; новая версия не включает endpoint/fingerprint подключений в хэш поколения локальных источников, поэтому смена endpoint (автозамена WARP в обход routed-commit) больше не ломает `validate_named_reconnect` и `local_sources_changed`. Старый штамп формата 0 мигрирует однократным `ReloadSources` (`can_replace_in`), проверки `validate_named_reconnect`/`rebind_local_sources` идут через `Generation::matches`.
+- `apply_attempt` (`rust/awg-profile/src/client/supervisor/named_reconnect.rs`): ошибка предусловия (`check_recovery_row`, `validate`, `refresh`, чтение/старт) теперь списывает попытку через `attempted`, включая backoff, а `WouldBlock` не пишется в журнал событий как «переподключение AWG: operation would block».
+- Тесты: `endpoint_edit_outside_commit_keeps_generation_and_heals_legacy`, `named_watchdog_validate_wouldblock_spends_attempt_for_backoff`; `setup_named` больше не перештамповывает `local_sources` вручную.
+
 ### AWG: удалены последние упоминания Go-движка из кода (пункт 4.2 change `rust-awg-selfheal`)
 
 - `engine_order` (`rust/awg-profile/src/engine_order.rs`) больше не принимает `amneziawg-go`: допустимы только `firmware` и `awgtun`; старый сохранённый порядок с Go невалиден и сводится к default `["firmware", "awgtun"]`. `select_engine_ordered`/`start_router` больше не матчат Go-движок.

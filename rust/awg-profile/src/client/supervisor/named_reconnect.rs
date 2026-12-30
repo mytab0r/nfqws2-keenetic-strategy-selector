@@ -291,7 +291,11 @@ impl Runtime {
                     },
                 ) {
                     managed.recovery.error = error.to_string();
-                    events.push(format!("{id}: переподключение AWG: {error}"));
+                    // A busy routing/store lock is a transient precondition, not
+                    // a failed reconnect; the spent attempt still backs it off.
+                    if error.kind() != io::ErrorKind::WouldBlock {
+                        events.push(format!("{id}: переподключение AWG: {error}"));
+                    }
                 }
             }
         }
@@ -321,6 +325,19 @@ fn remains_failed(
     let now = crate::now();
     recovery.adjust_clock(now, Instant::now());
     recovery.observe(now, alive, snapshot.as_ref(), settings) == Action::Reconnect
+}
+
+fn attempt_precondition_failed(
+    recovery: &mut Recovery,
+    request: &NamedReconnectRequest,
+    error: &io::Error,
+) {
+    (recovery.tried, recovery.exhausted) = request.next;
+    recovery.candidate.clone_from(&request.raw);
+    recovery.attempted(
+        crate::now(),
+        &Err(io::Error::new(error.kind(), error.to_string())),
+    );
 }
 
 fn apply_attempt(
@@ -401,21 +418,43 @@ fn apply_attempt(
     });
     let result = match selected {
         Ok((endpoint, addresses)) => {
-            check_recovery_row(ctx.db, row)?;
-            (ctx.validate)(NamedReconnectTarget {
+            if let Err(error) = check_recovery_row(ctx.db, row) {
+                attempt_precondition_failed(recovery, &request, &error);
+                return Err(error);
+            }
+            if let Err(error) = (ctx.validate)(NamedReconnectTarget {
                 id: &request.id,
                 iface: &request.iface,
                 raw: &request.raw,
                 revision: request.revision,
                 selected: endpoint,
                 addresses: &addresses,
-            })?;
-            refresh(endpoint)?;
+            }) {
+                attempt_precondition_failed(recovery, &request, &error);
+                return Err(error);
+            }
+            if let Err(error) = refresh(endpoint) {
+                attempt_precondition_failed(recovery, &request, &error);
+                return Err(error);
+            }
             if !remains_failed(managed.tunnel.as_mut(), recovery, request.alive, &settings) {
                 return Ok(());
             }
-            let current = read(ctx.db)?;
-            if find(&current, &request.id)? != row
+            let current = match read(ctx.db) {
+                Ok(current) => current,
+                Err(error) => {
+                    attempt_precondition_failed(recovery, &request, &error);
+                    return Err(error);
+                }
+            };
+            let current_row = match find(&current, &request.id) {
+                Ok(current_row) => current_row,
+                Err(error) => {
+                    attempt_precondition_failed(recovery, &request, &error);
+                    return Err(error);
+                }
+            };
+            if current_row != row
                 || !same_policy_revision(&current, &request.id, request.revision)
                 || fallback.is_some_and(|(generation, expires)| {
                     expires <= Instant::now() || (ctx.dns_failure)() != Some(generation)
@@ -432,13 +471,19 @@ fn apply_attempt(
                 });
             }
             spec.endpoint = endpoint.to_string();
-            (|| {
+            match (|| {
                 managed.tunnel.stop()?;
                 recovery.nested.launched(crate::now(), false);
                 managed.tunnel = Box::new(Stopped);
                 managed.tunnel = start(spec)?;
                 Ok(())
-            })()
+            })() {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    attempt_precondition_failed(recovery, &request, &error);
+                    return Err(error);
+                }
+            }
         }
         Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Err(error),
         Err(error) => Err(error),
@@ -785,6 +830,42 @@ mod tests {
             assert_eq!(managed.recovery.attempts, attempts);
             assert!(fixture.running.load(Ordering::SeqCst));
         }
+    }
+
+    #[test]
+    fn named_watchdog_validate_wouldblock_spends_attempt_for_backoff() {
+        let fixture = Fixture::new();
+        let request = fixture.collect();
+        let doc = read(&fixture.db).unwrap();
+        let ctx = AttemptContext {
+            db: &fixture.db,
+            doc: &doc,
+            scope: &|_, _, _| Ok(Some(REVISION)),
+            validate: &|_| Err(io::ErrorKind::WouldBlock.into()),
+            dns_failure: &|| None,
+        };
+        let mut owned = fixture.runtime.clients.0.lock().unwrap();
+        let managed = owned.get_mut(&fixture.id).unwrap();
+        let error = apply_attempt(
+            &ctx,
+            managed,
+            ResolvedNamedReconnect {
+                request,
+                addresses: Ok(vec!["192.0.2.18:2408".parse().unwrap()]),
+            },
+            |_| unreachable!(),
+            |_| unreachable!(),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(managed.recovery.attempts, 2);
+        assert!(
+            managed
+                .recovery
+                .retry_at(&crate::recovery_settings(&json!({})))
+                > crate::now()
+        );
+        assert!(fixture.running.load(Ordering::SeqCst));
     }
 
     fn remember_hint(managed: &mut Managed, expires: Instant) -> SocketAddr {

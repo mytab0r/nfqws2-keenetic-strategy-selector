@@ -98,7 +98,7 @@ pub fn validate_named_reconnect(
         }
         if let Some(saved) = &j.committed.local_sources {
             let effective = crate::sources::current(db, &doc)?;
-            if crate::sources::Generation::from_policy(&doc, &effective)?.as_ref() != Some(saved) {
+            if !saved.matches(&doc, &effective)? {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
         }

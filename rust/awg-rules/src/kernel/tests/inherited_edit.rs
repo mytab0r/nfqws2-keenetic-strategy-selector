@@ -796,7 +796,8 @@ fn inherited_edit(
         let mut verified = Journal::read(&db).unwrap().committed;
         if with_sources {
             assert_eq!(path(&router, LEARNED), "awg0");
-            assert_eq!(verified.local_sources == committed.local_sources, restore);
+            // Endpoint edits no longer change the generation stamp (format 1).
+            assert!(verified.local_sources == committed.local_sources);
             verified.local_sources.clone_from(&committed.local_sources);
             source(&db, CHANGED_LIST_IP);
             assert!(local_sources_changed(&db).unwrap());

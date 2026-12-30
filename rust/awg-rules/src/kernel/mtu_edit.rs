@@ -1226,7 +1226,9 @@ pub(super) fn rebind_local_sources(
     }
     let material = crate::sources::current(db, doc)?;
     let rebound = crate::sources::Generation::from_policy(doc, &material)?.ok_or_else(changed)?;
-    if (change.legacy_predecessor.is_some() || recorded_native_mtu(change)) && &rebound == saved {
+    if (change.legacy_predecessor.is_some() || recorded_native_mtu(change))
+        && saved.matches(doc, &material)?
+    {
         return Ok(Some(rebound));
     }
     let mut prior = doc.clone();
@@ -1257,7 +1259,7 @@ pub(super) fn rebind_local_sources(
             return Err(invalid());
         };
     }
-    if crate::sources::Generation::from_policy(&prior, &material)?.as_ref() != Some(saved) {
+    if !saved.matches(&prior, &material)? {
         return Err(changed());
     }
     Ok(Some(rebound))

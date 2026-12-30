@@ -31,16 +31,7 @@ fn setup_named(db: &Store, run: &dyn Runner, sourced: bool) -> String {
         Ok(())
     })
     .unwrap();
-    let mut journal = Journal::read(db).unwrap();
-    if sourced {
-        let doc = nfqws2_awg_profile::read(db).unwrap();
-        let effective = crate::sources::current(db, &doc).unwrap();
-        let source = crate::sources::Generation::from_policy(&doc, &effective).unwrap();
-        journal.committed.local_sources.clone_from(&source);
-        journal.installed.local_sources = source;
-        db.transaction(|tx| tx.save_runtime_bounded(RECEIPT, &journal, RECEIPT_LIMIT))
-            .unwrap();
-    }
+    let journal = Journal::read(db).unwrap();
     journal.committed.targets["awg0"].id.clone()
 }
 

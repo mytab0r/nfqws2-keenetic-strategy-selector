@@ -1,0 +1,16 @@
+{
+  "task": "fix-awg-reconnect-wouldblock",
+  "cmd": "CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_TARGET_DIR=/mnt/data/caches/n2s-target-verify cargo test --locked -p nfqws2-awg-rules --lib named_reconnect_keeps_old_state_on_collision_wrong_wan_or_stale_policy -- --nocapture",
+  "base_rev": "e30b9a2ba36a25583bfc88e31803e2fba27189db",
+  "head_rev": "4cbc8a6f4e21c97f825439d16dabf2bfb5c2e52e",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "th `RUST_BACKTRACE=1` environment variable to display a backtrace\ntest kernel::tests::named_reconnect::named_reconnect_keeps_old_state_on_collision_wrong_wan_or_stale_policy ... FAILED\n\nfailures:\n\nfailures:\n    kernel::tests::named_reconnect::named_reconnect_keeps_old_state_on_collision_wrong_wan_or_stale_policy\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 450 filtered out; finished in 0.07s\n\nerror: test failed, to rerun pass `-p nfqws2-awg-rules --lib`\n\n[exited with code 0]\n",
+  "green_log_tail": "worktrees/wt-reconnect-block/rust/awg-profile)\n    Finished `test` profile [unoptimized] target(s) in 47.39s\n     Running unittests src/lib.rs (/mnt/data/caches/n2s-target-verify/debug/build/nfqws2-awg-profile/06d08092b6c3ae7c/out/nfqws2_awg_profile-06d08092b6c3ae7c)\n\nrunning 1 test\ntest client::supervisor::named_reconnect::tests::named_watchdog_validate_wouldblock_spends_attempt_for_backoff ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 436 filtered out; finished in 0.05s\n\n",
+  "weak": null,
+  "method": "red: base e30b9a2 + только удаление ручного пере-штампа local_sources в setup_named (production-код без фикса); green: ветка task/fix-awg-reconnect-wouldblock",
+  "generated_at": "2026-12-30T04:54:06Z",
+  "self_review": "SELF_REVIEW: изменение минимально и в границах задачи: Generation получила формат 1 без endpoint/fingerprint, legacy формат 0 пересчитывается по-старому и однократно перештамповывается через ReloadSources; validate_named_reconnect/rebind_local_sources/local_sources_changed переведены на matches/can_replace_in. В supervisor apply_attempt ошибки предусловий теперь списывают попытку и уходят в backoff, WouldBlock не спамит события. Проверены полные awg-rules --lib (347 passed, 105 ignored) и awg-profile --lib (433 passed, 4 ignored), clippy -D warnings, fmt и check.sh --fast. Риск: на роутере со старым journal (format 0) первый ReloadSources перештампует local_sources; изменения API/awg.json нет; роутер не обновлялся."
+}

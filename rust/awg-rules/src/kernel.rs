@@ -1485,10 +1485,16 @@ fn operate_with_inputs(
                 (resolved.plan, resolved.endpoints, Vec::new())
             } else if reload {
                 let config = crate::sources::current(db, &doc)?;
+                let replace = j
+                    .committed
+                    .local_sources
+                    .as_ref()
+                    .map(|old| old.can_replace_in(&doc, &config))
+                    .transpose()?
+                    .unwrap_or(false);
                 let members = learning::saved_members(db, &config)?;
                 let intent = plan::compile_effective(&doc, config, snapshot, false, &members, j.committed.layout())?;
-                if !j.committed.local_sources.as_ref().zip(intent.local_sources.as_ref())
-                    .is_some_and(|(old, current)| old.can_replace(current)) {
+                if !replace || intent.local_sources.is_none() {
                     return Err(err("снимок источников больше не относится к подтверждённой политике"));
                 }
                 let resolved = plan::resolve_on(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
@@ -2161,8 +2167,7 @@ pub fn local_sources_changed(db: &Store) -> io::Result<bool> {
     };
     let doc = nfqws2_awg_profile::read(db)?;
     let config = crate::sources::current(db, &doc)?;
-    let fresh = crate::sources::Generation::from_policy(&doc, &config)?;
-    Ok(j.expires == 0 && j.preparing.is_empty() && fresh.is_some_and(|new| old.can_replace(&new)))
+    Ok(j.expires == 0 && j.preparing.is_empty() && old.can_replace_in(&doc, &config)?)
 }
 pub fn scheduled(db: &Store) -> io::Result<Schedule> {
     Ok(scheduled_with_fw4(db)?.0)

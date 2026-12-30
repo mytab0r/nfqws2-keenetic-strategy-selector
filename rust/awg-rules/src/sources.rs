@@ -19,26 +19,59 @@ pub const MAX_SOURCE_BYTES: usize = 4 << 20;
 pub const MAX_SOURCE_ENTRIES: usize = 100_000;
 type Sources = BTreeMap<String, Vec<String>>;
 
+const FORMAT: u8 = 1;
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Generation {
+    // Legacy stamps (format 0) hash endpoint/fingerprint, so a WARP endpoint
+    // edit made outside a routed commit invalidates them forever.
+    #[serde(default)]
+    format: u8,
     draft: String,
     content: String,
 }
 impl Generation {
-    pub(crate) fn from_policy(doc: &Value, effective: &Routing) -> io::Result<Option<Self>> {
+    fn compute(doc: &Value, effective: &Routing, format: u8) -> io::Result<Option<Self>> {
         if !effective.zones.iter().any(|z| z.source_key.is_some()) {
             return Ok(None);
         }
         let raw = policy::current(doc)?;
-        let refs = crate::identity::refs(doc, &crate::identity::live(doc))?;
+        let mut refs = crate::identity::refs(doc, &crate::identity::live(doc))?;
+        if format > 0 {
+            for r in refs.values_mut() {
+                r.endpoint.clear();
+                r.fingerprint.clear();
+            }
+        }
         Ok(Some(Self {
+            format,
             draft: policy::policy_hash(&raw, &refs),
             content: policy::policy_hash(effective, &refs),
         }))
     }
-    pub(crate) fn can_replace(&self, newer: &Self) -> bool {
-        self.draft == newer.draft && self.content != newer.content
+    pub(crate) fn from_policy(doc: &Value, effective: &Routing) -> io::Result<Option<Self>> {
+        Self::compute(doc, effective, FORMAT)
+    }
+    pub(crate) fn matches(&self, doc: &Value, effective: &Routing) -> io::Result<bool> {
+        if self.format > FORMAT {
+            return Ok(false);
+        }
+        Ok(Self::compute(doc, effective, self.format)?.as_ref() == Some(self))
+    }
+    pub(crate) fn can_replace_in(&self, doc: &Value, effective: &Routing) -> io::Result<bool> {
+        if self.format > FORMAT {
+            return Ok(false);
+        }
+        let Some(current) = Self::compute(doc, effective, self.format)? else {
+            return Ok(false);
+        };
+        Ok(if self.format < FORMAT {
+            // A legacy stamp cannot prove the endpoint it was built with, so
+            // any draft difference rewrites it once into the current format.
+            self.draft != current.draft || self.content != current.content
+        } else {
+            self.draft == current.draft && self.content != current.content
+        })
     }
 }
 
@@ -222,4 +255,63 @@ fn expands_four_full_go_ip_lists_without_losing_zone_references() {
         assert!(zone.domains.is_empty());
         assert_eq!(draft.zones[index].domains, [format!("list:{index}")]);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn endpoint_edit_outside_commit_keeps_generation_and_heals_legacy() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::open(dir.path()).unwrap();
+    nfqws2_awg_profile::edit_document(&db, |doc| {
+        doc["routing"] = json!({"mode":"zones"});
+        let row = &mut doc["servers"][0]["config"];
+        row["endpoint"] = json!("old.example:2408");
+        row["public_key"] = json!("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=");
+        row["client_iface"] = json!("awg0");
+        row["routing"] = json!({"mode":"zones","zones":[
+            {"order":1,"route":"tunnel","enabled":true,"domains":["list:office"]}
+        ]});
+        Ok(())
+    })
+    .unwrap();
+    let load = || {
+        let doc = nfqws2_awg_profile::read(&db).unwrap();
+        let effective = current(&db, &doc).unwrap();
+        (doc, effective)
+    };
+    stage(&db, |_, _| Ok(vec!["*.office.test".into()])).unwrap();
+    let (doc, effective) = load();
+    let fresh = Generation::from_policy(&doc, &effective).unwrap().unwrap();
+    assert!(fresh.matches(&doc, &effective).unwrap());
+    assert!(!fresh.can_replace_in(&doc, &effective).unwrap());
+    let legacy = Generation::compute(&doc, &effective, 0).unwrap().unwrap();
+    let mut raw = serde_json::to_value(&legacy).unwrap();
+    raw.as_object_mut().unwrap().remove("format");
+    let legacy: Generation = serde_json::from_value(raw).unwrap();
+    assert!(legacy.matches(&doc, &effective).unwrap());
+
+    // WARP rotation rewrites endpoint without a routed commit.
+    nfqws2_awg_profile::edit_document(&db, |doc| {
+        doc["servers"][0]["config"]["endpoint"] = json!("new.example:2408");
+        Ok(())
+    })
+    .unwrap();
+    let (doc, effective) = load();
+    assert!(fresh.matches(&doc, &effective).unwrap());
+    assert!(!legacy.matches(&doc, &effective).unwrap());
+    assert!(legacy.can_replace_in(&doc, &effective).unwrap());
+
+    // A legacy stamp with unchanged endpoint still reloads on source changes.
+    nfqws2_awg_profile::edit_document(&db, |doc| {
+        doc["servers"][0]["config"]["endpoint"] = json!("old.example:2408");
+        Ok(())
+    })
+    .unwrap();
+    let (doc, effective) = load();
+    assert!(!legacy.can_replace_in(&doc, &effective).unwrap());
+    stage(&db, |_, _| Ok(vec!["*.moved.test".into()])).unwrap();
+    let (doc, effective) = load();
+    assert!(legacy.can_replace_in(&doc, &effective).unwrap());
+    assert!(fresh.can_replace_in(&doc, &effective).unwrap());
 }

@@ -1,0 +1,14 @@
+{
+  "task": "module-registry-plan",
+  "cmd": "python3 -c \"import pathlib,sys; sys.exit(0 if all((pathlib.Path('openspec/changes/module-registry')/f).is_file() for f in ('proposal.md','design.md','tasks.md')) else 1)\"",
+  "base_rev": "3b56ccbcddeb0bc75f783ace6595be8e919a0412",
+  "head_rev": "2c7dbd003b9c8bfa543a5eff057548710ee6ea09",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "rc=1\n",
+  "green_log_tail": "rc=0\n",
+  "generated_at": "2026-12-30T00:00:00Z",
+  "self_review": "SELF_REVIEW: change-план module-registry (proposal/design/tasks) подтверждён red→green на разделённых коммитах: на base 3b56ccb файлов раздела нет (rc=1, red), на HEAD 2c7dbd0 все три файла presence-проверены пройдены (rc=0, green); команда и rc повторяются одинаково, вывод логов совпадает с рантаймом,weak-признаков нет"
+}

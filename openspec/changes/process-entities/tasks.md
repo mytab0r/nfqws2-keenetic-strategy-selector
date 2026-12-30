@@ -11,7 +11,7 @@
 - [ ] 2.2.1 CI-падение → issue `type:bug` с дедупом по fingerprint (issue-triage):
       детект падения, отпечаток, создание/обновление issue.
       Проверка: тесты fingerprint и дедупа (мок GitHub API).
-- [ ] 2.2.2 Проводка созданных issue через `queue_issue.py` и метка `agent:queue`.
+- [x] 2.2.2 Проводка созданных issue через `queue_issue.py` и метка `agent:queue`.
       Проверка: `python3 scripts/agent/queue_issue.py --dry-run` + метка `agent:queue`.
 - [ ] 2.3.1 Аудит issue: `type:bug` P0/P1 без epic → метка `needs:epic`
       (workflow/audit).

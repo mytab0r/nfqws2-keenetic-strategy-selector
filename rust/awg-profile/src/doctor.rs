@@ -1427,7 +1427,8 @@ fn detect_foreign_go(host: &Host<'_>) -> io::Result<Finding> {
 /// iface = client_iface или awg{index} (configured_iface, client.rs:701-713).
 /// pref 60 = lookup rule, pref 61 = prohibit rule (both for same fwmark, both -4 and -6 per nested.rs:288-310).
 /// Owned prohibit = any expected pair with matching fwmark.
-/// Сканируем legacy таблицы: 700, 4070, 4096..4108 (design §1.1) + 828..899 (Rust) для обеих семейств.
+/// Сканируем только таблицы панели: 700, 4070 (legacy), 828..899 (Rust), 900..998 (Go).
+/// Правила Keenetic (fwmark 0x0ffffxxx, таблицы 4096+) не наши и не считаются осиротевшими.
 /// Propagate runner errors (don't swallow)
 fn detect_orphan_route(host: &Host<'_>) -> io::Result<Finding> {
     let items = orphan_route_items(host)?;
@@ -1578,7 +1579,12 @@ fn orphan_route_items(host: &Host<'_>) -> io::Result<Vec<OrphanRouteItem>> {
                     }
                 }
                 if let Some(fwmark) = fwmark {
-                    let orphan = if is_prohibit {
+                    // Наши метки: 0x1xxxxxxx legacy/Go или 0xaxxxxxxx Rust nested.
+                    // У Keenetic метки 0x0ffffxxx — старшая тетрада 0x0.
+                    let owned_mark = fwmark >> 28 == 0xa || fwmark & 0x1000_0000 != 0;
+                    let orphan = if !owned_mark {
+                        false
+                    } else if is_prohibit {
                         // Owned prohibit = any expected pair with matching fwmark
                         !expected_pairs.iter().any(|(m, _)| *m == fwmark)
                     } else if let Some(table) = table {
@@ -1599,10 +1605,9 @@ fn orphan_route_items(host: &Host<'_>) -> io::Result<Vec<OrphanRouteItem>> {
         }
     }
 
-    // Check route tables for both families (-4 and -6): legacy 700, 4070, 4096..4108 + Rust 828..899
+    // Check route tables for both families (-4 and -6): legacy 700, 4070 + Rust 828..899 + Go 900..998
     let mut tables_to_check = vec![700, 4070];
-    tables_to_check.extend(4096..=4108);
-    tables_to_check.extend(828..=899);
+    tables_to_check.extend(828..=998);
 
     for family in ["-4", "-6"] {
         for table in &tables_to_check {
@@ -3371,11 +3376,35 @@ mod tests {
         let root = tmp.path();
         let store = Store::open(root.join("data")).unwrap();
         let run = MockRunner::new();
-        // Orphan rule in legacy table 4096
+        // Orphan rule in legacy table 998
         run.with_response(
             "ip",
             &["-4", "rule", "show"],
-            "0:	fwmark 0x1000/0x1000 lookup 4096\n",
+            "0:	fwmark 0x10000000/0x10000000 lookup 998\n",
+        );
+        run.with_response(
+            "ip",
+            &["-4", "route", "show", "table", "998"],
+            "default via 1.2.3.4",
+        );
+        let mut doc = minimal_doc();
+        doc["servers"][0]["config"]["client"]["enabled"] = json!(false);
+        fs::write(store.root().join("awg.json"), doc.to_string()).unwrap();
+        let report = detect(root, &store, &run).unwrap();
+        let found = entry(&report, "awg.rules.orphan_route");
+        assert!(found.finding.found);
+    }
+
+    #[test]
+    fn orphan_route_ignores_keenetic_policy_rules() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let store = Store::open(root.join("data")).unwrap();
+        let run = MockRunner::new();
+        run.with_response(
+            "ip",
+            &["-4", "rule", "show"],
+            "100:\tfrom all fwmark 0xffffaaa lookup 4096\n",
         );
         run.with_response(
             "ip",
@@ -3387,7 +3416,7 @@ mod tests {
         fs::write(store.root().join("awg.json"), doc.to_string()).unwrap();
         let report = detect(root, &store, &run).unwrap();
         let found = entry(&report, "awg.rules.orphan_route");
-        assert!(found.finding.found);
+        assert!(!found.finding.found, "{:?}", found.finding);
     }
 
     #[test]

@@ -145,8 +145,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           CHANNEL: ${{ steps.version.outputs.channel }}
           GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || secrets.GITHUB_TOKEN }}
+          TMPDIR: ${{ runner.temp }}
         run: |
-          checkout=$(mktemp -d)
+          checkout=$(mktemp -d "${TMPDIR:?TMPDIR not set}/gh-pages.XXXXXX")
           # trap: упавший/отменённый шаг не должен оставлять ~800 МБ клона в TMPDIR
           trap 'rm -rf "$checkout"' EXIT
           git clone -q --branch gh-pages --single-branch "https://github.com/$REPO.git" "$checkout"

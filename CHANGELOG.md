@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Релиз: публикация фида не зависит от `/tmp` на self-hosted runner
+
+- `.github/workflows/rust-release.yml`: шаг «Publish feed to gh-pages» клонирует `gh-pages` в `$RUNNER_TEMP/gh-pages.XXXXXX` с `TMPDIR=${{ runner.temp }}` — на раннере `/tmp` имеет режим `0700 root`, пользователь `runner` получал `mktemp: Permission denied`.
+- `scripts/publish-rust-feed.sh`: значение по умолчанию для каталога фида берётся из `TMPDIR`, а не `/tmp/feed`.
+
 ### Релиз: воспроизводимый бинарь n2s-awg-engine и актуальные SHA256-пины
 
 - `scripts/build-rust-compact.sh`, `.github/workflows/compact.yml`: для mipsel (`-Zbuild-std`) добавляются `--remap-path-prefix=<sysroot>=/rustc` и `--remap-path-prefix=<cargo_home>=/cargo` — в бинарь больше не попадают абсолютные пути `rust-src` (`RUSTUP_HOME`) и registry (`CARGO_HOME`), из-за которых self-hosted runner `rust-release.yml` и hosted CI получали хэш, отличный от пина, и dev/stable-фид не публиковался с 28.12.

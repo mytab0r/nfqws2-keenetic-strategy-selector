@@ -1,0 +1,14 @@
+{
+  "task": "fix-release-tmp-publish",
+  "cmd": "grep -q 'mktemp -d \"${TMPDIR' .github/workflows/rust-release.yml && ! grep -q '/tmp/feed' scripts/publish-rust-feed.sh",
+  "base_rev": "eedc01b9016e35d3274dcb0165ab12e7c2e81c38",
+  "head_rev": "eedc01b9016e35d3274dcb0165ab12e7c2e81c38",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "grep на origin/n2s: mktemp -d (без TMPDIR) и feed=${3:-/tmp/feed}; rc=1",
+  "green_log_tail": "grep на рабочем дереве: mktemp -d \"${TMPDIR:?TMPDIR not set}/gh-pages.XXXXXX\" и feed=${3:-${TMPDIR:?...}/feed}; rc=0",
+  "generated_at": "2026-12-30T05:30:00Z",
+  "self_review": "Первопричина: /tmp на self-hosted раннере — 0700 root:root, Runner.Worker работает от uid 1000 (runner), поэтому mktemp в /tmp даёт Permission denied. Исправлено: checkout gh-pages под $RUNNER_TEMP (TMPDIR=${{ runner.temp }} в шаге), дефолт publish-rust-feed.sh берётся из TMPDIR; sh -n и YAML-парсинг зелёные. Другие /tmp в publish-пути не найдены; automerge.yml пишет /tmp/pr-body.md на hosted ubuntu-latest — не трогал."
+}

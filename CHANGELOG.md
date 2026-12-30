@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Упаковка: определение архитектуры при установке через opkg
+
+- `packaging/install.sh`, `packaging/bootstrap.sh`: если вложенный `opkg print-architecture` недоступен (postinst держит lock), архитектура читается из `/opt/etc/opkg.conf` / `/etc/opkg.conf` с выбором максимального приоритета.
+- Для MIPS при неработающем GNU `od` порядок байт определяется через `dd` + BusyBox `od -b` по доступному `busybox`/`sh` (на Keenetic нет `/bin/busybox`), а не падением `cannot detect MIPS byte order`.
+- `packaging/test-bootstrap.sh`: регрессионные проверки чтения `opkg.conf` и MIPS endian через BusyBox `od` для обоих скриптов.
+
 ### Doctor: фоновые находки и ошибки маршрутов пишутся в лог; ложные orphan-правила Keenetic
 
 - `rust/panel/src/doctor.rs`: таймер раз в 60с теперь логирует новые находки doctor (с дедупликацией до смены/исчезновения) и ошибки `detect`, а не выбрасывает успешный отчёт.

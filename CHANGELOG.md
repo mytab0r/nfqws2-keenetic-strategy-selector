@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Релиз: воспроизводимый бинарь n2s-awg-engine и актуальные SHA256-пины
+
+- `scripts/build-rust-compact.sh`, `.github/workflows/compact.yml`: для mipsel (`-Zbuild-std`) добавляются `--remap-path-prefix=<sysroot>=/rustc` и `--remap-path-prefix=<cargo_home>=/cargo` — в бинарь больше не попадают абсолютные пути `rust-src` (`RUSTUP_HOME`) и registry (`CARGO_HOME`), из-за которых self-hosted runner `rust-release.yml` и hosted CI получали хэш, отличный от пина, и dev/stable-фид не публиковался с 28.12.
+- `scripts/build-compact-feed.py`: обновлены `AWG_ENGINE_SHA256` — mipsel (zig cc и muslsf-gcc), aarch64 и armv7 (профиль `LTO=false`, как в фид-сборках).
+- `.github/workflows/compact.yml`: job `awg-engine` собирает движок с профилем фид-сборок и сверяет хэши всех трёх архитектур с `AWG_ENGINE_SHA256` на каждом PR.
+- `scripts/agent/hygiene.py`: правило C23 — изменение `rust/awg-engine` требует обновления пинов в том же PR; `docs/release-policy.md` описывает процесс и фактическое состояние bootstrap `main`.
 ### AWG: удалены последние упоминания Go-движка из кода (пункт 4.2 change `rust-awg-selfheal`)
 
 - `engine_order` (`rust/awg-profile/src/engine_order.rs`) больше не принимает `amneziawg-go`: допустимы только `firmware` и `awgtun`; старый сохранённый порядок с Go невалиден и сводится к default `["firmware", "awgtun"]`. `select_engine_ordered`/`start_router` больше не матчат Go-движок.

@@ -49,3 +49,7 @@
 
 - Нативный путь `xt_WGOBFS` на Keenetic — позже.
 - Правка прошивочных политик `Policy1/Policy2`.
+
+## Связь с другими change
+
+- `openspec/changes/rust-awg-selfheal/` — doctor/self-heal панели: детект инвариантов окружения, бэкапы, журнал, `GET /api/system/doctor`, лечение флагов/сокетов/файлов без переписывания профиля. Doctor-коды (`awg.engine.native_available`, `awg.engine.module_outdated`) входят в `GET /api/diagnostics/report` и fingerprint issue. Выполняется как отдельный change, не дублируется здесь.

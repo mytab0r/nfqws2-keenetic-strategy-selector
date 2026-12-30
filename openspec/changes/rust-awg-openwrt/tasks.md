@@ -278,6 +278,8 @@ Crates: `nfqws2-awg-profile`, `nfqws2-awg-rules`, `nfqws2-strategy`.
       `client/linux.rs` выбирает нативный путь и делает `insmod` через Runner;
       doctor `awg.engine.native_available`, `/api/system/doctor`, отчёт
       диагностики; `deps.sh` предупреждает о несовпадении vermagic.
+      Само doctor/self-heal — в `openspec/changes/rust-awg-selfheal/` (коды
+      лечения входят в `GET /api/diagnostics/report` и fingerprint issue).
       Тесты на подставном раннере/фикстурах; живой KN-1010 — позже.
 - [x] Сборки rust49: x86_64 compact + full
       (`dist/rust-feeds/x86_64/2.0.0-ea-1+rust49`,

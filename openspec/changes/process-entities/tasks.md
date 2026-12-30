@@ -17,6 +17,6 @@
       (workflow/audit).
       Проверка: реализация проверки в `scripts/agent/audit.py`/`sync_entities.py`;
       `python3 -m unittest scripts/agent/tests -q`.
-- [ ] 2.3.2 Тесты обнаружения и маркировки `needs:epic` в
+- [x] 2.3.2 Тесты обнаружения и маркировки `needs:epic` в
       `scripts/agent/tests/test_pipeline.py`.
       Проверка: `python3 -m unittest scripts/agent/tests/test_pipeline.py -q`.

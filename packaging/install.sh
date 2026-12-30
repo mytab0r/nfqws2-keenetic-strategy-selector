@@ -778,8 +778,19 @@ start() {
   if is_running; then echo "nfqws2-strategy already running"; return 0; fi
   rm -f "$PIDFILE"
   "$BIN" serve -d -l "$BIND_HOST:$PORT" -log "$LOGFILE" -pid "$PIDFILE"
-  sleep 1
-  if is_running; then echo "nfqws2-strategy started on :$PORT"; else echo "start failed; see $LOGFILE"; return 1; fi
+  # На медленном mipsel дочерний процесс пишет pidfile позже секунды;
+  # ждём его, но не ждём мёртвый процесс после появления pidfile.
+  i=0
+  while [ "$i" -lt 30 ]; do
+    sleep 1
+    if is_running; then echo "nfqws2-strategy started on :$PORT"; return 0; fi
+    if [ -f "$PIDFILE" ]; then
+      _pid="$(cat "$PIDFILE" 2>/dev/null)"
+      case "$_pid" in ''|0|1|*[!0-9]*) ;; *) kill -0 "$_pid" 2>/dev/null || break ;; esac
+    fi
+    i=$((i+1))
+  done
+  echo "start failed; see $LOGFILE"; return 1
 }
 stop() {
   if is_running; then

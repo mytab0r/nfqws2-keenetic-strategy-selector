@@ -37,7 +37,7 @@ cmd_snapshot() {
 
   rsh true 2>/dev/null || die "роутер недоступен по ssh ($HOST)"
   say "== снапшот: файлы → $dir/files.tgz"
-  rsh 'tar -C / -czf - opt/etc/nfqws2-strategy opt/lib/nfqws2-strategy opt/usr/lib/opkg opt/etc/init.d opt/etc/opkg opt/etc/opkg.conf opt/root opt/var/spool/cron/crontabs' \
+  rsh 'tar -C / -czf - opt/etc/nfqws2-strategy opt/lib/nfqws2-strategy opt/lib/opkg opt/etc/init.d opt/etc/opkg opt/etc/opkg.conf opt/root opt/var/spool/cron/crontabs' \
       > "$dir/files.tgz" || die "tar не отработал"
   chmod 600 "$dir/files.tgz"
   [ -s "$dir/files.tgz" ] || die "снапшот пустой"
@@ -94,15 +94,20 @@ cmd_verify() {
     if rsh "$cmd" >/dev/null 2>&1; then printf '  ok   %s\n' "$name"
     else printf '  FAIL %s\n' "$name"; fail=1; fi
   }
+  _w() {
+    local name="$1" cmd="$2"
+    if rsh "$cmd" >/dev/null 2>&1; then printf '  ok   %s\n' "$name"
+    else printf '  WARN %s (внешний сервис недоступен — не блокирует изменение)\n' "$name"; fi
+  }
   echo "== verify ($HOST)"
   _c "WAN: ping 1.1.1.1" \
      'ping -c 2 -W 3 1.1.1.1 >/dev/null 2>&1'
   _c "DNS: nslookup ya.ru 127.0.0.1" \
      'nslookup ya.ru 127.0.0.1 >/dev/null 2>&1'
+  # Панель поднимается несколько секунд после рестарта (особенно под нагрузкой).
   _c "панель :8090 = 200" \
-     'test "$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://127.0.0.1:8090/)" = 200'
-  _c "LLM-прокси ${N2S_LLM_PROXY:-9router.pxbt.app} достижим"  # machine-scan: allow 9router.pxbt.app \
-     'test "$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://${N2S_LLM_PROXY:-9router.pxbt.app}/)" != 000'  # machine-scan: allow 9router.pxbt.app
+     'i=0; while [ $i -lt 30 ]; do [ "$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://127.0.0.1:8090/)" = 200 ] && exit 0; sleep 2; i=$((i+1)); done; exit 1'
+  _w "LLM-прокси ${N2S_LLM_PROXY:-9router.pxbt.app} достижим" 'test "$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://${N2S_LLM_PROXY:-9router.pxbt.app}/)" != 000'  # machine-scan: allow 9router.pxbt.app
   _c "UAPI amneziawg-сокеты на месте" \
      'ls /var/run/amneziawg/*.sock >/dev/null 2>&1'
   _c "интерфейсы nwg* на месте" \
@@ -112,7 +117,14 @@ cmd_verify() {
 
 # ---------------------------------------------------------------------- plan
 cmd_plan() {
-  local why="${1:-}" cmd="${2:-}"
+  local why="" cmd=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --why) why="${2:-}"; shift 2 ;;
+      --cmd) cmd="${2:-}"; shift 2 ;;
+      *) die "неизвестный аргумент: $1" ;;
+    esac
+  done
   local dir age
   echo "=== ПЛАН ИЗМЕНЕНИЯ НА ЖИВОМ РОУТЕРЕ ($HOST)"
   echo "класс:      C (код на роутере)"
@@ -212,7 +224,7 @@ sub="$1"; shift
 case "$sub" in
   snapshot) cmd_snapshot ;;
   verify)   cmd_verify ;;
-  plan)     cmd_plan "${1:-}" "${2:-}" ;;
+  plan)     cmd_plan "$@" ;;
   apply)    cmd_apply "$@" ;;
   rollback) cmd_rollback ;;
   list)     cmd_list ;;

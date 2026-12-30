@@ -37,7 +37,7 @@ cmd_snapshot() {
 
   rsh true 2>/dev/null || die "роутер недоступен по ssh ($HOST)"
   say "== снапшот: файлы → $dir/files.tgz"
-  rsh 'tar -C / -czf - opt/etc/nfqws2-strategy opt/lib/nfqws2-strategy opt/usr/lib/opkg opt/etc/init.d opt/etc/opkg opt/etc/opkg.conf opt/root opt/var/spool/cron/crontabs' \
+  rsh 'tar -C / -czf - opt/etc/nfqws2-strategy opt/lib/nfqws2-strategy opt/lib/opkg opt/etc/init.d opt/etc/opkg opt/etc/opkg.conf opt/root opt/var/spool/cron/crontabs' \
       > "$dir/files.tgz" || die "tar не отработал"
   chmod 600 "$dir/files.tgz"
   [ -s "$dir/files.tgz" ] || die "снапшот пустой"
@@ -101,8 +101,7 @@ cmd_verify() {
      'nslookup ya.ru 127.0.0.1 >/dev/null 2>&1'
   _c "панель :8090 = 200" \
      'test "$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 http://127.0.0.1:8090/)" = 200'
-  _c "LLM-прокси ${N2S_LLM_PROXY:-9router.pxbt.app} достижим"  # machine-scan: allow 9router.pxbt.app \
-     'test "$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://${N2S_LLM_PROXY:-9router.pxbt.app}/)" != 000'  # machine-scan: allow 9router.pxbt.app
+  _c "LLM-прокси ${N2S_LLM_PROXY:-9router.pxbt.app} достижим" 'test "$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://${N2S_LLM_PROXY:-9router.pxbt.app}/)" != 000'  # machine-scan: allow 9router.pxbt.app
   _c "UAPI amneziawg-сокеты на месте" \
      'ls /var/run/amneziawg/*.sock >/dev/null 2>&1'
   _c "интерфейсы nwg* на месте" \

@@ -16,6 +16,7 @@
   C16 отслеживаемые данные с роутера (warning до чистки)
   C17 пакеты задач не отправляют исполнителя в ресёрч
   C20 изменённый change-план содержит раздел «Рассмотренные варианты»
+  C23 изменение rust/awg-engine требует обновления пинов AWG_ENGINE_SHA256
 """
 from __future__ import annotations
 
@@ -247,6 +248,19 @@ def check_changelog(files: list[str]) -> None:
         ok("C12", "код не менялся")
 
 
+def check_awg_engine_pins(files: list[str]) -> None:
+    """C23: бинарь n2s-awg-engine пересобирается из rust/awg-engine; его SHA256-пины
+    (scripts/build-compact-feed.py) должны обновляться в том же PR."""
+    engine = [f for f in files if f.startswith("rust/awg-engine/") and not f.endswith(".md")]
+    if engine and "scripts/build-compact-feed.py" not in files:
+        err("C23", f"изменены {len(engine)} файлов rust/awg-engine, но "
+                   "AWG_ENGINE_SHA256 в scripts/build-compact-feed.py не обновлены")
+    elif engine:
+        ok("C23", "AWG_ENGINE_SHA256 обновлены вместе с rust/awg-engine")
+    else:
+        ok("C23", "rust/awg-engine не менялся")
+
+
 RESEARCH_WORDS = re.compile(r"\b(исследуй|исследовать|выясни|разберись|разобраться|проверь, что не так|посмотри, что не так)\b", re.I)
 
 
@@ -410,6 +424,7 @@ def main() -> int:
     check_yaml(files)
     check_python(files)
     check_changelog(files)
+    check_awg_engine_pins(files)
     check_tasks()
     check_openspec()
     check_research(files)

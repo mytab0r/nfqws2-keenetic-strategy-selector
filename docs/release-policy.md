@@ -60,10 +60,44 @@ python3 scripts/agent/release.py sync               # main -> n2s, PR (разр�
 
 ## Bootstrap `main` (один раз)
 
-В `main` пока нет `ci.yml`, `automerge.yml` и `rust-release.yml`. Первый PR
-`n2s → main` (первый стабильный релиз `2.1.0`) владелец мёржит вручную — это
+В `main` пока нет `VERSION`, `ci.yml`, `automerge.yml` и `rust-release.yml`, и его
+история не связана с `n2s` (`git merge` отвечает `refusing to merge unrelated
+histories`). Пока bootstrap не сделан, stable-фид не обновляется: `gh-pages/stable/`
+и `root/` остаются на старой схеме `2.0.0-ea-1+rust51`. Первый PR `n2s → main`
+(релиз `2.1.x`) владелец мёржит вручную с разрешением несвязанных историй
+(`--allow-unrelated-histories` или заменой содержимого `main` на `n2s`) — это
 однократный bootstrap. После него `main` получает workflow, и дальше релизы идут
 через автомерж по зелёным проверкам.
+
+Фактический поток каналов (`update_channel` в `settings.json`, по умолчанию
+`stable`; панель тянет `gh-pages/{stable,dev}/mipsel-3.4_kn`):
+
+- `dev` — push в `n2s` → `rust-release.yml` собирает фид и публикует в
+  `gh-pages/dev/`, затем инкрементит `VERSION` коммитом `[skip-version]`.
+- `stable` — `release.py release` → PR `release/X.Y.Z` в `main` → push в `main`
+  → `rust-release.yml` (после bootstrap) публикует `stable/` + `root/`, ставит тег
+  `vX.Y.Z` и создаёт GitHub Release.
+
+## Пины `AWG_ENGINE_SHA256`
+
+`n2s-awg-engine` собирается из `rust/awg-engine` в том же job, но перед упаковкой
+его SHA256 сверяется с `AWG_ENGINE_SHA256` в `scripts/build-compact-feed.py`
+(защита от подмены бинаря). Бинарь встраивает пути `rust-src` при
+`-Zbuild-std`, поэтому `scripts/build-rust-compact.sh` и job `awg-engine`
+передают `--remap-path-prefix=<sysroot>=/rustc`: хэш не зависит от `RUSTUP_HOME`
+и хоста раннера.
+
+- `mipsel`: два допустимых хэша — zig cc (hosted CI, `compact.yml`) и
+  muslsf-gcc (self-hosted runner, `rust-release.yml`).
+- `aarch64`/`armv7`: профиль как у фид-сборок (`LTO=false`,
+  `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`), стд. toolchain раннера.
+- Любое изменение `rust/awg-engine` (или его зависимостей) в том же PR
+  пересобирает движок и обновляет `AWG_ENGINE_SHA256`; гейт `check.sh --fast`
+  проверяет это правилом гигиены C23. Job `compact.yml` `awg-engine` при каждом
+  PR сверяет хэши всех трёх архитектур с пинами и падает с фактическим хэшем,
+  если пин устарел — его и нужно вписать. Локальная пересборка:
+  `sh scripts/build-rust-compact.sh mipsel mipsel-3.4_kn <версия>` (muslsf-gcc)
+  и та же команда в CI-job `mips`/`awg-engine` (zig cc).
 
 ## Flow канала: dev → stable
 

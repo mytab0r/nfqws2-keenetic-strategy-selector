@@ -59,7 +59,10 @@ case "$target" in
             *muslsf-*|*/scripts/rust-mips-cc.py) ;;
             *) echo "$1: CC must be the soft-float musl cross compiler (musl.cc mipsel-linux-muslsf-cross or scripts/rust-mips-cc.py), got '${cc:-unset}'" >&2; exit 2 ;;
         esac
-        export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Ctarget-feature=+crt-static -Clink-self-contained=no"
+        # -Zbuild-std embeds absolute rust-src paths in panics; remap them so
+        # the engine binary (and its AWG_ENGINE_SHA256 pin) is host-independent.
+        sysroot=$(rustc +nightly-2026-07-11 --print sysroot)
+        export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Ctarget-feature=+crt-static -Clink-self-contained=no --remap-path-prefix=$sysroot=/rustc"
         set -- +nightly-2026-07-11 build -Zbuild-std=std,panic_abort ;;
     *) set -- build ;;
 esac

@@ -35,17 +35,21 @@ AWGTUN_SHA256 = {
     "mipsel": "95e63862b948737f7a903ae450d918c237e7d6832150bf13dbbd9fc4c5002597",
 }
 
-# n2s-awg-engine userspace AmneziaWG engine, pinned to upstream commit b5928efb.
+# n2s-awg-engine userspace AmneziaWG engine, built from rust/awg-engine.
 # SHA256 pins are keyed by the normalized router arch (aarch64/armv7/mipsel).
+# Any change to rust/awg-engine must rebuild the engine and update these pins in
+# the same PR (guarded by hygiene C21); see docs/release-policy.md.
 AWG_ENGINE = "nfqws2-strategy-awg-engine"
 AWG_ENGINE_COMMIT = "b5928efb6ca19f0153958460c3d141f04abc5c2e"
 AWG_ENGINE_SHA256 = {
-    "aarch64": ("ab14f53ab417ee76416c409a666baf629f03c872ecab9b1e317701eb9a30a3e3",),
-    "armv7": ("0f01171f0f7eb2aa40a69ff801de561173b567767c45514c9a2b1f064a3c49e4",),
-    # CI builds with zig cc, the self-hosted release runner with muslsf-gcc.
+    "aarch64": ("71959c2dd79d802ab6a1067c1297410f27f5194dabd58fff88802ec0e21041e0",),
+    "armv7": ("2c9a9806cad1b8b62ee4d151febd5809d65d6bfd08dd2260289d6c4c7f5b3627",),
+    # Hosted CI builds with zig cc (compact.yml), the self-hosted release
+    # runner with muslsf-gcc. build-rust-compact.sh remaps the rust-src path so
+    # -Zbuild-std binaries do not depend on RUSTUP_HOME.
     "mipsel": (
-        "8cdc197237341ea3ccbe040b31debeb90d809b50b0b8c8b19ff2be9f3cd73d6e",
-        "ae259604e0ec51ada30048cfdcae71223f60eef7eb5e41ddcdfb98305b5c3fed",
+        "0fd8402d86f329a9b75a3e9e045d181436106967811e1fd04d348dd493b6c563",
+        "258fd4ae995988452fae39cac0870e3c5db1581c40adba7e30291088592f7153",
     ),
 }
 

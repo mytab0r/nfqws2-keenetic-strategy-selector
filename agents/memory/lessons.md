@@ -57,7 +57,7 @@
   нормализованной архитектуре (aarch64/armv7/mipsel), проверяться `check_elf` +
   `rust_release_elf.py`, иначе фид-сборка завершается ошибкой. Порядок инсталации:
   сначала панель, затем AWG-движок и модули. SHA256 pins хранятся в `scripts/build-compact-feed.py`
-  и обновляются только при явном ручном пересборе всех таргетов.
+  и обновляются в том же PR, где меняется `rust/awg-engine` (гейт C23, см. L-047).
 
 ## L-022 Аддитивное поле профиля не ломает старые документы (пункт 3.1.1 change `rust-awg-selfheal`)
 - **Область:** awg-profile
@@ -580,3 +580,9 @@
 - **Наблюдение:** 4.2.1 требует показать движок и причину выбора в статусе роутера + матрицу в `docs/contracts.md`. Код и тесты `engine`/`reason` уже были в `runtime.rs::engine_for` (пункты 1.3, 4.1.x) — осталось задокументировать матрицу и закрыть тестами оставшиеся строки (OpenWrt без ядра → `rust-userspace`, без артефакта → `none`).
 - **Правило:** перед кодом проверить, не реализовано ли уже на базе — документация и тест закрывают то, что код уже делает.
 - **Проверка:** `cargo test --locked -p nfqws2-awg-profile engine_for` (включая новые тесты матрицы), `scripts/agent/check.sh --fast` зелёный, чекбокс 4.2.1 в `tasks.md` закрыт.
+
+## L-047 SHA256-пин самосборного бинаря зависит от путей тулчейна
+- **Область:** release, ci, feed, awg-engine
+- **Наблюдение:** 2026-12-28/30 `rust-release.yml` падал на `build-compact-feed: awg-engine SHA256 0db600… != expected 8cdc…/ae2596…`. Причина не в изменении исходников `rust/awg-engine`: `-Zbuild-std` встраивает в панику абсолютный путь `rust-src` (`$RUSTUP_HOME/toolchains/...`), поэтому бинарь на self-hosted runner (`/home/runner/.rustup`) отличается от собранного локально (`/mnt/data/caches/.rustup`) байт-в-байт. Плюс пины были сняты с другой сборки (zig/локальный muslsf) и с профилем LTO, отличным от фид-сборок ARM.
+- **Правило:** для mips (`-Zbuild-std`) ремапить sysroot (`--remap-path-prefix=<sysroot>=/rustc`); пины снимать с реальных фид-сборок (все архитектуры, оба toolchain mipsel, тот же профиль LTO); при изменении `rust/awg-engine` обновлять пины в том же PR (гейт C23), а job `compact.yml awg-engine` сверяет хэши с пинами на каждом PR.
+- **Проверка:** локальные сборки `n2s-awg-engine` под muslsf-gcc (`258fd4ae…`) и zig cc (`0fd8402d…`), aarch64 (`71959c2d…`), armv7 (`2c9a9806…`) совпадают с `AWG_ENGINE_SHA256`; `python3 -m unittest discover -s scripts/agent/tests -p 'test_hygiene_awg_pins.py'` и `scripts/agent/check.sh --fast` зелёные.

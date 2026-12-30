@@ -85,8 +85,7 @@ if [ "$tool" = awg ]; then
         [ -z "$dropins" ] || report 'error ownership'
     fi
     if [ "$backend" = userspace ] || [ "$existing_backend" = userspace ]; then
-        [ -x "$helper" ] && [ ! -L "$helper" ] && [ "$(stat -c %u "$helper")" = 0 ] &&
-            [ -x /usr/bin/amneziawg-go ] || report 'error prerequisite'
+        [ -x "$helper" ] && [ ! -L "$helper" ] && [ "$(stat -c %u "$helper")" = 0 ] || report 'error prerequisite'
     fi
     command -v iptables >/dev/null && command -v ss >/dev/null || report 'error prerequisite'
 else

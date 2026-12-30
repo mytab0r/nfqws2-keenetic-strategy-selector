@@ -110,7 +110,7 @@ impl Resolver {
         });
         if openwrt {
             for (key, marker) in [
-                (Key::AwgEngineDir, Some("amneziawg-go")),
+                (Key::AwgEngineDir, Some("n2s-awg-engine")),
                 (Key::AwgConfigDir, None),
             ] {
                 let native = &paths[key as usize];

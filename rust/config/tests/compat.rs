@@ -51,7 +51,7 @@ fn platform_paths_cache_native_and_legacy_layouts() {
     assert!(Key::from_name("unknown").is_none());
     assert_eq!(Key::from_name("awg_hook"), Some(Key::AwgHook));
     tree.write("etc/rc.common", "");
-    tree.write("opt/usr/bin/amneziawg-go", "");
+    tree.write("opt/usr/bin/n2s-awg-engine", "");
     tree.write("opt/etc/amnezia/amneziawg/example.conf", "");
     let legacy = Resolver::new_at(&tree.0);
     assert_eq!(legacy.platform(), Platform::OpenWrt);
@@ -69,7 +69,7 @@ fn platform_paths_cache_native_and_legacy_layouts() {
         tree.0.join("opt/etc/amnezia/amneziawg")
     );
     assert!(legacy.path(Key::AwgLegacyWatchdog).as_os_str().is_empty());
-    tree.write("usr/bin/amneziawg-go", "");
+    tree.write("usr/bin/n2s-awg-engine", "");
     tree.write("etc/amnezia/amneziawg/example.conf", "");
     let native = Resolver::new_at(&tree.0);
     assert_eq!(native.path(Key::AwgEngineDir), tree.0.join("usr/bin"));

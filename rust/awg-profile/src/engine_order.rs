@@ -8,9 +8,8 @@ use std::io;
 /// Допустимые имена движков в `engine_order`.
 pub const ENGINE_FIRMWARE: &str = "firmware";
 pub const ENGINE_AWGTUN: &str = "awgtun";
-pub const ENGINE_GO: &str = "amneziawg-go";
 
-const VALID: [&str; 3] = [ENGINE_FIRMWARE, ENGINE_AWGTUN, ENGINE_GO];
+const VALID: [&str; 2] = [ENGINE_FIRMWARE, ENGINE_AWGTUN];
 
 #[derive(Deserialize)]
 pub struct EngineOrderUpdate {
@@ -37,7 +36,7 @@ pub fn engine_order_value(raw: &Value) -> Option<Vec<String>> {
     valid_order(&values).then_some(values)
 }
 
-/// Порядок движков для документа. `amneziawg-go` не входит в default:
+/// Порядок движков для документа. Внешний движок не входит в default:
 /// стартует только при явном `engine_order` пользователя.
 pub fn engine_order_with_default(raw: &Value) -> Vec<String> {
     let raw = raw.get("engine_order").unwrap_or(raw);
@@ -58,7 +57,7 @@ pub fn validate_engine_order(raw: &Value) -> io::Result<()> {
 pub fn save_engine_order(db: &Store, update: EngineOrderUpdate) -> io::Result<()> {
     if !valid_order(&update.engine_order) {
         return Err(invalid(
-            "engine_order: нужен непустой список уникальных движков firmware/awgtun/amneziawg-go",
+            "engine_order: нужен непустой список уникальных движков firmware/awgtun",
         ));
     }
     edit_document(db, |doc| {
@@ -93,15 +92,11 @@ mod tests {
         assert!(save_engine_order(
             &db,
             EngineOrderUpdate {
-                engine_order: vec!["firmware".into(), "amneziawg-go".into()],
+                engine_order: vec!["firmware".into(), "awgtun".into()],
             }
         )
         .is_ok());
         let doc = crate::read(&db).unwrap();
-        assert_eq!(
-            doc["engine_order"],
-            json!(["firmware", "amneziawg-go"]),
-            "{doc}"
-        );
+        assert_eq!(doc["engine_order"], json!(["firmware", "awgtun"]), "{doc}");
     }
 }

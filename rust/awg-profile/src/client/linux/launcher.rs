@@ -75,7 +75,7 @@ pub(super) fn spawn(engine: &Path, iface: &str) -> io::Result<Launch> {
 }
 
 pub fn run_launcher(engine: &Path, iface: &str) -> io::Result<()> {
-    // amneziawg-go больше не поддерживается — движок не ограничивается путями Go;
+    // Внешний движок больше не поддерживается — движок не ограничивается путями Go;
     // проверяется только имя интерфейса, сам бинарник передаётся вызывающей стороной.
     if iface.len() >= libc::IFNAMSIZ
         || !iface
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn nwg_interface_is_rejected_without_go_path_check() {
-        // amneziawg-go больше не валидируется по пути — отказ вызывается только
+        // Внешний движок больше не валидируется по пути — отказ вызывается только
         // именем интерфейса, а не семейством движка. Бинарник движка передаётся
         // вызывающей стороной (n2s-awg-engine), внутри лаунчера его пути нет.
         let engine = Path::new("/opt/usr/bin/n2s-awg-engine");
@@ -183,13 +183,13 @@ mod tests {
     }
 
     #[test]
-    fn launcher_starts_n2s_awg_engine_not_amneziawg_go() {
+    fn launcher_starts_n2s_awg_engine() {
         // Путь к бинарнику движка берётся из ресурсов сборки (n2s-awg-engine);
-        // amneziawg-go не ищется внутри лаунчера.
+        // внешний движок не ищется внутри лаунчера.
         let engine = Path::new("n2s-awg-engine");
         let passed_validation = run_launcher(engine, "awg9").unwrap_err();
         assert_ne!(passed_validation.to_string(), "неверный интерфейс AWG");
-        assert!(!passed_validation.to_string().contains("amneziawg-go"));
+        assert!(!passed_validation.to_string().contains("n2s-awg-engine"));
     }
 
     #[test]

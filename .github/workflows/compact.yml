@@ -412,9 +412,6 @@ jobs:
           CC_armv7_unknown_linux_musleabihf: clang
           AR_armv7_unknown_linux_musleabihf: llvm-ar
           CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER: rust-lld
-          # Same profile as feed builds in test-arm64/test-armv7 and release.
-          CARGO_PROFILE_RELEASE_LTO: "false"
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
           N2S_MIPS_TARGET: mipsel
           ZIG: ${{ steps.zig.outputs.path }}
         run: |
@@ -431,7 +428,9 @@ jobs:
                   cargo +nightly-2026-07-11 build --release --locked -Zbuild-std=std,panic_abort \
                   --target "$target" --target-dir target/awg-engine -p n2s-awg-engine ;;
               *)
-                cargo build --release --locked --target "$target" --target-dir target/awg-engine -p n2s-awg-engine ;;
+                # Same profile as ARM feed builds in test-arm64/test-armv7.
+                CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+                  cargo build --release --locked --target "$target" --target-dir target/awg-engine -p n2s-awg-engine ;;
             esac
             bin="target/awg-engine/$target/release/n2s-awg-engine"
             test -x "$bin"

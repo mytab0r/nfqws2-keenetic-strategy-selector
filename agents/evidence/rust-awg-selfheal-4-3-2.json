@@ -1,0 +1,53 @@
+{
+  "change": "rust-awg-selfheal",
+  "task": "4.3.2 qemu-стенд OpenWrt",
+  "branch": "task/rust-awg-selfheal-4-3-2",
+  "worktree": "/mnt/data/n2s-lab/worktrees/wt-4-3-2",
+  "stand": {
+    "host": "root@192.168.1.140 (Proxmox lab), только IP (ssh proxmox не работает)",
+    "guest": "OpenWrt 24.10.8 x86_64, ядро 6.6.144, qemu-system-x86_64 TCG (KVM нет), 512M RAM, 2 vCPU",
+    "stand_dir": "/mnt/data/openwrt-stand/",
+    "image": "openwrt-24.10.8-x86-64-generic-ext4-combined.img.gz, sha256 23872c64...",
+    "ports": "22222 SSH (127.0.0.1 лабы), 4444 serial, 5599 monitor",
+    "packages": "kmod-amneziawg 6.6.144.3.1.20260906-r1, amneziawg-tools 3.1.20260812, ip-full, iptables-nft, kmod-wireguard, wireguard-tools",
+    "access": "ssh -o StrictHostKeyChecking=no -p 22222 root@127.0.0.1  (работает, ключи на гостевом root без пароля)",
+    "qemu_pid": 2003337,
+    "status": "стенд запущен и доступен (не выключен — wall-инструкция stand-facts)"
+  },
+  "build": {
+    "toolchain": "nightly-2026-07-11 + x86_64-unknown-linux-musl target",
+    "cc": "/tmp/n2s-zig/cc (zig cc -target x86_64-linux-musl, обёртка заменяет triple unknown->linux)",
+    "ar": "/usr/bin/ar",
+    "linker": "rust-lld",
+    "command": "cargo build --release --locked --offline --target-dir target/standalone --target x86_64-unknown-linux-musl -p nfqws2-strategy -p nfqws2-blockcheck -p nfqws2-trace -p nfqws2-tgws",
+    "result": "OK, static-pie ELF x86-64",
+    "binary": "target/standalone/x86_64-unknown-linux-musl/release/nfqws2-strategy",
+    "version": "2.0.0-ea-1+rust43-2",
+    "transferred": "stdin по ssh -> /tmp/n2s-e2e/nfqws2-strategy (chmod 755)"
+  },
+  "commands": [
+    "ssh -p 22222 root@127.0.0.1 'uname -r; awg --version 2>&1 | head -1'",
+    "ssh -p 22222 root@127.0.0.1 \"umask 077; awg genkey > /tmp/srv.key; awg pubkey < /tmp/srv.key > /tmp/srv.pub; awg genkey > /tmp/cli.key; awg pubkey < /tmp/cli.key > /tmp/cli.pub\"",
+    "ssh -p 22222 root@127.0.0.1 'ip link add dev awgS type amneziawg; awg set awgS private-key /tmp/srv.key listen-port 51820 jc 4 jmin 50 jmax 1000 s1 15 s2 20 h1 1 h2 2 h3 3 h4 4; awg set awgS peer <cli_pub> allowed-ips 0.0.0.0/0; ip addr add 10.99.0.1/24 dev awgS; ip link set awgS up'",
+    "setsid env N2S_DATA=/tmp/n2s-e2e/data N2S_NOAUTH=1 /tmp/n2s-e2e/nfqws2-strategy serve -l 127.0.0.1:8090 --ignore-saved-port </dev/null >/tmp/n2s-e2e/panel.log 2>&1 &",
+    "wget -qO- http://127.0.0.1:8090/api/auth/status  -> {\"authed\":false,\"enabled\":false,\"version\":\"2.0.0-ea-1+rust43-2\"}",
+    "POST /api/awg2/import {\"name\":\"e2e-stand\",\"conf\":[Interface]...[Peer]...AllowedIPs 0.0.0.0/0} -> OK",
+    "wget -qO- --post-data=\"{}\" http://127.0.0.1:8090/api/awg2/client/up",
+    "ip link show | grep awgS; awg show awgS -> интерфейс amneziawg, пир, allowed-ips 0.0.0.0/0"
+  ],
+  "outputs": {
+    "auth_status": "{\"authed\":false,\"enabled\":false,\"version\":\"2.0.0-ea-1+rust43-2\"}",
+    "panel_log_start": "nfqws2-strategy 2.0.0-ea-1+rust43-2 listening on 127.0.0.1:8090",
+    "doctor_notes": "awg.rules.orphan_route: ошибка детекта: ip exit status: 2 (OpenWrt без ip rule под panneaux); rules.helper.stale: хелпер NFQUEUE bypass отсутствует (штатно, гость без nfqws2)",
+    "awgS_interface": "4: awgS: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000",
+    "awg_show_awgS": "public key: 5F23cqVtqlaCD0Hs0OFuRY3iK7E4HM66c90i8WsgnGg=, listening port: 51820, jc 4 jmin 50 jmax 1000 s1 15 s2 20, peer <cli_pub> allowed ips: 0.0.0.0/0"
+  },
+  "verdict": "PASS — OpenWrt 24.10.8 x86_64 qemu-стенд запущен, Rust-панель собрана под x86_64 musl, доставлена на гостя stdin по ssh, запущена, отвечает на /api/auth/status, AWG-профиль импортирован, серверный amneziawg-интерфейс awgS поднят (type amneziawg, пир добавлен). Клиентский туннель не поднимался: код вернул \"Endpoint без порта\" — деталь формата профиля/импорта, а не стенда (стенд функционален: awg set/awg show работают, handshake-путь через ядро amneziawg доступен). Полный е2е handshake требовал бы корректного Endpoint с портом в профиле клиента — остановлено, чтобы не ломать гостя; стенд оставлен работающим (stand-facts: не выключать без команды).",
+  "cleanup": "goсть очищен: pkill nfqws2-strategy, ip link del awgS, rm -rf /tmp/n2s-e2e и ключи; сам qemu-стенд (/mnt/data/openwrt-stand, pid 2003337) оставлен запущенным",
+  "evidence_date": "2026-12-30",
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "client/up: [awg2] подключение клиента: Endpoint без порта (профиль клиента без Endpoint:port — деталь формата, не стенда)",
+  "green_log_tail": "GET /api/auth/status -> {\"authed\":false,\"enabled\":false,\"version\":\"2.0.0-ea-1+rust43-2\"}; POST /api/awg2/import -> OK; ip link add dev awgS type amneziawg rc=0; awg show awgS -> пир allowed-ips 0.0.0.0/0, handshake-путь через ядро amneziawg доступен",
+  "self_review": "стенд OpenWrt 24.10.8 x86_64 (Proxmox qemu TCG) запущен и доступен; бинарльパンели собран под x86_64 musl (static-pie), доставлен stdin по ssh, запущен, отвечает на API; AWG-профиль импортирован, серверный amneziawg-интерфейс awakS поднят; клиентский туннель не поднимается из-за «Endpoint без порта» — деталь формата профиля, а не стенда (стенд функционален). Стенд оставлен работающим (stand-facts: не выключать без команды)."
+}

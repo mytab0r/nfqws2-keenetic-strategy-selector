@@ -3,7 +3,7 @@
   "issue": 493,
   "cmd": 'grep -rl "rust-awg-selfheal" openspec/changes/rust-awg-openwrt/ >/dev/null 2>&1 && grep -Eq "^\- \[x\] 4\.4\.1 " openspec/changes/rust-awg-selfheal/tasks.md && echo "EVIDENCE OK: ссылки на rust-awg-selfheal presentes, 4.4.1 отмечен"',
   "base_rev": "8772ea3697142dd6de9174bd9d703f34dff41267",
-  "head_rev": "8772ea3697142dd6de9174bd9d703f34dff41267",
+  "head_rev": "c4cd1eb",
   "red_rc": 1,
   "green_rc": 0,
   "red_failed": true,

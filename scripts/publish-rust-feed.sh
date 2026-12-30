@@ -8,7 +8,7 @@ version=${1:?usage: publish-rust-feed.sh VERSION <dev|stable> [feed-checkout]}
 channel=${2:?usage: publish-rust-feed.sh VERSION <dev|stable> [feed-checkout]}
 root=$(cd "$(dirname "$0")/.." && pwd)
 src="$root/dist/rust-feeds/mipsel-3.4_kn/$version"
-feed=${3:-/tmp/feed}
+feed=${3:-${TMPDIR:?set TMPDIR or pass feed-checkout}/feed}
 
 case "$channel" in
     dev|stable) ;;

@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-4-1-2",
+  "cmd": "CARGO_TARGET_DIR=/mnt/data/caches/n2s-target cargo test --locked -p nfqws2-awg-profile engine_for_openwrt_without_kernel_picks_rust_userspace",
+  "base_rev": "a83266c5801b2316bc06277e730770b0038b3648",
+  "head_rev": "6791dba66c1b0b7335bc0856e51d3833f5a175ea",
+  "red_rc": 101,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\"9:\\nassertion `left == right` failed\\n  left: Bool(false)\\n right: true\\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\\n\\n\\nfailures:\\n    runtime::tests::engine_for_openwrt_without_kernel_picks_rust_userspace\\n\\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 435 filtered out; finished in 0.00s\\n\\nerror: test failed, to rerun pass `-p nfqws2-awg-profile --lib`\\n\"",
+  "green_log_tail": "\"1)\\n\\nrunning 0 tests\\n\\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s\\n\\n     Running tests/preflight_engine_present.rs (/mnt/data/caches/n2s-target/debug/build/nfqws2-awg-profile/b815bac5b42167db/out/preflight_engine_present-b815bac5b42167db)\\n\\nrunning 0 tests\\n\\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\\n\\n\"",
+  "weak": null,
+  "generated_at": "2026-12-30T01:56:36Z",
+  "self_review": "Перепроверено: на базе origin/n2s тест engine_for_openwrt_without_kernel_picks_rust_userspace уже существовал и проходил без фикса (он не проверял awg3_supported), поэтому стандартный red_given.sh не даёт red_failed. Red эмулирован честно: на базе добавлен только assert awg3_supported==true в тест без правки runtime.rs → тест упадёт (rc=101, assertion left==right на awg3_supported). С фиксом (runtime.rs + assert) тест зелёный (rc=0). Логи в /tmp/rg-logs/red.log и green.log. awg3_supported не weak — проверяется конкретное поле статуса."
+}

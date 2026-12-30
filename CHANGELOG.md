@@ -10,6 +10,11 @@
 - `docs/contracts.md`: матрица «платформа/натив/ядро → движок» (`native-firmware` / `rust-userspace` / `kernel` / `none`) с причинами (`reason`), отдаваемыми в `GET /api/awg2` (`rust/awg-profile/src/runtime.rs::engine_for`).
 - Тесты: `engine_for_openwrt_without_kernel_picks_rust_userspace`, `engine_for_openwrt_without_kernel_and_artifact_reports_none`.
 
+### AWG: профиль 3.1 на прошивке без поддержки → Rust-движок (пункт 4.1.2 change `rust-awg-selfheal`)
+
+- `rust/awg-profile/src/runtime.rs`: при выборе `RustUserspace` (`engine_for`) устанавливается `awg3_supported = true` — Rust-движок `n2s-awg-engine` поддерживает протокол AWG 3.1; иначе профиль 3.1 отвергается на запуске (`client/linux.rs:2253`), хотя именно на Rust-движок падает выбор, когда прошивка не поддерживает профиль. Тест: `engine_for_openwrt_without_kernel_picks_rust_userspace` (теперь также проверяет `awg3_supported`).
+
+
 ### AWG: конфликт интерфейса/таблицы mihomo — явная ошибка плана (пункт 4.1.2 change `rust-awg-engine`)
 
 - `Plan::validate` (`rust/awg-rules/src/kernel/plan.rs`): mihomo-цель с именем `awg*`/`nwg*` и режим `fwmark` с нулевой, общей с AWG/Keenetic меткой (`0x3ff00000`) или `MIHOMO_MARK` возвращают ошибку плана вместо тихого конфликта таблиц. Тест: `mihomo_conflicting_interface_name_or_table_is_plan_error`.

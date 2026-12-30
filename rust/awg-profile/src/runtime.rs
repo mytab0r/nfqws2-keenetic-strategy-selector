@@ -632,6 +632,10 @@ impl Runtime {
                     "используется нативный путь прошивки; собственный движок не запущен".into(),
                 ),
                 EngineChoice::RustUserspace => {
+                    // Rust-движок n2s-awg-engine поддерживает протокол AWG 3.1;
+                    // без этого профиль 3.1 отвергается на запуске (client/linux.rs:2253),
+                    // хотя именно на Rust-движок падает выбор при прошивке без поддержки.
+                    info["awg3_supported"] = json!(true);
                     ("rust-userspace", "выбран встроенный Rust-движок".into())
                 }
                 EngineChoice::KernelModule => ("kernel", "загружен kmod-amneziawg".into()),
@@ -1837,6 +1841,7 @@ mod tests {
         let rt = Runtime::new(dir.path(), dir.path().join(ENGINE_BIN));
         let status = rt.engine();
         assert_eq!(status["engine"], "rust-userspace");
+        assert_eq!(status["awg3_supported"], true);
         assert!(status["reason"].as_str().unwrap().contains("Rust-движок"));
         assert_eq!(status["native"]["detected"], false);
     }

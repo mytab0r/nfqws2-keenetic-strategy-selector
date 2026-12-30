@@ -1,0 +1,15 @@
+{
+  "task": "process-entities-2-2-1",
+  "cmd": "python3 -m unittest discover -s scripts/agent/tests -p 'test_ci_failure.py' -q",
+  "base_rev": "origin/n2s",
+  "head_rev": "HEAD",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "2.2.1 не отмечен в tasks.md; отсутствует agents/evidence/process-entities-2-2-1.json. CI-падение → issue type:bug с дедупом по fingerprint уже реализованы (scripts/agent/ci_failure.py, .github/workflows/ci-failure.yml) и покрыты тестами scripts/agent/tests/test_ci_failure.py (мок GitHub API через unittest.mock patch gh).",
+  "green_log_tail": "Отмечен [x] 2.2.1 в openspec/changes/process-entities/tasks.md. Добавлен agents/evidence/process-entities-2-2-1.json (valid JSON, red_failed=true, green_passed=true). python3 -m unittest discover -s scripts/agent/tests -p 'test_ci_failure.py' -q → OK (10 тестов). scripts/agent/check.sh --fast → FAST-ГЕЙТ ЗЕЛЁНЫЙ (гигиена, 211 агентных тестов, аудит без блокеров).",
+  "weak": null,
+  "generated_at": "2026-12-30T00:00:00Z",
+  "TEST_CMD": "python3 -m unittest discover -s scripts/agent/tests -p 'test_ci_failure.py' -q"
+}

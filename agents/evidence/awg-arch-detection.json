@@ -1,0 +1,15 @@
+{
+  "task": "awg-arch-detection",
+  "cmd": "sh packaging/test-bootstrap.sh",
+  "base_rev": "a45b5b668e620fb860f0b4425abaab2945ed4c1e",
+  "head_rev": "4b77e79e8c2f7e7d35b837f58143fc6487530e06",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "cannot detect MIPS byte order\n",
+  "green_log_tail": "Pages bootstrap and README launcher: passed (platforms, architecture parity, HTTPS health probes, bounded fallback, verified timeout install, checksums, cleanup, failure propagation)\n",
+  "weak": null,
+  "generated_at": "2026-12-30T19:31:38Z",
+  "self_review": "причина: в opkg postinst вложенный opkg print-architecture не берёт lock, fallback uname -m = mips, а BusyBox od не понимает -A/-t/-j/-N и /bin/busybox нет. Фикс: при пустом выводе opkg читать arch из /opt/etc/opkg.conf и /etc/opkg.conf с выбором максимального приоритета; для MIPS endian при неудаче GNU od читать байт 5 через dd + BusyBox od -b на /bin/busybox, /opt/bin/busybox, /opt/usr/bin/busybox, /bin/sh. bootstrap.sh синхронизирован с install.sh, тест сравнивает оба и покрывает opkg.conf и BusyBox od. Секретов нет, legacy-Go не тронут."
+}

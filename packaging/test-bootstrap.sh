@@ -49,7 +49,18 @@ exit 0
 EOF
 cat > "$test_dir/bin/od" <<'EOF'
 #!/bin/sh
+if [ "${N2S_TEST_OD_BUSYBOX:-0}" = 1 ]; then
+  case " $* " in
+    *" -b "*) printf '0000000 00%s\n' "${N2S_TEST_ENDIAN:-1}" ;;
+    *) exit 1 ;;
+  esac
+  exit 0
+fi
 printf ' %s\n' "${N2S_TEST_ENDIAN:-1}"
+EOF
+cat > "$test_dir/bin/dd" <<'EOF'
+#!/bin/sh
+exit 0
 EOF
 cat > "$test_dir/bin/uname" <<'EOF'
 #!/bin/sh
@@ -187,7 +198,7 @@ for arch in arm64 arm mipsle mips amd64; do
   printf 'verified panel fixture\n' > "$test_dir/source/nfqws2-strategy-linux-$arch"
 done
 cp "$test_dir/bin/entware-wget" "$test_dir/bin/wget"
-chmod +x "$test_dir/bin/id" "$test_dir/bin/opkg" "$test_dir/bin/od" "$test_dir/bin/uname" \
+chmod +x "$test_dir/bin/id" "$test_dir/bin/opkg" "$test_dir/bin/od" "$test_dir/bin/dd" "$test_dir/bin/uname" \
   "$test_dir/bin/mv" "$test_dir/bin/timeout" "$test_dir/bin/busybox" "$test_dir/bin/curl" \
   "$test_dir/bin/entware-wget" "$test_dir/bin/wget" "$test_dir/pm-apk"
 PATH="$test_dir/bin"
@@ -367,8 +378,10 @@ check_clean
 unset N2S_TEST_INSTALL_STATUS
 
 # Compare architecture selection against the original installer's actual code.
-sed -n '/^detect_asset() {/,/^}/p' "$script_dir/bootstrap.sh" > "$test_dir/bootstrap-arch.sh"
-sed -n '/^arch_raw=/,/^ASSET=/p' "$script_dir/install.sh" > "$test_dir/installer-arch.sh"
+sed -n '/^detect_asset() {/,/^}/p' "$script_dir/bootstrap.sh" \
+  | sed -e "s#/opt/etc/opkg.conf#$test_dir/etc/opkg.conf#g" -e "s#/etc/opkg.conf#$test_dir/etc/opkg.conf#g" > "$test_dir/bootstrap-arch.sh"
+sed -n '/^arch_raw=/,/^ASSET=/p' "$script_dir/install.sh" \
+  | sed -e "s#/opt/etc/opkg.conf#$test_dir/etc/opkg.conf#g" -e "s#/etc/opkg.conf#$test_dir/etc/opkg.conf#g" > "$test_dir/installer-arch.sh"
 cat > "$test_dir/select-arch.sh" <<'EOF'
 #!/bin/sh
 set -eu
@@ -391,6 +404,26 @@ for pm in apk opkg; do
     done
   done
 done
+# Inside an opkg postinst the nested opkg cannot lock; architecture must come
+# from opkg.conf. BusyBox od lacks -A/-t/-j/-N, so MIPS endian uses od -b.
+printf 'arch all 100\narch mipsel-3.4 150\narch mipsel-3.4_kn 200\n' > "$test_dir/etc/opkg.conf"
+N2S_TEST_ARCH= N2S_TEST_UNAME=mips; export N2S_TEST_ARCH N2S_TEST_UNAME
+for script_name in bootstrap-arch.sh installer-arch.sh; do
+  selected=$(sh "$test_dir/select-arch.sh" "$test_dir/$script_name")
+  [ "$selected" = nfqws2-strategy-linux-mipsle ] || { echo "opkg.conf arch mismatch: $script_name $selected" >&2; exit 1; }
+done
+rm -f "$test_dir/etc/opkg.conf"
+N2S_TEST_OD_BUSYBOX=1; export N2S_TEST_OD_BUSYBOX
+for endian in 1 2; do
+  N2S_TEST_ENDIAN=$endian; export N2S_TEST_ENDIAN
+  for script_name in bootstrap-arch.sh installer-arch.sh; do
+    selected=$(sh "$test_dir/select-arch.sh" "$test_dir/$script_name")
+    expected=mips; [ "$endian" = 1 ] && expected=mipsle
+    [ "$selected" = "nfqws2-strategy-linux-$expected" ] || { echo "busybox endian mismatch: $script_name $selected" >&2; exit 1; }
+  done
+done
+unset N2S_TEST_OD_BUSYBOX N2S_TEST_UNAME N2S_TEST_ARCH
+
 # An unsupported router must not install packages or download any payload.
 N2S_TEST_ARCH=riscv64; export N2S_TEST_ARCH
 run_bad

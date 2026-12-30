@@ -112,6 +112,14 @@ if [ "$PM" = apk ]; then
   arch_raw=$(apk --print-arch 2>/dev/null || true)
 else
   arch_raw=$(opkg print-architecture 2>/dev/null | awk '$2 != "all" && $2 != "noarch" {if ($3+0 >= p) {p=$3+0; a=$2}} END {print a}')
+  if [ -z "$arch_raw" ]; then
+    # Inside an opkg postinst the nested opkg call cannot lock; read config.
+    for opkg_conf in /opt/etc/opkg.conf /etc/opkg.conf; do
+      [ -r "$opkg_conf" ] || continue
+      arch_raw=$(awk '$1 == "arch" && $2 != "all" && $2 != "noarch" {if ($3+0 >= p) {p=$3+0; a=$2}} END {print a}' "$opkg_conf")
+      [ -n "$arch_raw" ] && break
+    done
+  fi
 fi
 [ -n "$arch_raw" ] || arch_raw=$(uname -m)
 case "$arch_raw" in
@@ -122,6 +130,15 @@ case "$arch_raw" in
   *mipsel*|*mipsle*) GOARCH=mipsle ;;
   mips)
     endian=$(od -An -t u1 -j 5 -N 1 /bin/busybox 2>/dev/null | tr -d ' ')
+    if [ "$endian" != 1 ] && [ "$endian" != 2 ]; then
+      endian=
+      for elf in /bin/busybox /opt/bin/busybox /opt/usr/bin/busybox /bin/sh; do
+        [ -r "$elf" ] || continue
+        byte=$(dd if="$elf" bs=1 skip=5 count=1 2>/dev/null | od -b 2>/dev/null | awk 'NR == 1 {print $2}')
+        case "$byte" in 001) endian=1 ;; 002) endian=2 ;; esac
+        [ -n "$endian" ] && break
+      done
+    fi
     case "$endian" in 1) GOARCH=mipsle ;; 2) GOARCH=mips ;; *) die "cannot detect MIPS byte order" ;; esac ;;
   *mips*) GOARCH=mips ;;
   *x86_64*|*amd64*|*x64*) GOARCH=amd64 ;;

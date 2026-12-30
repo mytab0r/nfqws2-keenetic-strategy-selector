@@ -1646,12 +1646,18 @@ pub(crate) async fn apply_saved(s: &Shared) -> Option<String> {
 /// what lets a routed client pass `standalone()`; without it the launcher
 /// refuses every tunnel and no tunnel starts after a reboot.
 pub(crate) async fn boot_apply(s: &Shared) -> bool {
-    if nfqws2_awg_rules::owns_routing(&s.store).unwrap_or(true)
-        || !nfqws2_awg_rules::routing_wanted(&s.store).unwrap_or(false)
-    {
+    if !boot_apply_needed(
+        nfqws2_awg_rules::owns_routing(&s.store).unwrap_or(false),
+        nfqws2_awg_rules::routing_wanted(&s.store).unwrap_or(false),
+    ) {
         return false;
     }
     install(s).await.is_ok()
+}
+
+/// A committed receipt makes the saved policy ours to restore on start.
+fn boot_apply_needed(owns_routing: bool, routing_wanted: bool) -> bool {
+    owns_routing && routing_wanted
 }
 async fn install(s: &Shared) -> Result<(), String> {
     if let Err(e) = command(s.clone(), Operation::Apply).await {

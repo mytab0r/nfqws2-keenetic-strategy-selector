@@ -4,7 +4,7 @@ use super::{
 };
 use crate::runtime::{request, select_engine_ordered, EngineChoice};
 use n2s_awg_engine::iface_check::check_interface;
-use nfqws2_router_command::{Runner, System};
+use nfqws2_router_command::{reported_failure, Runner, System};
 use nfqws2_store::Store;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -26,6 +26,16 @@ type PinnedRoute = Arc<Mutex<Option<(IpAddr, Option<IpAddr>, String, bool)>>>;
 fn call(program: &str, args: &[&str]) -> io::Result<String> {
     System.run(program, args, Instant::now() + Duration::from_secs(4))
 }
+struct FreeWhenMissing<'a>(&'a dyn Runner);
+impl Runner for FreeWhenMissing<'_> {
+    fn run(&self, program: &str, args: &[&str], deadline: Instant) -> io::Result<String> {
+        match self.0.run(program, args, deadline) {
+            Err(e) if reported_failure(&e) => Err(io::ErrorKind::NotFound.into()),
+            other => other,
+        }
+    }
+}
+
 fn direct_socket_mark(ip: IpAddr, wan: &[String]) -> io::Result<Option<u32>> {
     let tool = if Path::new("/opt/libexec/ip-full").is_file() {
         "/opt/libexec/ip-full"
@@ -869,6 +879,27 @@ fn configure(
 }
 fn socket_path(root: &Path, iface: &str) -> PathBuf {
     root.join("var/run/amneziawg").join(format!("{iface}.sock"))
+}
+/// awgtun binds `/var/run/wireguard/<iface>.sock`; the panel owns receipts and
+/// locks under `/var/run/amneziawg`, so point the engine directory there.
+fn ensure_wireguard_socket_link() -> io::Result<()> {
+    link_socket_dir(
+        Path::new("/var/run/amneziawg"),
+        Path::new("/var/run/wireguard"),
+    )
+}
+fn link_socket_dir(dir: &Path, link: &Path) -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+    match fs::symlink_metadata(link) {
+        Ok(meta) if meta.file_type().is_symlink() => Ok(()),
+        Ok(meta) if meta.is_dir() && fs::read_dir(link)?.next().is_none() => {
+            fs::remove_dir(link)?;
+            symlink(dir, link)
+        }
+        Ok(_) => Err(invalid("каталог /var/run/wireguard занят чужим содержимым")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => symlink(dir, link),
+        Err(e) => Err(e),
+    }
 }
 
 fn terminate_receipt(root: &Path, socket: &Path, r: &receipt::Receipt) -> io::Result<()> {
@@ -2185,7 +2216,13 @@ pub fn start_router(
     // sysfs, занятость сокета и маркер владельца. nwg* движок не трогает никогда.
     // Вызов здесь (до any move `kernel_run`), только если пойдём по userspace.
     if userspace_pos.is_some() {
-        check_interface(&runtime.root, &spec.iface, kernel_run.as_ref())?;
+        // `ip link show` exits 1 for an absent device; RouterCommand reports
+        // any nonzero exit as CommandExit, not NotFound.
+        check_interface(
+            &runtime.root,
+            &spec.iface,
+            &FreeWhenMissing(kernel_run.as_ref()),
+        )?;
     }
 
     if firmware_pos.is_some_and(|pos| userspace_pos.is_none_or(|userspace| pos < userspace)) {
@@ -2235,7 +2272,7 @@ pub fn start_router(
         if engine["installed"] != true {
             let arch = std::env::consts::ARCH;
             return Err(invalid(&format!(
-                "движок недоступен для {arch}: артефакт n2s-awg-engine отсутствует, соберите выпуск для архитектуры {arch}"
+                "движок недоступен для {arch}: артефакт awgtun-cli отсутствует, соберите выпуск для архитектуры {arch}"
             )));
         }
         return Err(invalid(&engine_unavailable_text()));
@@ -2278,6 +2315,7 @@ pub fn start_router(
     };
     check_path(endpoint, &addresses, &spec.iface)?;
     fs::create_dir_all("/var/run/amneziawg")?;
+    ensure_wireguard_socket_link()?;
     let marker = lock_interface(&socket, &spec.iface)?;
     NestedTransport::recover(&socket, &spec.iface)?;
     let mut message = uapi_message(&spec.conf, endpoint)?;
@@ -3439,7 +3477,7 @@ mod tests {
             let arch = std::env::consts::ARCH;
             assert!(message.contains("движок недоступен"), "{message}");
             assert!(
-                message.contains("артефакт n2s-awg-engine отсутствует"),
+                message.contains("артефакт awgtun-cli отсутствует"),
                 "{message}"
             );
             assert!(message.contains(arch), "{message}");
@@ -3630,5 +3668,31 @@ mod tests {
                 .unwrap();
             assert_eq!(row["config"]["iface_source"], "firmware");
         }
+    }
+    #[test]
+    fn socket_dir_link_replaces_empty_dir_and_refuses_foreign_content() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("amneziawg");
+        let link = root.path().join("wireguard");
+        std::fs::create_dir_all(&dir).unwrap();
+        link_socket_dir(&dir, &link).unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap(), dir);
+        link_socket_dir(&dir, &link).unwrap();
+        std::fs::remove_file(&link).unwrap();
+        std::fs::create_dir(&link).unwrap();
+        link_socket_dir(&dir, &link).unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap(), dir);
+        std::fs::remove_file(&link).unwrap();
+        std::fs::create_dir(&link).unwrap();
+        std::fs::write(link.join("foreign"), b"x").unwrap();
+        assert!(link_socket_dir(&dir, &link).is_err());
+    }
+    #[test]
+    fn missing_interface_command_exit_counts_as_free() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("sys/class/net")).unwrap();
+        let runner = FreeWhenMissing(&System);
+        let name = format!("awgno{}", std::process::id());
+        check_interface(root.path(), &name, &runner).unwrap();
     }
 }

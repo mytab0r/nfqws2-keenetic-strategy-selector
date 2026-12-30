@@ -166,7 +166,7 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
             "native-firmware" => {
                 "выбран нативный путь прошивки; собственный движок не запущен".to_string()
             }
-            "rust-userspace" => "выбран встроенный Rust-движок n2s-awg-engine".to_string(),
+            "rust-userspace" => "выбран встроенный движок awgtun-cli".to_string(),
             "kernel" => "выбран kmod-amneziawg (ядро)".to_string(),
             _ => format!(
                 "ошибка выбора движка: {reason}; нужен kmod-amneziawg или встроенный Rust-движок"

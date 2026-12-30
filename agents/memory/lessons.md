@@ -574,3 +574,9 @@
 - **Наблюдение:** при успешном старте нативного пути прошивки (Keenetic `nwg*` / `kmod-amneziawg`) в `start_router` не фиксировалось, что профиль ушёл на `firmware` — `config.iface_source` в `awg.json` оставалось пустым/awg*.
 - **Правило:** после успешного `start_kernel` в ветке `firmware` в `start_router` записать `config.iface_source = "firmware"` для строки профиля в документе (если профиль есть в документе). Тихий пропуск, если профиля нет в документе.
 - **Проверка:** тест `start_router_records_firmware_iface_source_when_native_used` в `rust/awg-profile/src/client/linux.rs` (красный на базе, зелёный после фикса), `cargo test --locked -p nfqws2-awg-profile`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo fmt --check`.
+
+## L-046 Документация матрицы выбора движка (пункт 4.2.1 change `rust-awg-engine`)
+- **Область:** docs/contracts, rust/awg-profile
+- **Наблюдение:** 4.2.1 требует показать движок и причину выбора в статусе роутера + матрицу в `docs/contracts.md`. Код и тесты `engine`/`reason` уже были в `runtime.rs::engine_for` (пункты 1.3, 4.1.x) — осталось задокументировать матрицу и закрыть тестами оставшиеся строки (OpenWrt без ядра → `rust-userspace`, без артефакта → `none`).
+- **Правило:** перед кодом проверить, не реализовано ли уже на базе — документация и тест закрывают то, что код уже делает.
+- **Проверка:** `cargo test --locked -p nfqws2-awg-profile engine_for` (включая новые тесты матрицы), `scripts/agent/check.sh --fast` зелёный, чекбокс 4.2.1 в `tasks.md` закрыт.

@@ -17,6 +17,7 @@ import GeneralPane from "./GeneralPane";
 import RecoveryStatus, { peerActivityLabel } from "./RecoveryStatus";
 import { EndpointSelectionStatus } from "./EndpointBackupsPane";
 import ConfigPersistenceNotice from "./ConfigPersistenceNotice";
+import { engineStatusLine } from "./engineStatus";
 import { routingStateMessage } from "./routingStateMessage";
 import PeerShareModal from "./PeerShareModal";
 import RoutingPane from "./RoutingPane";
@@ -555,6 +556,7 @@ export default function AWG2() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge kind={statusKind}>{statusText}</Badge>
             <Badge kind={st.engine.update_available ? "warn" : st.engine.installed ? "ok" : "neutral"}>{st.engine.update_available ? "доступен новый движок" : st.engine.awg3_supported ? "движок AWG 3.1" : st.engine.installed ? "движок установлен" : "движок не установлен"}</Badge>
+            {st.engine.engine && <span className="text-[11px] text-muted">{engineStatusLine(st.engine)}</span>}
             {st.engine.update_available && <Button mini onClick={() => setSub("routing")} disabled={formatBusy}>Обновить движок</Button>}
           </div>
         }

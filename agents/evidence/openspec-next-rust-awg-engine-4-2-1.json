@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-engine-4-2-1",
+  "cmd": "cd frontend && npm test 2>&1 | tee /dev/stderr | grep -q engineStatusLine",
+  "base_rev": "de39a669d6309ab452883cb58ce91d26efdcc80d",
+  "head_rev": "a45f8b4774a2c381605bbd6392e0203fa2ba909b",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    at ModuleJob._link (node:internal/modules/esm/module_job:182:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.23.5\n",
+  "green_log_tail": "  duration_ms: 89.978336\n  type: 'test'\n  ...\n# Subtest: engineStatusLine shows chosen engine and reason\nok 38 - engineStatusLine shows chosen engine and reason\n",
+  "weak": null,
+  "generated_at": "2026-12-29T23:23:15Z",
+  "self_review": "Проверено: матрица движков в docs/contracts.md; engineStatusLine показывает engine и reason, пустой engine -> пустая строка; тесты runtime engine_for (2 новых) и frontend engineStatusLine зелёные; npm test 374 pass, typecheck clean; секретов нет; границы allowed_paths соблюдены."
+}

@@ -13,7 +13,7 @@
       Проверка: тесты fingerprint и дедупа (мок GitHub API).
 - [x] 2.2.2 Проводка созданных issue через `queue_issue.py` и метка `agent:queue`.
       Проверка: `python3 scripts/agent/queue_issue.py --dry-run` + метка `agent:queue`.
-- [ ] 2.3.1 Аудит issue: `type:bug` P0/P1 без epic → метка `needs:epic`
+- [x] 2.3.1 Аудит issue: `type:bug` P0/P1 без epic → метка `needs:epic`
       (workflow/audit).
       Проверка: реализация проверки в `scripts/agent/audit.py`/`sync_entities.py`;
       `python3 -m unittest scripts/agent/tests -q`.

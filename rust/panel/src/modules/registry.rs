@@ -59,8 +59,7 @@ pub fn registry_is_valid() -> Result<(), String> {
         if m.kind == ModuleKind::Binary && m.binary.is_none() {
             return Err(format!("`{}`: у Binary нет binary", m.id));
         }
-        if m.feed_package.is_none() && m.release_asset.is_none() && m.build_resource.is_none()
-        {
+        if m.feed_package.is_none() && m.release_asset.is_none() && m.build_resource.is_none() {
             return Err(format!("`{}`: нет источника установки", m.id));
         }
         if let Some(pkg) = m.feed_package {

@@ -667,5 +667,24 @@ mod tests {
         ] {
             assert!(matching_peer(&spec, other.as_bytes()).is_none());
         }
+        let raw: [u8; 32] = {
+            let hex = private.trim_start_matches("private_key=");
+            let mut key = [0u8; 32];
+            for (i, byte) in key.iter_mut().enumerate() {
+                *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap();
+            }
+            key
+        };
+        let own = curve25519_dalek::montgomery::MontgomeryPoint::mul_base_clamped(raw)
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let own_line = format!("own_public_key={own}");
+        // awgtun-cli отдаёт own_public_key вместо private_key.
+        let awgtun = format!("{own_line}\n{public}\nendpoint=192.0.2.28:5123\nerrno=0\n\n");
+        assert!(matching_peer(&spec, awgtun.as_bytes()).is_some());
+        assert!(matching_peer(&spec, format!("{}private_key=bad\n", awgtun).as_bytes()).is_none());
+        assert!(matching_peer(&spec, awgtun.replace(&own, &"00".repeat(32)).as_bytes()).is_none());
     }
 }

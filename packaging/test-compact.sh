@@ -3,6 +3,7 @@
 set -eu
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/n2s-compact-test.XXXXXX")
+base_tmp=$tmp
 trap 'rm -rf "$tmp"' 0
 sed -n '/^compact_inventory() {/,/^}/p; /^compact_packages() {/,/^}/p; /^stage_compact() {/,/^}/p; /^retire_compact_snapshot() (/,/^)/p; /^panel_inode() {/,/^}/p; /^snapshot_compact() {/,/^}/p; /^restore_compact() {/,/^}/p; /^cleanup_accepted_install() {/,/^}/p; /^cleanup_stage() {/,/^}/p' "$script_dir/install.sh" > "$tmp/functions"
 sed -n '/^remove_compact_packages() {/,/^}/p' "$script_dir/uninstall.sh" >> "$tmp/functions"
@@ -520,3 +521,22 @@ grep -Fxq '# nfqws2-strategy: reapply NFQUEUE bypass' "$ENGINE_INIT"
 [ -x "$root/etc/ndm/netfilter.d/101-nfqws2-bypass.sh" ]
 [ "$(cat "$root/helper-calls")" = "$(printf 'x\nx')" ]
 echo 'compact bypass helper restoration: passed'
+
+# Entware init must wait for the daemon to publish its pidfile instead of
+# failing after a fixed second on slow routers.
+sed -n '/^start() {$/,/^}$/p' "$script_dir/install.sh" > "$base_tmp/entware-start"
+[ -s "$base_tmp/entware-start" ]
+(
+  calls=0
+  sleep() { calls=$((calls + 1)); }
+  is_running() { [ "$calls" -ge 3 ]; }
+  BIN=:
+  PIDFILE=$base_tmp/entware.pid
+  LOGFILE=$base_tmp/entware.log
+  PORT=8090
+  BIND_HOST=''
+  . "$base_tmp/entware-start"
+  start > "$base_tmp/entware-start.out"
+  [ "$calls" -eq 3 ]
+)
+echo 'Entware init waits for delayed pidfile: passed'

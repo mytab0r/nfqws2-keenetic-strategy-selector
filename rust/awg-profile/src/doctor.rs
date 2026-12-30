@@ -4266,7 +4266,7 @@ mod tests {
         run.with_response(
             "ip",
             &["-4", "rule", "show"],
-            "60:\tfwmark 0x1000/0x1000 lookup 4096\n",
+            "60:\tfwmark 0x10000000/0x10000000 lookup 998\n",
         );
         let mut doc = minimal_doc();
         doc["servers"][0]["config"]["client"]["enabled"] = json!(false);

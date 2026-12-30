@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-rust-awg-selfheal-4-2",
+  "cmd": "if grep -n ENGINE_GO rust/awg-profile/src/engine_order.rs rust/awg-profile/src/runtime.rs rust/awg-profile/src/client/linux.rs; then echo \"ENGINE_GO ещё в путях выбора движка\"; exit 1; fi && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target-verify CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked -p nfqws2-awg-profile --lib engine_order && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target-verify CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked -p nfqws2-config --test compat platform_paths_cache_native_and_legacy_layouts",
+  "base_rev": "7c1d19f805a0aab97d976cf0db741ab7dd10d3f1",
+  "head_rev": "2c74c0ff0bbc8afee5641c053183793e826169fe",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "rust/awg-profile/src/engine_order.rs:11:pub const ENGINE_GO: &str = \"amneziawg-go\";\nrust/awg-profile/src/engine_order.rs:13:const VALID: [&str; 3] = [ENGINE_FIRMWARE, ENGINE_AWGTUN, ENGINE_GO];\nrust/awg-profile/src/runtime.rs:78:            crate::engine_order::ENGINE_AWGTUN | crate::engine_order::ENGINE_GO\nrust/awg-profile/src/client/linux.rs:2185:                crate::engine_order::ENGINE_AWGTU",
+  "green_log_tail": "running 1 test\ntest platform_paths_cache_native_and_legacy_layouts ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-30T03:16:47Z",
+  "self_review": "Проверил: ENGINE_GO/amneziawg-go удалены из engine_order, runtime::select_engine_ordered и client/linux.rs; engine_order принимает только firmware/awgtun, старый порядок с amneziawg-go невалиден и откатывается к default; маркер legacy-раскладки OpenWrt принимает оба имени (amneziawg-go и n2s-awg-engine); Go-специфичные compat-пути намеренно сохранены: handoff legacy takeover, VPS deploy bootstrap/apply.sh, разбор Go buildinfo в runtime::inspect, read-only детектор doctor. Проверено: cargo test -p nfqws2-awg-profile -p nfqws2-config — 432 passed (awg-profile, 4 ignored) и 11 passed (config); cargo clippy --locked --workspace --all-targets -- -D warnings — rc=0; cargo fmt --check — rc=0; cargo test -p nfqws2-strategy --bin nfqws2-strategy preflight — 7 passed; scripts/agent/check.sh --fast — зелёный. Не запускал полный scripts/agent/check.sh: его rust-часть делает cd rust, где нет Cargo.toml в этом дереве; не проверял живой роутер — изменение только в выборе движка и пути compat."
+}

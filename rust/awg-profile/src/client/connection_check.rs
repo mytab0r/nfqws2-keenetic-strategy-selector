@@ -335,7 +335,7 @@ mod tests {
     fn tests_require_saved_availability_and_applied_wire_eligibility() {
         let dir = tempfile::tempdir().unwrap();
         let db = Store::open(dir.path()).unwrap();
-        let runtime = Runtime::new(dir.path(), "amneziawg-go".into());
+        let runtime = Runtime::new(dir.path(), "n2s-awg-engine".into());
         let endpoint = "203.0.113.24:51820";
         let config = json!({"enabled":true, "install":"imported", "endpoint":"192.0.2.7:51820"});
         let applied = json!({"enabled":true, "install":"userspace", "endpoint":endpoint});
@@ -420,7 +420,7 @@ mod tests {
     #[test]
     fn measure_active_interface_probes_without_starting_second_tunnel() {
         let _tmp = tempfile::tempdir().unwrap();
-        let runtime = Runtime::new(_tmp.path(), "amneziawg-go".into());
+        let runtime = Runtime::new(_tmp.path(), "n2s-awg-engine".into());
         let mut out = json!({});
         let called = std::cell::Cell::new(false);
         let dev = "awg-active";
@@ -442,7 +442,7 @@ mod tests {
         // measure it directly instead of starting a temporary tunnel on the same dev.
         let dir = tempfile::tempdir().unwrap();
         let db = Store::open(dir.path()).unwrap();
-        let runtime = Runtime::new(dir.path(), "amneziawg-go".into());
+        let runtime = Runtime::new(dir.path(), "n2s-awg-engine".into());
         crate::edit_document(&db, |doc| {
             *doc = json!({
                 "active_id": "awg-active",

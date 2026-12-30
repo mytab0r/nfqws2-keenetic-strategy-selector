@@ -335,7 +335,7 @@ mod tests {
     }
 
     /// Отсутствие артефакта `n2s-awg-engine` в preflight — явная ошибка выбора
-    /// движка, а не старое сообщение про `amneziawg-go`. Runner — подставной
+    /// движка. Runner — подставной
     /// (`AppState::open` подставляет `TestRedirectRunner`).
     #[tokio::test]
     async fn preflight_engine_absence_reports_selection_error() {

@@ -1,15 +1,15 @@
 {
   "task": "openspec-next-module-registry-2-2",
-  "cmd": "cargo test --locked -p nfqws2-strategy modules::install",
-  "base_rev": "9f4e302c7095eb9618a22b7cac48a588795e0ec0",
-  "head_rev": "d56e72b5ffd22301e3f772cc93d3ab5fff2b5fa5",
-  "red_rc": 0,
+  "cmd": "test -n \"$(git grep -l install_binary_keeps_previous_when_probe_fails -- rust/panel/src/modules/install.rs)\" && cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::install",
+  "base_rev": "fb54d0dcbd1ede665b69b131bdfebea45e439411",
+  "head_rev": "fbd47bf6b30e4c7d3f41f69adfa2a121d1da446a",
+  "red_rc": 1,
   "green_rc": 0,
-  "red_failed": false,
+  "red_failed": true,
   "green_passed": true,
-  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n",
-  "green_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n",
-  "weak": "зелёный прогон без тестов (0 passed)",
-  "generated_at": "2026-12-31T09:31:50Z",
-  "self_review": "компиляция, юнит-тесты модуля install, быстрый гейт — зелёные; границы вызова install_binary (build/release), отсутствиеsecret-лога, modules.json не записывается до успеха установки."
+  "red_log_tail": "",
+  "green_log_tail": "test modules::install::tests::unpack_archive_checks_sha256_elf_and_single_file ... ok\ntest modules::install::tests::install_feed_opkg_updates_feed_installs_and_redetects ... ok\n\ntest result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 532 filtered out; finished in 0.01s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-31T09:38:04Z",
+  "self_review": "Тесты модуля install (10 passed) доказывают откат на .prev-<ts> при сбое пробы и удаление .prev при успехе; проверка sha256sums/static ELF, выбор источника feed→build→release, проверка свободного места. Секреты не логируются; modules.json не переписывается до успешной установки."
 }

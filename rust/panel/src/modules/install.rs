@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
 use crate::modules::registry::Module;
-use crate::modules::state::{self, ModuleState, probe_version};
+use crate::modules::state::{self, probe_version, ModuleState};
 use crate::packages;
 use crate::release_assets::{bad, checksum, download, manifest};
 
@@ -381,14 +381,17 @@ pub(crate) async fn install_release(
 #[cfg(unix)]
 pub(crate) fn ensure_free_space(dst: &Path, need: u64) -> io::Result<()> {
     let dir = dst.parent().ok_or_else(|| bad("нет каталога установки"))?;
-    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).map_err(|_| {
-        bad("путь к каталогу установки содержит нулевой байт")
-    })?;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes())
+        .map_err(|_| bad("путь к каталогу установки содержит нулевой байт"))?;
     let mut out: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(path.as_ptr(), &mut out) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    let block = if out.f_frsize > 0 { out.f_frsize } else { out.f_bsize } as u64;
+    let block = if out.f_frsize > 0 {
+        out.f_frsize
+    } else {
+        out.f_bsize
+    } as u64;
     let free = out.f_bavail as u64;
     if free.checked_mul(block).unwrap_or(0) < need {
         return Err(bad("недостаточно свободного места на разделе установки"));
@@ -448,15 +451,14 @@ pub(crate) async fn install_binary(
             .await
             .map_err(|e| e.to_string())?
     };
-    if install_result.is_err() {
+    if let Err(error) = install_result {
         if had_prev {
             let _ = fs::rename(&prev_path, &dst);
         } else {
             let _ = fs::remove_file(&dst);
         }
         return Err(format!(
-            "установка не удалась: {}; старый бинар восстановлен",
-            install_result.unwrap_err()
+            "установка не удалась: {error}; старый бинар восстановлен"
         ));
     }
 
@@ -855,8 +857,7 @@ mod tests {
         let script = bin_dir.join("mihomo");
         fs::write(&script, "#!/bin/sh\nexit 3\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path: &'static str =
-            Box::leak(bin_dir.to_string_lossy().into_owned().into_boxed_str());
+        let path: &'static str = Box::leak(bin_dir.to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
         // Переопределяем пути модуля на каталог с неисправным бинарём.
         let module = Module { paths, ..module };
@@ -878,9 +879,11 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("восстановлен"), "{err}");
         assert_eq!(fs::read(&dst).unwrap(), b"previous binary");
-        assert!(!fs::read_dir(dir.path())
+        assert!(!fs::read_dir(dir.path()).unwrap().any(|e| e
             .unwrap()
-            .any(|e| e.unwrap().file_name().to_string_lossy().contains("prev")));
+            .file_name()
+            .to_string_lossy()
+            .contains("prev")));
     }
 
     #[tokio::test]
@@ -908,8 +911,7 @@ mod tests {
             build_resource: None,
             daemon: None,
         };
-        let path: &'static str =
-            Box::leak(bin_dir.to_string_lossy().into_owned().into_boxed_str());
+        let path: &'static str = Box::leak(bin_dir.to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
         let module = Module { paths, ..module };
 

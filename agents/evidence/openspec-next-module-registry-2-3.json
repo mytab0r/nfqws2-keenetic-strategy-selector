@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-2-3",
+  "cmd": "grep -q 'modules/{id}/update' rust/panel/src/modules/http.rs && cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::http::tests::update && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::state::tests::is_update_available",
+  "base_rev": "0c32564df8abec433292153f7402fdc18a8309c3",
+  "head_rev": "6a53bdaa0434cd9ec65179f6f1da3572b095ce14",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "running 1 test\ntest modules::state::tests::is_update_available_compares_versions ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 545 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-31T10:21:16Z",
+  "self_review": "границы allowed_paths соблюдены; тест проверен красным на базе (grep route отсутствует) и зелёным; контракт ModuleStatus не менялся; секретов нет; AI-атрибутов в коммите нет."
+}

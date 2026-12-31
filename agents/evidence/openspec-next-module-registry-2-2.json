@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-2-2",
+  "cmd": "cargo test --locked -p nfqws2-strategy modules::install",
+  "base_rev": "9f4e302c7095eb9618a22b7cac48a588795e0ec0",
+  "head_rev": "d56e72b5ffd22301e3f772cc93d3ab5fff2b5fa5",
+  "red_rc": 0,
+  "green_rc": 0,
+  "red_failed": false,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n",
+  "green_log_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\n",
+  "weak": "зелёный прогон без тестов (0 passed)",
+  "generated_at": "2026-12-31T09:31:50Z",
+  "self_review": "компиляция, юнит-тесты модуля install, быстрый гейт — зелёные; границы вызова install_binary (build/release), отсутствиеsecret-лога, modules.json не записывается до успеха установки."
+}

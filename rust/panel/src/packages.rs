@@ -1,6 +1,7 @@
-use crate::http::{ApiJson, Shared};
+use crate::http::{ApiError, ApiJson, blocking, Shared};
 use axum::{
-    extract::State,
+    extract::{Path, State},
+    http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
@@ -34,9 +35,50 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/system/install", post(install))
         .route("/api/modules", get(modules))
+        .route("/api/modules/{id}/enabled", post(set_enabled))
 }
-async fn modules() -> Json<Value> {
-    Json(json!({"packages":if cfg!(feature="compact") {&MODULES[..]} else {&[]}}))
+async fn modules(
+    State(s): State<Shared>,
+) -> Result<Json<Value>, ApiError> {
+    let registry = crate::modules::REGISTRY;
+    let enabled_all = crate::modules::storage::all_enabled(&s.store)
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut items = Vec::new();
+    for module in registry {
+        let enabled = enabled_all.get(module.id).copied().unwrap_or(true);
+        let status = crate::modules::state::detect(module, enabled, None);
+        items.push(json!({
+            "id": status.id,
+            "title": status.title,
+            "kind": match status.kind {
+                crate::modules::registry::ModuleKind::Binary => "binary",
+                crate::modules::registry::ModuleKind::Package => "package",
+            },
+            "installed": status.installed,
+            "version": status.version,
+            "available_version": status.available_version,
+            "source": status.source,
+            "enabled": status.enabled,
+            "state": match status.state {
+                crate::modules::state::ModuleState::Absent => "absent",
+                crate::modules::state::ModuleState::Ready => "ready",
+                crate::modules::state::ModuleState::Disabled => "disabled",
+                crate::modules::state::ModuleState::UpdateAvailable => "update_available",
+                crate::modules::state::ModuleState::Unknown => "unknown",
+                crate::modules::state::ModuleState::Error => "error",
+            },
+            "error": status.error,
+        }));
+    }
+    // `packages` сохранён: читает frontend/src/components/ui/MissingModule.tsx.
+    let packages: Vec<&str> = registry
+        .iter()
+        .filter_map(|m| m.feed_package)
+        .collect();
+    Ok(Json(json!({
+        "modules": items,
+        "packages": packages,
+    })))
 }
 #[derive(Deserialize)]
 struct Package {
@@ -239,12 +281,32 @@ async fn install(State(s): State<Shared>, ApiJson(p): ApiJson<Package>) -> Json<
     }
 }
 
+#[derive(Deserialize)]
+struct EnabledInput {
+    enabled: bool,
+}
+
+async fn set_enabled(
+    State(s): State<Shared>,
+    Path(id): Path<String>,
+    crate::http::ApiJson(input): crate::http::ApiJson<EnabledInput>,
+) -> Result<Json<Value>, ApiError> {
+    let registry = crate::modules::REGISTRY;
+    if !registry.iter().any(|m| m.id == id) {
+        return Err(ApiError(StatusCode::NOT_FOUND, "модуль не найден".into()));
+    }
+    blocking(move || {
+        crate::modules::storage::set_enabled(&s.store, &id, input.enabled)
+    })
+    .await?;
+    Ok(Json(json!({"id": id, "enabled": input.enabled})))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn native_package_database_takes_precedence_over_entware() {
-        let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let tool = |name: &str| {
             let path = root.join(name);

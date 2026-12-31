@@ -611,3 +611,9 @@
 - **Наблюдение:** у `n2s-awg-engine`/`awgtun-cli` нет `--version`, поэтому после установки из ресурсов сборки детект даёт `state=unknown` (версия пакета есть только при установке из фида), а `install_binary` считал `unknown` провалом и откатывал новый бинарь. Отключение движка в `modules.json` должно доходить до `Runtime::engine_for` (флаг в `Runtime` + синхронизация в `POST /api/modules/{id}/enabled` и при старте панели), иначе выбор движка остаётся прежним.
 - **Правило:** для модуля без пробы версии установка принимает `unknown` (ELF уже проверен), а явное поле `sha256` статуса идентифицирует файл; отключение модуля движка не удаляет файл, а выключает его из выбора с `reason="модуль отключён"` при отсутствии альтернативы.
 - **Проверка:** `cargo test --locked -p nfqws2-awg-profile engine_for_reports_module_disabled_without_alternative`; `cargo test --locked -p nfqws2-strategy modules::` (`engine_detect_*`, `enabled_toggle_disables_engine_module_in_runtime`).
+
+## L-051 `cargo test <фильтр>` с нулём совпадений возвращает rc=0 — red→green по новому тесту без проверки счётчика слабый
+- **Область:** gate, red_green
+- **Наблюдение:** `red_green.sh` гоняет `TEST_CMD` на базе, где нового теста ещё нет: фильтр cargo находит 0 тестов, печатает `running 0 tests` и завершается с кодом 0. Красный прогон формально «не упал», а зелёный с несколькими тест-бинами (`--lib` + integration) содержит `running 0 tests` в интеграционных бинах → гейт бракует доказательство как слабое.
+- **Правило:** `TEST_CMD` для нового cargo-теста должен и падать на базе, и не печатать пустых бинов: `cd rust && cargo test --locked -p <crate> --lib <filter> 2>&1 | grep -q '<N> passed'` (и так же для бинарей: `--bin <name>`).
+- **Проверка:** `scripts/agent/red_green.sh --task openspec-next-module-registry-3-1 --cmd "cd rust && cargo test --locked -p nfqws2-awg-profile --lib engine_for_reports_module_disabled_without_alternative 2>&1 | grep -q '1 passed'"` → RED→GREEN.

@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### Модули: живой дизайн API `/api/modules` и файла состояния
+
+- `openspec/design/architecture.md` — раздел «Реестр модулей», `data-model.md` — формат `<data>/modules.json` (поле `modules`), `map.md` — путь `rust/panel/src/modules`.
+
 ### Модули: UI секции «Модули» для всех модулей реестра
 
 - Секция «Модули» группирует карточки по типу: «Бинари» и «Пакеты» (`frontend/src/features/modules/Modules.tsx`).

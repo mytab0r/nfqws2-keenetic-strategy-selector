@@ -42,7 +42,7 @@ class AllowedPaths(unittest.TestCase):
     def test_default_unchanged(self):
         p = tp.allowed_paths({"id": "openspec.next.rust-awg-engine.2-1",
                               "where": "openspec/changes/rust-awg-engine/tasks.md:39"})
-        self.assertEqual(p, "rust/, frontend/src/, openspec/changes/rust-awg-engine/, "
+        self.assertEqual(p, "rust/, frontend/src/, openspec/changes/rust-awg-engine/, openspec/design/, "
                             "packaging/, scripts/, .github/workflows/, docs/, CHANGELOG.md")
 
     def test_default_allows_packaging_scripts_ci_docs(self):

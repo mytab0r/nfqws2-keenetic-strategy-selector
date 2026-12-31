@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-4-2",
+  "cmd": "python3 scripts/agent/tests/test_design_module_registry.py",
+  "base_rev": "884691cbd093ba9bd4e28cddf329a31896351ba0",
+  "head_rev": "884691cbd093ba9bd4e28cddf329a31896351ba0",
+  "red_rc": 2,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "python3: can't open file '/mnt/data/n2s-lab/worktrees/rg-base-slot-1/scripts/agent/tests/test_design_module_registry.py': [Errno 2] No such file or directory\n",
+  "green_log_tail": "OK: живой дизайн описывает реестр модулей, modules.json и путь кода\n",
+  "weak": null,
+  "generated_at": "2026-12-31T13:44:41Z",
+  "self_review": "границы (legacy Go, generated, секреты не тронуты; design-доки вне allowed_paths — по требованию задачи 4.2), тест красный на базе и зелёный после, формат modules.json сверен с rust/panel/src/modules/storage.rs, --fast зелёный; полный гейт и red→green — за раннером"
+}

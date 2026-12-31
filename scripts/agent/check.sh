@@ -60,11 +60,39 @@ if [ "$MODE" = "fast" ]; then
   printf 'FAST-ГЕЙТ КРАСНЫЙ: %s\n' "${FAILED[*]}"; exit 1
 fi
 
-if [ "${SKIP_RUST:-0}" != "1" ]; then
+# Path-aware scope как в CI (scripts/ci-scope.py): не гоняем rust-сборку без
+# изменений в rust/ и frontend-тесты без frontend/. Учитываем и грязное дерево
+# (раннер зовёт полный гейт до коммита). Неизвестный путь → полный прогон.
+scope_rust=true; scope_frontend=true
+scope_out="$("$PY" - "${BASE:-origin/n2s}" <<'PYEOF'
+import importlib.util, subprocess, sys
+spec = importlib.util.spec_from_file_location("ci_scope", "scripts/ci-scope.py")
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+mb = subprocess.run(["git", "merge-base", sys.argv[1], "HEAD"], capture_output=True, text=True)
+base = mb.stdout.strip() or sys.argv[1]
+r = subprocess.run(["git", "diff", "--name-only", base], capture_output=True, text=True)
+paths = [l for l in r.stdout.splitlines() if l.strip()] if r.returncode == 0 else None
+s = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
+if paths is not None:
+    for line in s.stdout.splitlines():
+        p = line[3:].strip().strip('"')
+        paths.append(p.split(" -> ")[-1])
+    res = m.classify(paths)
+else:
+    res = {"rust": True, "frontend": True}
+print("scope_rust=%s scope_frontend=%s" % (str(res["rust"]).lower(), str(res["frontend"]).lower()))
+PYEOF
+)" || scope_out="scope_rust=true scope_frontend=true"
+eval "$scope_out"
+[ "$scope_rust" = true ] || echo "rust не изменён — rust-проверки пропущены (path-aware)"
+[ "$scope_frontend" = true ] || echo "frontend не изменён — frontend-проверки пропущены (path-aware)"
+
+if [ "${SKIP_RUST:-0}" != "1" ] && [ "$scope_rust" = true ]; then
   if ! command -v cargo >/dev/null; then
     echo "ПРОВАЛ: cargo не найден (нужен для полного гейта)"; FAILED+=("cargo")
   else
-    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/mnt/data/caches/n2s-target}"
+    . "$ROOT/scripts/agent/cargo-target.sh"
+    export CARGO_TARGET_DIR="$(cargo_target_for "$ROOT")"
     export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
     # guard: сборка на /mnt/data не должна забивать диск (docs/storage-hygiene.md)
     target_parent="$(dirname "$CARGO_TARGET_DIR")"  # machine-scan: allow
@@ -91,11 +119,11 @@ if [ "${SKIP_RUST:-0}" != "1" ]; then
       run "C10 герметичные тесты"     bash -c 'cd rust && cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules'
     fi
   fi
-else
+elif [ "${SKIP_RUST:-0}" = "1" ]; then
   echo "SKIP_RUST=1 — rust-проверки пропущены"
 fi
 
-if [ "${SKIP_FRONTEND:-0}" != "1" ]; then
+if [ "${SKIP_FRONTEND:-0}" != "1" ] && [ "$scope_frontend" = true ]; then
   if ! command -v npm >/dev/null; then
     echo "ПРОВАЛ: npm не найден (нужен для полного гейта)"; FAILED+=("npm")
   else
@@ -103,7 +131,7 @@ if [ "${SKIP_FRONTEND:-0}" != "1" ]; then
     run "C11 npm test"              bash -c 'cd frontend && npm test -- --run'
     run "C11 frontend build:compact" bash -c 'cd frontend && npm run build:compact'
   fi
-else
+elif [ "${SKIP_FRONTEND:-0}" = "1" ]; then
   echo "SKIP_FRONTEND=1 — frontend-проверки пропущены"
 fi
 

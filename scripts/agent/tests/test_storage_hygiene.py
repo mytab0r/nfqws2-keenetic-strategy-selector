@@ -303,7 +303,8 @@ class UnifiedCargoPolicyTest(unittest.TestCase):
         self.assertIn("/mnt/data/caches/n2s-target", ci)  # machine-scan: allow
         self.assertIn("/mnt/data/caches/n2s-target", rel)  # machine-scan: allow
         self.assertIn("/mnt/data/caches/n2s-target", night)  # machine-scan: allow
-        self.assertIn("/mnt/data/caches/n2s-target", chk)  # machine-scan: allow
+        self.assertIn("cargo-target.sh", chk)
+        self.assertIn("/mnt/data/caches/n2s-target", (ROOT / "scripts/agent/cargo-target.sh").read_text())  # machine-scan: allow
         self.assertNotIn("/mnt/data/ci/target", ci)  # machine-scan: allow
         self.assertNotIn("n2s-rust-release", rel)
         self.assertIn("TMPDIR", ci.split("jobs:", 1)[1].split("frontend:", 1)[0])

@@ -120,6 +120,27 @@ class DetachWorktreeHelperTest(DetachTest):
         self.assertEqual(self._git("rev-parse", "--abbrev-ref", "HEAD"), "task/xyz")
 
 
+class ContinuationPromptTest(unittest.TestCase):
+    """Прерванная попытка продолжается с ветки, а промпт это явно говорит."""
+
+    def test_continuing_prompt_mentions_previous_work(self):
+        p = runner.build_prompt("пакет", continuing=True, branch="task/demo")
+        self.assertIn("ПРОДОЛЖЕНИЕ РАБОТЫ (task/demo)", p)
+        self.assertIn("TEST_CMD", p)
+
+    def test_fresh_prompt_has_test_cmd_reminder_without_continuation(self):
+        p = runner.build_prompt("пакет")
+        self.assertNotIn("ПРОДОЛЖЕНИЕ РАБОТЫ", p)
+        self.assertIn("Напоминание перед ответом", p)
+
+    def test_runner_keeps_branch_without_pr(self):
+        src = RUNNER.read_text()
+        run_src = src[src.index("def cmd_run("):]
+        self.assertNotIn('"branch", "-D"', run_src)
+        self.assertIn("продолжаю с сохранённой работы", run_src)
+        self.assertIn("N2S_AGENT_TIMEOUT", src)
+
+
 class DetachOrderingTest(unittest.TestCase):
     """Регрессия #341: detach до red_green/save_branch терял закоммиченный фикс."""
 

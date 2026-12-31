@@ -25,22 +25,26 @@ done
 ROOT="$(git rev-parse --show-toplevel)"; cd "$ROOT" || exit 1
 command -v git >/dev/null || { echo "нужен git" >&2; exit 2; }
 
+. "$ROOT/scripts/agent/cargo-target.sh"
 BASE_REV="$(git merge-base "$BASE" HEAD 2>/dev/null || git rev-parse HEAD~1)"
 HEAD_REV="$(git rev-parse HEAD)"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/rg-base-XXXXXX")"
+# Стабильный путь: target-каталог привязан к пути worktree, иначе красный
+# прогон каждый раз собирает всё с нуля.
+WORK="${N2S_RG_WORK:-$(dirname "$ROOT")/rg-base-$(basename "$ROOT")}"
 LOGS="$(mktemp -d "${TMPDIR:-/tmp}/rg-logs-XXXXXX")"
 
 cleanup() { git worktree remove --force "$WORK" >/dev/null 2>&1; rm -rf "$WORK" "$LOGS"; }
 trap cleanup EXIT
 
 echo "== красный прогон (без фикса, $BASE_REV)"
+rm -rf "$WORK"; git worktree prune
 git worktree add --detach "$WORK" "$BASE_REV" >/dev/null 2>&1 || { echo "не удалось создать worktree на $BASE_REV" >&2; exit 2; }
-( cd "$WORK" && timeout "$TIMEOUT" bash -lc "$CMD" ) >"$LOGS/red.log" 2>&1
+( cd "$WORK" && CARGO_TARGET_DIR="$(cargo_target_for "$WORK")" timeout "$TIMEOUT" bash -lc "$CMD" ) >"$LOGS/red.log" 2>&1
 RED_RC=$?
 echo "   rc=$RED_RC (ожидается != 0)"
 
 echo "== зелёный прогон (с фиксом, $HEAD_REV)"
-( cd "$ROOT" && timeout "$TIMEOUT" bash -lc "$CMD" ) >"$LOGS/green.log" 2>&1
+( cd "$ROOT" && CARGO_TARGET_DIR="$(cargo_target_for "$ROOT")" timeout "$TIMEOUT" bash -lc "$CMD" ) >"$LOGS/green.log" 2>&1
 GREEN_RC=$?
 echo "   rc=$GREEN_RC (ожидается 0)"
 

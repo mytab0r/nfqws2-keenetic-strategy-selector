@@ -8,7 +8,8 @@
 
 ## Что не сошлось
 
-Факт: REVIEW CHANGES:; openspec/changes/module-registry/tasks.md: вне allowed_paths `rust/, frontend/src/, openspec/changes/module-registry/, packaging/, scripts/, .github/workflows/, docs/, CHANGELOG.md`; rust/panel/src/modules/mod.rs: вне allowed_paths `rust/, frontend/src/, openspec/changes/module-registry/, packaging/, scripts/, .github/workflows/, docs/, CHANGELOG.md`; rust/panel/src/modules/storage.rs: вне allowed_paths `rust/, frontend/src/, openspec/changes/module-registry/, packaging/, scripts/, .github/workflows/, docs/, CHANGELOG.md`; rust/panel/src/packages.rs: вне allowed_paths `rust/, frontend/src/, openspec/changes/module-registry/, packaging/, scripts/, .github/workflows/, docs/, CHANGELOG.md`; scripts/agent/autonomy.py: вне allowed_paths `rust/, frontend/src/, openspec/changes/module-registry/, packaging/, scripts/, .github/workflows/, docs/, CHANGELOG.md`; scripts/agent/tests/test_storage_hygiene.py: вне allowed_paths `rust/, frontend/src/, openspec/changes/module-registry/, packaging/, scripts/, .github/workflows/, docs/, CHANGELOG.md`. Ветка `task/openspec-next-module-registry-1-3` запушена, PR не открыт.
+Факт: `gh pr create` упал: a pull request for branch "task/openspec-next-module-registry-1-3" into branch "n2s" already exists:
+https://github.com/mytab0r/nfqws2-keenetic-strategy-selector/pull/538. Ветка `task/openspec-next-module-registry-1-3` запушена, PR не открыт.
 
 ## Почему это важно
 

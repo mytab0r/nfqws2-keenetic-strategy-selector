@@ -6,11 +6,21 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use semver::Version;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{io, sync::Mutex};
 #[cfg(all(target_os = "linux", feature = "compact"))]
 mod compact;
+
+/// Сравнивает версии: `true`, если `candidate` новее `current`.
+pub(crate) fn is_newer_version(current: &str, candidate: &str) -> bool {
+    let parse = |v: &str| v.trim_start_matches('v').parse::<Version>().ok();
+    match (parse(current), parse(candidate)) {
+        (Some(curr), Some(cand)) => cand > curr,
+        _ => false,
+    }
+}
 #[cfg(all(feature = "compact", any(test, target_os = "linux")))]
 mod compact_version;
 #[cfg(not(feature = "compact"))]

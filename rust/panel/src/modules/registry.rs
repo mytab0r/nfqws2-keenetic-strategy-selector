@@ -25,7 +25,7 @@ pub struct Module {
     pub daemon: Option<&'static str>,
 }
 
-fn parse_mihomo_version(output: &str) -> Option<String> {
+pub fn parse_mihomo_version(output: &str) -> Option<String> {
     nfqws2_mihomo::Version::parse_from_output(output).map(|v| v.version)
 }
 

@@ -14,7 +14,6 @@ use std::{
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
-    process::{Command as StdCommand, Stdio as StdStdio},
     thread,
     time::Duration,
 };
@@ -454,15 +453,6 @@ async fn query_available_version(config: &Config) -> io::Result<Option<Target>> 
     candidate(&result.1, apk, true, paths.platform())
 }
 
-fn is_newer_version(current: &str, candidate: &str) -> bool {
-    use semver::Version;
-    let parse = |v: &str| v.trim_start_matches('v').parse::<Version>().ok();
-    match (parse(current), parse(candidate)) {
-        (Some(curr), Some(cand)) => cand > curr,
-        _ => false,
-    }
-}
-
 /// Проверка версии. Если exe stale — добавляет поле restart_required: true
 /// и запускает самолечение (автоперезапуск сервиса с атомарным guard).
 pub(super) async fn check(config: &Config) -> io::Result<Value> {
@@ -472,7 +462,7 @@ pub(super) async fn check(config: &Config) -> io::Result<Value> {
     let next = query_available_version(config).await?;
     let available = next
         .as_ref()
-        .is_some_and(|t| is_newer_version(&config.version, &t.build));
+        .is_some_and(|t| super::is_newer_version(&config.version, &t.build));
     let mut response = json!({
         "current": config.version,
         "latest": next
@@ -553,7 +543,7 @@ pub(super) async fn update(s: Shared) {
         std::env::current_exe().unwrap_or_else(|_| PathBuf::from("n2s-compact"))
     });
     let result = match spawn_update(&config, &exe) {
-        Ok(mut child) => {
+        Ok(child) => {
             s.logs.append(
                 "update",
                 "info",
@@ -634,7 +624,7 @@ pub(super) async fn install_cli(config: &Config) -> io::Result<String> {
             .ok_or_else(|| io::Error::other("Уже установлена текущая версия пакетной панели"))?;
 
         // Never downgrade
-        if !is_newer_version(&config.version, &target.build) {
+        if !super::is_newer_version(&config.version, &target.build) {
             return Err(io::Error::other(
                 "Available version is not newer than current",
             ));
@@ -649,7 +639,7 @@ pub(super) async fn install_cli(config: &Config) -> io::Result<String> {
         let mut script = tempfile::NamedTempFile::new()?;
         io::copy(&mut File::open(path)?, script.as_file_mut())?;
 
-        let mut child = Command::new("/bin/sh")
+        let child = Command::new("/bin/sh")
             .arg(script.path())
             .envs(installer_env(config, &target))
             .env_remove("N2S_BIN_SRC")
@@ -702,6 +692,7 @@ pub(super) async fn install_cli(config: &Config) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::is_newer_version;
     use super::*;
     use crate::constants::*;
     use std::os::unix::fs::PermissionsExt;

@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-1-2",
+  "cmd": "test -f rust/panel/src/modules/state.rs && cd rust && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target CARGO_PROFILE_DEV_DEBUG=0 TMPDIR=/mnt/data/caches/tmp cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::",
+  "base_rev": "a56838fa7a193ba2f30d016ef8ed8191a33e8087",
+  "head_rev": "4d231dca62c2bc3e8e42f8995d405ac80d0e2d21",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test modules::state::tests::package_version_cmd_apk_parses_installed_version ... ok\ntest modules::state::tests::package_version_cmd_opkg_parses_installed_version ... ok\n\ntest result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 500 filtered out; finished in 0.00s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-31T01:54:48Z",
+  "self_review": "Перепроверено после фикса CI: удалён самосборный x86_64 ELF из `write_x86_64_echo_elf`, который не запускался в окружении CI (noexec TMPDIR раннера). Введён шов `detect_with(module, enabled, available_version, probe)` — тесты `ready`/`update_available` вызывают его с фейковой пробой версии, не запуская бинарник. `unknown` проверяется через `detect_with` с `probe -> None` на ELF-файле с верным ident хоста. Сохранено покрытие: `absent`, `disabled`, `error` (не-ELF), `unknown` (ELF ок, версия None), `ready`, `update_available`. `find_binary` ищет только в `module.paths` (без PATH). `cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::` — 15 passed; `cargo fmt --all -- --check` чисто; `cargo clippy --locked --all-targets -- -D warnings` чисто; `scripts/agent/check.sh` полный — зелёный. red_green: RED rc=1, GREEN rc=0."
+}

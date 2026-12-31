@@ -104,6 +104,20 @@ def sh(cmd: list[str], cwd: Path | None = None, timeout: int = 90) -> R:
         return R(1, "", str(e))
 
 
+def gh_ok(cmd: list[str], retries: int = 3, pause: float = 2.0, timeout: int = 30) -> bool:
+    """True, если команда gh удалась хотя бы раз (переиспытание на транзиентный сетевой сбой).
+
+    Пауза только между попытками — после последней неудачи возвращаем False без лишней спячки.
+    """
+    last = retries - 1
+    for i in range(retries):
+        if sh(cmd, timeout=timeout).returncode == 0:
+            return True
+        if i < last:
+            time.sleep(pause)
+    return False
+
+
 def append_jsonl(path: Path, row: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as fh:
@@ -138,7 +152,7 @@ def doctor(verbose: bool = True) -> list[str]:
 
     if shutil.which("gh") is None:
         problems.append("нет gh CLI")
-    elif sh(["gh", "auth", "status"], timeout=30).returncode != 0:
+    elif not gh_ok(["gh", "auth", "status"]):
         problems.append("gh не авторизован на proxmox (`gh auth status`)")
 
     if shutil.which("claude") is None:

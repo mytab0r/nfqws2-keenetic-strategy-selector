@@ -1,0 +1,14 @@
+{
+  "task": "autonomy-gh-retry",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_autonomy_gh_retry -v",
+  "base_rev": "ea3481692f7ce29d078a5bd694abb24fc8a6a97c",
+  "head_rev": "12fa26d74338caf577e53b8200c1506aeef92d94",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "FAILED (failures=2)\nAssertionError: Lists differ: [['gh', 'auth', 'status']] != [['gh', 'auth', 'status'], ['gh', 'auth', 'status']]\nRan 2 tests in 0.036s",
+  "green_log_tail": "test_gh_auth_all_fail_reports_problem (scripts.agent.tests.test_autonomy_gh_retry.GhAuthRetryTest.test_gh_auth_all_fail_reports_problem) ... ok\ntest_gh_auth_retry_then_ok_no_problem (scripts.agent.tests.test_autonomy_gh_retry.GhAuthRetryTest.test_gh_auth_retry_then_ok_no_problem) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.019s\n\nOK\n",
+  "generated_at": "2026-12-31T15:35:00Z",
+  "self_review": "Перепроверил: gh_ok делает до 3 попыток gh auth status с паузой только между попытками; doctor() использует gh_ok и не заводит ложную эскалацию при разовом сетевом сбое; при трёх неуспехах проблема сохраняется; тесты изолированы от сети и окружения (mock sh/shutil/time.sleep), на n2s без фикса красные (2 failures), на ветке зелёные; scripts/agent/check.sh --fast зелёный; git fetch не тронут."
+}

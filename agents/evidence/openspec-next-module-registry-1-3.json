@@ -2,13 +2,14 @@
   "task": "openspec-next-module-registry-1-3",
   "cmd": "test -f rust/panel/src/modules/storage.rs && cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::storage && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules_endpoint",
   "base_rev": "ca79bc146a19bbf90d242e5d9dee25886b1525f1",
-  "head_rev": "78d52f3eec5a8e8c4f11dfd48c54cdcdd9b3a64a",
+  "head_rev": "655baca94c223c72001bcae72ab38399a9dec9f9",
   "red_rc": 1,
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
   "red_log_tail": "",
-  "green_log_tail": "2026-12-31 08:18:23 [http] GET /api/modules 0ms\ntest packages::tests::modules_endpoint_lists_registry_and_keeps_packages_key ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 525 filtered out; finished in 0.02s\n\n",
+  "green_log_tail": "2026-12-31 08:24:57 [http] GET /api/modules 0ms\ntest packages::tests::modules_endpoint_lists_registry_and_keeps_packages_key ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 525 filtered out; finished in 0.02s\n\n",
   "weak": null,
-  "generated_at": "2026-12-31T05:18:23Z"
+  "generated_at": "2026-12-31T05:24:57Z",
+  "self_review": "границы allowed_paths соблюдены; legacy-Go/generated не затронуты; red→green и полный `scripts/agent/check.sh` зелёные; `packages` в `/api/modules` сохранён; секретов и AI-атрибуций нет; `wasm`/mihomo-демон не проверялись."
 }

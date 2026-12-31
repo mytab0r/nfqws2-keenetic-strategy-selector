@@ -2,13 +2,14 @@
   "task": "openspec-next-module-registry-1-3",
   "cmd": "test -f rust/panel/src/modules/storage.rs && cd rust && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::storage && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules_endpoint",
   "base_rev": "127e85723d1631551e30e42d3e6b6144be9a0700",
-  "head_rev": "00b6f78951518b8b9318d66fface49c32f940e1b",
+  "head_rev": "454baa179953c4d430752e99757c6e8f17273e28",
   "red_rc": 1,
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
   "red_log_tail": "",
-  "green_log_tail": "2026-12-31 07:28:35 [http] GET /api/modules 0ms\ntest packages::tests::modules_endpoint_lists_registry_and_keeps_packages_key ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 525 filtered out; finished in 0.02s\n\n",
+  "green_log_tail": "2026-12-31 07:29:44 [http] GET /api/modules 0ms\ntest packages::tests::modules_endpoint_lists_registry_and_keeps_packages_key ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 525 filtered out; finished in 0.02s\n\n",
   "weak": null,
-  "generated_at": "2026-12-31T04:28:35Z"
+  "generated_at": "2026-12-31T04:29:44Z",
+  "self_review": "границы allowed_paths соблюдены (agents/evidence и эскалация — артефакты раннера); legacy-Go и generated не тронуты; тест красный на базе и зелёный с фиксом; `packages` в `/api/modules` сохранён; секретов и AI-атрибуций нет; полный гейт оставлен раннеру по DoD."
 }

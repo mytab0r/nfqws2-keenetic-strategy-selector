@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ModuleCard, ModulesContent, type ModuleStatus } from "./Modules";
+import { ApiHTTPError } from "@/lib/api";
+import { ModuleCard, ModulesContent, actionErrorMessage, isActiveDaemon, type ModuleStatus } from "./Modules";
 
 const noop = () => {};
 const moduleOf = (overrides: Partial<ModuleStatus> = {}): ModuleStatus => ({
@@ -136,4 +137,38 @@ test("ModulesContent renders list and action error", () => {
   assert.match(html, /Mihomo/);
   assert.match(html, /role="alert"/);
   assert.match(html, /установка уже запущена/);
+});
+
+test("ModulesContent groups binaries and packages with headings", () => {
+  const html = renderToStaticMarkup(
+    <ModulesContent
+      {...contentProps({
+        modules: [
+          moduleOf({ id: "trace", title: "Трассировка (trace)", kind: "package", state: "ready", installed: true }),
+          moduleOf(),
+        ],
+      })}
+    />,
+  );
+  assert.match(html, /Бинари/);
+  assert.match(html, /Пакеты/);
+  assert.ok(html.indexOf("Бинари") < html.indexOf("Пакеты"), "binary group first");
+  assert.ok(html.indexOf("Mihomo") < html.indexOf("Трассировка (trace)"), "mihomo in binary group");
+});
+
+test("isActiveDaemon detects enabled installed binary modules only", () => {
+  assert.equal(isActiveDaemon(moduleOf({ installed: true, enabled: true, state: "ready" })), true);
+  assert.equal(isActiveDaemon(moduleOf({ installed: true, enabled: true, state: "update_available" })), true);
+  assert.equal(isActiveDaemon(moduleOf({ installed: true, enabled: false, state: "disabled" })), false);
+  assert.equal(isActiveDaemon(moduleOf({ installed: false, enabled: true, state: "absent" })), false);
+  assert.equal(isActiveDaemon(moduleOf({ kind: "package", installed: true, enabled: true, state: "ready" })), false);
+});
+
+test("actionErrorMessage explains 409 install conflict from ApiHTTPError", () => {
+  const conflict = new ApiHTTPError("установка уже запущена", 409);
+  const msg = actionErrorMessage(conflict, "запасной текст");
+  assert.match(msg, /установка уже запущена/);
+  assert.match(msg, /Повторить|позже/);
+  assert.equal(actionErrorMessage(new Error("фид недоступен"), "запасной текст"), "фид недоступен");
+  assert.equal(actionErrorMessage(new Error(""), "запасной текст"), "запасной текст");
 });

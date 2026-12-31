@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-4-1",
+  "cmd": "grep -n \"isActiveDaemon\\|actionErrorMessage\" frontend/src/features/modules/Modules.tsx && npm --prefix frontend test -- --run",
+  "base_rev": "57bba4d0d79258a90013cc3037a95d8fd6698f38",
+  "head_rev": "6d6b92416d8a9d5f00d6aebdc593ca20d99b6e54",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1425.026345\n",
+  "weak": null,
+  "generated_at": "2026-12-31T13:28:45Z",
+  "self_review": "Только allowed_paths (frontend/src, openspec/changes/module-registry, CHANGELOG); тест красный на базе (нет экспортов/группировки), зелёный после; контракт API не менялся (только клиентская обработка 409/ошибок); секретов нет; legacy-Go и generated не тронуты; браузерный ui-checklist не проверялся — заявлено, а не выдано за проверенное."
+}

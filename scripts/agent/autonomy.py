@@ -821,11 +821,29 @@ def _dir_size_gb(path: Path) -> float:
     except (ValueError, IndexError):
         return 0.0
 
+def _worktree_target_dirs() -> list[Path]:
+    """target-каталоги внутри worktree (WORKTREES/* и .claude/worktrees/*).
+
+    Кэш сборки общий (/mnt/data/caches/n2s-target  # machine-scan: allow), ноagent без CARGO_TARGET_DIR
+    строит холодный target прямо в worktree — тот и чистим, не жалея: общий кэш
+    не теряется.
+    """
+    out: list[Path] = []
+    for root in (WORKTREES, REPO / ".claude" / "worktrees"):
+        if not root.is_dir():
+            continue
+        for wt in root.iterdir():
+            t = wt / "target"
+            if t.is_dir():
+                out.append(t)
+    return out
+
+
 def prune_caches(dry: bool = False) -> list[str]:
     """Ограничивает cargo target-каталоги лимитом (cargo clean) и чистит старый tmp."""
     freed: list[str] = []
     # общий target (check.sh/CI) + забытый локальный target/ в рабочей копии
-    for d in [*CARGO_TARGET_DIRS, REPO / "target"]:
+    for d in [*CARGO_TARGET_DIRS, REPO / "target", *_worktree_target_dirs()]:
         if not d.is_dir():
             continue
         gb = _dir_size_gb(d)

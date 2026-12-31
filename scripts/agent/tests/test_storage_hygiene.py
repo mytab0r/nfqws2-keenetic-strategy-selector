@@ -92,6 +92,33 @@ class RepoCase(unittest.TestCase):
 
 
 class WorktreePruneTest(RepoCase):
+    def test_worktree_target_pruned(self):
+        # worktree target в WORKTREES и в .claude/worktrees подлежит очистке при превышении лимита
+        wt1 = self.wt_root / "slot-9"
+        wt1.mkdir(parents=True)
+        (wt1 / "target").mkdir()
+        wt2 = self.repo / ".claude" / "worktrees" / "issue-1"
+        wt2.mkdir(parents=True)
+        (wt2 / "target").mkdir()
+        small = self.wt_root / "slot-1"
+        small.mkdir()
+        (small / "target").mkdir()
+        calls = []
+
+        def fake_sh(cmd, **kw):
+            calls.append(cmd)
+            return aut.R(0, "", "")
+
+        with mock.patch.object(aut, "REPO", self.repo), \
+             mock.patch.object(aut, "WORKTREES", self.wt_root), \
+             mock.patch.object(aut, "CARGO_TARGET_MAX_GB", 0.0), \
+             mock.patch.object(aut, "_dir_size_gb", lambda p: 99.0), \
+             mock.patch.object(aut, "sh", fake_sh):
+            freed = aut.prune_caches(dry=False)
+        self.assertIn(str(wt1 / "target"), freed)
+        self.assertIn(str(wt2 / "target"), freed)
+        self.assertTrue(any(c[:2] == ["cargo", "clean"] for c in calls), calls)
+
     def test_all_roots_merged_old_detached_dirty_live_slot(self):
         # влитая ветка в .claude/worktrees
         git(self.repo, "branch", "task/merged", self.base)

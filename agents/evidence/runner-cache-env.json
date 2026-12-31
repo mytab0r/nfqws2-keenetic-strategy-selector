@@ -1,0 +1,15 @@
+{
+  "task": "runner-cache-env",
+  "cmd": "python3 -c \"import sys; sys.path.insert(0,\\\"scripts/agent\\\"); import runner; e=runner.cargo_env(); assert e[\\\"CARGO_TARGET_DIR\\\"].endswith(\\\"n2s-target\\\")\" && python3 -m unittest discover -s scripts/agent/tests -p test_pipeline.py -k cargo_env",
+  "base_rev": "afa8e01218d1ecf50fb0e74c9919314642d02557",
+  "head_rev": "7d8c9bca42d819021aec393b928278eec33464b3",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nAttributeError: module 'runner' has no attribute 'cargo_env'\n",
+  "green_log_tail": ".\n----------------------------------------------------------------------\nRan 1 test in 0.001s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-31T01:08:02Z",
+  "self_review": "Перепроверено: cargo_env() задаёт CARGO_TARGET_DIR/CARGO_PROFILE_DEV_DEBUG/TMPDIR по умолчанию и не перетирает заданные; allowedTools содержит Bash(bash scripts/agent/*) и Bash(sh scripts/agent/*); prune_caches чистит worktree target; unittest 217 OK; check.sh --fast и полный зелёные; секреты не добавлены; legacy Go не затронут."
+}

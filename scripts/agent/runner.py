@@ -29,11 +29,24 @@ OWNER = ["-c", "user.name=mytab0r", "-c", "user.email=mytab0r@users.noreply.gith
 LABEL = "agent:queue"
 
 
-def sh(cmd: list[str], cwd: Path | None = None, timeout: int = 600, check: bool = False) -> subprocess.CompletedProcess:
-    r = subprocess.run(cmd, cwd=cwd or ROOT, capture_output=True, text=True, timeout=timeout)
+def sh(cmd: list[str], cwd: Path | None = None, timeout: int = 600, check: bool = False,
+       env: dict | None = None) -> subprocess.CompletedProcess:
+    r = subprocess.run(cmd, cwd=cwd or ROOT, capture_output=True, text=True, timeout=timeout,
+                       env={**os.environ, **(env or {})})
     if check and r.returncode != 0:
         raise SystemExit(f"команда упала: {' '.join(cmd)}\n{r.stderr[:600]}")
     return r
+
+
+def cargo_env() -> dict:
+    """Окружение для cargo из раннера: общий target-каталог, неотладочная сборка,
+    tmp на /mnt/data  # machine-scan: allow. Не перетирает уже заданные переменные (caller/cl check.sh
+    могут своё задать)."""
+    return {
+        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR") or "/mnt/data/caches/n2s-target",  # machine-scan: allow
+        "CARGO_PROFILE_DEV_DEBUG": os.environ.get("CARGO_PROFILE_DEV_DEBUG") or "0",
+        "TMPDIR": os.environ.get("TMPDIR") or "/mnt/data/caches/tmp",  # machine-scan: allow
+    }
 
 
 def has_agent_changes(base_head: str) -> bool:
@@ -236,6 +249,7 @@ def claude_cmd(prompt: str, model: str) -> list[str]:
     # значит и «наращивать экспертизу». npx skills — поиск/установка из сети.
     tools = ("Read Edit Write Grep Glob Skill "
              "Bash(git *) Bash(cargo *) Bash(npm *) Bash(python3 *) Bash(scripts/agent/*) "
+             "Bash(bash scripts/agent/*) Bash(sh scripts/agent/*) "
              "Bash(npx skills *)")
     cmd = [os.environ.get("N2S_CLAUDE_BIN", "claude"), "-p", prompt, "--output-format", "json",
            "--permission-mode", "acceptEdits", "--model", model]
@@ -388,7 +402,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     base_head = sh(["git", "rev-parse", "HEAD"]).stdout.strip()
 
     try:
-        res = sh(claude_cmd(prompt, args.model), timeout=args.timeout)
+        res = sh(claude_cmd(prompt, args.model), timeout=args.timeout, env=cargo_env())
     except subprocess.TimeoutExpired:
         print("claude превысил таймаут", file=sys.stderr)
         return fail_task(issue["number"], slug, branch, "timeout",

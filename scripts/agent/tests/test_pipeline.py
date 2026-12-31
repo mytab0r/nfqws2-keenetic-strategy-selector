@@ -803,5 +803,29 @@ class EpicGuardTest(unittest.TestCase):
                 quiet(["--apply", "--repo", "o/r", "--issue", "5"])
 
 
+class RunnerCacheTest(unittest.TestCase):
+    def test_cargo_env_defaults_and_respects_set(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            e = runner.cargo_env()
+        self.assertEqual(e["CARGO_TARGET_DIR"], "/mnt/data/caches/n2s-target")
+        self.assertEqual(e["CARGO_PROFILE_DEV_DEBUG"], "0")
+        self.assertEqual(e["TMPDIR"], "/mnt/data/caches/tmp")
+        with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/my/target",
+                                          "CARGO_PROFILE_DEV_DEBUG": "1",
+                                          "TMPDIR": "/my/tmp"}):
+            e = runner.cargo_env()
+        self.assertEqual(e["CARGO_TARGET_DIR"], "/my/target")
+        self.assertEqual(e["CARGO_PROFILE_DEV_DEBUG"], "1")
+        self.assertEqual(e["TMPDIR"], "/my/tmp")
+
+    def test_claude_cmd_allows_scripts_agent_shell_forms(self):
+        with mock.patch.object(runner, "BUDGET", 0.0):
+            cmd = runner.claude_cmd("prompt", "sonnet")
+        self.assertIn("--allowedTools", cmd)
+        tools = cmd[cmd.index("--allowedTools") + 1]
+        self.assertIn("Bash(bash scripts/agent/*)", tools)
+        self.assertIn("Bash(sh scripts/agent/*)", tools)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -384,7 +384,18 @@ def cmd_run(args: argparse.Namespace) -> int:
               "rc=3: предусловие, задача остаётся в agent:queue и не теряется", file=sys.stderr)
         return 3
 
-    packet, fid = packet_text(issue)
+    try:
+        packet, fid = packet_text(issue)
+    except SystemExit as e:
+        msg = str(e)
+        slug = re.sub(r"[^a-z0-9]+", "-", (finding_of(issue) or "unknown").lower()).strip("-")[:48]
+        if "не найдена в audit-report.json" in msg:
+            # задача change ещё не стала «следующей» в tasks.md — ждём предыдущий пункт,
+            # попытку не жжём
+            print(f"{msg} — откладываю (rc=4)", file=sys.stderr)
+            record_outcome(slug=slug, issue=issue["number"], ok=False, reason="finding_not_ready")
+            return 4
+        raise
     prompt = build_prompt(packet)
     slug = re.sub(r"[^a-z0-9]+", "-", fid.lower()).strip("-")[:48]
     branch = f"task/{slug}"

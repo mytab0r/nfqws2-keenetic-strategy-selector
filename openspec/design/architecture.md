@@ -107,6 +107,33 @@ flowchart TB
   наблюдения; `sources.rs` — снимок раскрытых `list:`/`geosite:`/`geoip:`.
 - Гео-раскрытие и сканирование — `rust/panel/src/engine/` и `rust/geo`.
 
+## 4.1 Реестр модулей
+
+Модули панели — compile-time дескрипторы в `rust/panel/src/modules/registry.rs`
+(`Module`, `ModuleKind`, `REGISTRY`), подключены в `rust/panel/src/main.rs` и
+`http.rs`; change-план — `openspec/changes/module-registry/design.md`.
+
+- `ModuleKind` — `Binary` (внешний бинарный демон: `mihomo`, `n2s-awg-engine`,
+  `awgtun-cli`) и `Package` (опциональные пакеты фида: `trace`, `tgws`, `geo`).
+  Поля дескриптора: `id`, `title`, `kind`, `binary`, `paths` (whitelist
+  `TRUSTED_PATHS`), `version_args`/`version_parser`, `feed_package`,
+  `release_asset`, `build_resource`, `daemon`; инварианты — `registry_is_valid`,
+  согласованность с `scripts/build-compact-feed.py` — `scripts/test_module_registry.py`.
+- Детект (`modules/state.rs`): поиск бинаря только в `paths`, `check_elf`,
+  проба версии с таймаутом 2 с или версия пакета (`opkg`/`apk`), состояния
+  `absent|ready|disabled|update_available|unknown|error`; `Package`
+  детектируется по исполнителю `modules/<id>/nfqws2-<id>`.
+- API (`modules/http.rs`, `packages.rs`): `GET /api/modules` (поле `modules` +
+  совместимое `packages`), `POST /api/modules/{id}/install`
+  (`{"source":"feed"|"build"|"release"}`), `POST /api/modules/{id}/update`,
+  `POST /api/modules/{id}/enabled`. Файловая установка —
+  `modules/install.rs` (SHA256, static ELF, лимит 64 МБ, `.prev-<ts>` и откат,
+  проверка свободного места); фидовая — через `packages::find_manager`.
+- Флаг включённости хранится в `<data>/modules.json` (`modules/storage.rs`);
+  отключение модуля движка исключает userspace-движок из `Runtime::engine_for`,
+  отключение `mihomo` не запускает супервизор. UI — секция «Модули» на вкладке
+  «Система» (`frontend/src/features/modules/Modules.tsx`).
+
 ## 5. Потоки и границы отказоустойчивости
 
 - **Данные:** только через `nfqws2-store` (атомарно, с блокировкой); runtime-

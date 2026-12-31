@@ -99,7 +99,7 @@
       обработка 409 «установка уже запущена» и ошибок установки.
       Проверка: `npm --prefix frontend test -- --run`; `ui-checklist` с
       evidence.
-- [ ] 4.2 Обновить живой дизайн и документацию в том же PR: раздел реестра
+- [x] 4.2 Обновить живой дизайн и документацию в том же PR: раздел реестра
       модулей в `openspec/design/architecture.md`, формат
       `<data>/modules.json` в `openspec/design/data-model.md`, пути/тесты в
       `openspec/design/map.md`, запись в `CHANGELOG.md` о новом API и файле

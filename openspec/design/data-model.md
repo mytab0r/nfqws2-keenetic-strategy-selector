@@ -129,6 +129,25 @@ keys_hash, pid, started, executable(dev,ino), ifindex, socket, nested }`).
 - **Проектируемое (ещё не в коде):** журнал лечения `<data>/var/doctor/<ts>/`
   и `journal.jsonl` из `openspec/changes/rust-awg-selfheal/design.md`.
 
+## 4.1 `<data>/modules.json` (реестр модулей)
+
+Флаги включённости модулей, владелец — `rust/panel/src/modules/storage.rs`
+(`ModulesState`), запись через `Store::transaction` (tmp + rename), режим
+`0600`. Отсутствие файла (или модуля в нём) = модуль включён.
+
+```json
+{"modules": {"mihomo": true, "n2s-awg-engine": false}}
+```
+
+| Поле | Тип | Смысл |
+|---|---|---|
+| `modules` | object | `{id модуля: bool}` — флаг включённости |
+
+`ENGINE_MODULES` (`n2s-awg-engine`, `awgtun-cli`): отключение любого исключает
+userspace-движок AWG из выбора (`Runtime::engine_for`). API: `GET /api/modules`,
+`POST /api/modules/{id}/install`, `/update`, `/enabled` (`rust/panel/src/modules/http.rs`).
+`awg.json` этим файлом не меняется.
+
 ## 5. Инварианты и совместимость
 
 - Go→Rust: формат `awg.json` читается и пишется совместимо; legacy одиночный

@@ -105,6 +105,15 @@ async fn update(
     perform(&s, module, source, enabled).await
 }
 
+/// Пакетным модулям (`kind=Package`) путь бинаря не нужен: установка из фида.
+fn install_target(module: &Module, source: &str) -> Result<Option<std::path::PathBuf>, String> {
+    if source == "feed" {
+        Ok(None)
+    } else {
+        install::target_path(module).map(Some)
+    }
+}
+
 async fn perform(
     s: &Shared,
     module: &'static Module,
@@ -117,7 +126,7 @@ async fn perform(
         "info",
         &format!("install module {} from {source}", module.id),
     );
-    let dst = install::target_path(module).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
+    let dst = install_target(module, source).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     let result: Result<(), String> = match source {
         "feed" => match packages::find_manager(true) {
             Ok((manager, apk)) => {
@@ -128,6 +137,7 @@ async fn perform(
             Err(error) => Err(error.to_string()),
         },
         "build" => {
+            let dst = dst.expect("target_path вычислен для build/release");
             install::install_binary(
                 module,
                 dst.clone(),
@@ -139,6 +149,7 @@ async fn perform(
         }
         _ => {
             let repo = s.config.repo.clone();
+            let dst = dst.expect("target_path вычислен для build/release");
             install::install_binary(
                 module,
                 dst,
@@ -423,5 +434,34 @@ mod tests {
             .unwrap();
         assert_eq!(res.status(), 200);
         assert!(state.awg_runtime.engine_enabled());
+    }
+
+    #[test]
+    fn package_module_install_target_skips_binary_path_for_feed() {
+        let module = REGISTRY.iter().find(|m| m.id == "trace").expect("trace");
+        assert!(install_target(module, "feed").unwrap().is_none());
+        // У Package нет бинаря, файловая установка неприменима.
+        assert!(install_target(module, "build").is_err());
+    }
+
+    #[tokio::test]
+    async fn package_module_listed_with_package_kind_and_toggle_persists() {
+        let root = tempfile::tempdir().unwrap();
+        let app = test_app(root.path());
+        let status = module_status(&app, "trace").await;
+        assert_eq!(status["kind"], "package");
+        assert_eq!(status["enabled"], true);
+
+        let res = app
+            .clone()
+            .oneshot(enabled_request("trace", false))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200);
+        let body = to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["module"]["enabled"], false);
+        assert_eq!(module_status(&app, "trace").await["enabled"], false);
     }
 }

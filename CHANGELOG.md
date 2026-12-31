@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Модули: опциональные пакеты `trace`, `tgws`, `geo` в реестре
+
+- В `REGISTRY` добавлены пакетные модули (`kind=Package`): `trace`, `tgws`, `geo` с фид-пакетами `nfqws2-strategy-trace|tgws|geo`.
+- Детект `Package`-модуля — по исполнителю `modules/<id>/nfqws2-<id>` (исполняемый, непустой; проверка ELF), версия — установленный пакет фида (`opkg status`/`apk info -v`), иначе `state=unknown` + `sha256`; состояния `absent|ready|disabled|update_available|unknown|error` и флаг включённости (`POST /api/modules/{id}/enabled`) работают как у бинарных модулей.
+- Установка `Package`-модулей идёт из фида без требования пути бинаря (`modules::http::install_target`); общая проверка исполнителя вынесена в `modules::state::verify_package_worker` и переиспользуется `packages::verify_module`. Preflight модули не дублирует.
+
 ### Модули: движки `n2s-awg-engine` и `awgtun-cli` в реестре
 
 - В `REGISTRY` добавлены `n2s-awg-engine` (фид `nfqws2-strategy-awg-engine`, ресурс сборки `n2s-awg-engine`, release `awg-engine-linux-{arch}.tar.gz`) и `awgtun-cli` (фид `nfqws2-strategy-awgtun`); у обоих нет `--version`, версия берётся из пакета (`opkg status`/`apk info -v`), иначе `state=unknown` и поле `sha256` файла в статусе модуля.

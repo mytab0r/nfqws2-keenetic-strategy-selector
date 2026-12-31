@@ -89,12 +89,7 @@ fn verify_module(root: &Path, pkg: &str) -> io::Result<()> {
         return Ok(());
     };
     let dir = root.join(module);
-    let worker = dir.join(format!("nfqws2-{module}"));
-    if !executable(&worker) || worker.metadata()?.len() == 0 {
-        return Err(io::Error::other(format!(
-            "Отсутствует исполнитель модуля {module}"
-        )));
-    }
+    crate::modules::state::verify_package_worker(root, module)?;
     let require_file = |path: &Path| {
         if path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
             Ok(())

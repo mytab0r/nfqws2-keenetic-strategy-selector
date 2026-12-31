@@ -252,6 +252,23 @@ fn sha256_file(path: &Path) -> Option<String> {
     Some(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Исполнитель пакетного модуля: `<root>/<id>/nfqws2-<id>`.
+pub(crate) fn package_worker(root: &Path, id: &str) -> std::path::PathBuf {
+    root.join(id).join(format!("nfqws2-{id}"))
+}
+
+/// Проверка установленного пакетного модуля (как `verify_module` в
+/// `packages.rs`): исполнитель существует, исполняем и не пуст.
+pub(crate) fn verify_package_worker(root: &Path, id: &str) -> std::io::Result<()> {
+    let worker = package_worker(root, id);
+    if !is_executable(&worker) || worker.metadata().map(|m| m.len()).unwrap_or(0) == 0 {
+        return Err(std::io::Error::other(format!(
+            "Отсутствует исполнитель модуля {id}"
+        )));
+    }
+    Ok(())
+}
+
 /// Детект статуса модуля.
 /// Порядок вычисления: absent → disabled → error → unknown → ready/update_available.
 #[allow(dead_code)] // потребитель: HTTP handler (задача 1.3)
@@ -279,6 +296,15 @@ pub(crate) fn detect_full(
     probe: impl Fn(&Module, &Path) -> Option<String>,
     package: impl Fn(&Module) -> Option<String>,
 ) -> ModuleStatus {
+    if module.kind == ModuleKind::Package {
+        return detect_package_in(
+            &crate::assets::module_dir(),
+            module,
+            enabled,
+            available_version,
+            package,
+        );
+    }
     let available = available_version.unwrap_or("").to_string();
     let source = module_source(module);
 
@@ -399,6 +425,72 @@ pub(crate) fn detect_full(
         enabled,
         error: String::new(),
     }
+}
+
+/// Детект пакетного модуля по каталогу модулей `root`.
+pub(crate) fn detect_package_in(
+    root: &Path,
+    module: &Module,
+    enabled: bool,
+    available_version: Option<&str>,
+    package: impl Fn(&Module) -> Option<String>,
+) -> ModuleStatus {
+    let available = available_version.unwrap_or("").to_string();
+    let source = module_source(module);
+    let base = |installed, state, error| ModuleStatus {
+        id: module.id,
+        title: module.title,
+        kind: module.kind,
+        installed,
+        state,
+        version: String::new(),
+        available_version: available.clone(),
+        sha256: String::new(),
+        source: if installed { source } else { "" },
+        enabled,
+        error,
+    };
+    if verify_package_worker(root, module.id).is_err() {
+        return base(
+            false,
+            ModuleState::Absent,
+            format!("исполнитель модуля `{}` не найден", module.id),
+        );
+    }
+    if !enabled {
+        return base(true, ModuleState::Disabled, String::new());
+    }
+    let worker = package_worker(root, module.id);
+    let ident = match read_elf_ident(&worker) {
+        Some(i) => i,
+        None => {
+            return base(
+                true,
+                ModuleState::Error,
+                "не удалось прочитать файл модуля".into(),
+            )
+        }
+    };
+    if crate::release_assets::check_elf(&ident).is_err() {
+        return base(
+            true,
+            ModuleState::Error,
+            "не ELF для этой архитектуры".into(),
+        );
+    }
+    let Some(version) = package(module) else {
+        let mut status = base(true, ModuleState::Unknown, "версия не определена".into());
+        status.sha256 = sha256_file(&worker).unwrap_or_default();
+        return status;
+    };
+    let state = if is_update_available(&version, &available) {
+        ModuleState::UpdateAvailable
+    } else {
+        ModuleState::Ready
+    };
+    let mut status = base(true, state, String::new());
+    status.version = version;
+    status
 }
 
 #[cfg(test)]
@@ -860,5 +952,93 @@ mod tests {
         assert_eq!(status.state, ModuleState::Absent);
         assert!(!status.installed);
         assert_eq!(status.sha256, "");
+    }
+
+    fn package_module(id: &'static str) -> Module {
+        REGISTRY
+            .iter()
+            .find(|m| m.id == id)
+            .expect("package module")
+            .clone()
+    }
+
+    fn package_module_worker(dir: &Path, id: &str) -> std::path::PathBuf {
+        let worker = package_worker(dir, id);
+        fs::create_dir_all(worker.parent().unwrap()).unwrap();
+        write_elf_ident_for_host(&worker);
+        set_exec(&worker);
+        worker
+    }
+
+    #[test]
+    fn package_module_absent_without_worker() {
+        let dir = tempdir().unwrap();
+        let module = package_module("trace");
+        let status = detect_package_in(dir.path(), &module, true, None, |_| None);
+        assert_eq!(status.kind, ModuleKind::Package);
+        assert!(!status.installed);
+        assert_eq!(status.state, ModuleState::Absent);
+        assert!(status.error.contains("trace"));
+    }
+
+    #[test]
+    fn package_module_ready_uses_package_version() {
+        let dir = tempdir().unwrap();
+        package_module_worker(dir.path(), "tgws");
+        let module = package_module("tgws");
+        let status = detect_package_in(dir.path(), &module, true, Some("1.2.0-r1"), |_| {
+            Some("1.2.0-r0".to_string())
+        });
+        assert!(status.installed);
+        assert_eq!(status.state, ModuleState::Ready);
+        assert_eq!(status.version, "1.2.0-r0");
+        assert_eq!(status.source, "feed");
+    }
+
+    #[test]
+    fn package_module_disabled_and_update_available() {
+        let dir = tempdir().unwrap();
+        package_module_worker(dir.path(), "geo");
+        let module = package_module("geo");
+        let disabled = detect_package_in(dir.path(), &module, false, None, |_| {
+            Some("1.0.0".to_string())
+        });
+        assert_eq!(disabled.state, ModuleState::Disabled);
+        assert!(disabled.installed);
+        let update = detect_package_in(dir.path(), &module, true, Some("2.0.0"), |_| {
+            Some("1.0.0".to_string())
+        });
+        assert_eq!(update.state, ModuleState::UpdateAvailable);
+        assert_eq!(update.available_version, "2.0.0");
+    }
+
+    #[test]
+    fn package_module_unknown_with_sha256_and_error_when_not_elf() {
+        let dir = tempdir().unwrap();
+        let worker = package_module_worker(dir.path(), "trace");
+        let module = package_module("trace");
+        let unknown = detect_package_in(dir.path(), &module, true, None, |_| None);
+        assert_eq!(unknown.state, ModuleState::Unknown);
+        assert_eq!(unknown.sha256.len(), 64);
+
+        fs::write(&worker, b"not-an-elf-file-in-twenty-bytes").unwrap();
+        set_exec(&worker);
+        let error = detect_package_in(dir.path(), &module, true, None, |_| {
+            Some("1.0.0".to_string())
+        });
+        assert_eq!(error.state, ModuleState::Error);
+        assert!(error.error.contains("ELF"));
+    }
+
+    #[test]
+    fn package_module_verify_worker_requires_executable() {
+        let dir = tempdir().unwrap();
+        let worker = package_worker(dir.path(), "trace");
+        fs::create_dir_all(worker.parent().unwrap()).unwrap();
+        assert!(verify_package_worker(dir.path(), "trace").is_err());
+        fs::write(&worker, b"data").unwrap();
+        assert!(verify_package_worker(dir.path(), "trace").is_err());
+        set_exec(&worker);
+        assert!(verify_package_worker(dir.path(), "trace").is_ok());
     }
 }

@@ -80,6 +80,46 @@ pub static REGISTRY: &[Module] = &[
         build_resource: None,
         daemon: None,
     },
+    // Опциональные пакеты фида: детект по `modules/<id>/nfqws2-<id>`.
+    Module {
+        id: "trace",
+        title: "Трассировка (trace)",
+        kind: ModuleKind::Package,
+        binary: None,
+        paths: &[],
+        version_args: None,
+        version_parser: None,
+        feed_package: Some("nfqws2-strategy-trace"),
+        release_asset: None,
+        build_resource: None,
+        daemon: None,
+    },
+    Module {
+        id: "tgws",
+        title: "TG WS (tgws)",
+        kind: ModuleKind::Package,
+        binary: None,
+        paths: &[],
+        version_args: None,
+        version_parser: None,
+        feed_package: Some("nfqws2-strategy-tgws"),
+        release_asset: None,
+        build_resource: None,
+        daemon: None,
+    },
+    Module {
+        id: "geo",
+        title: "Geo (geo)",
+        kind: ModuleKind::Package,
+        binary: None,
+        paths: &[],
+        version_args: None,
+        version_parser: None,
+        feed_package: Some("nfqws2-strategy-geo"),
+        release_asset: None,
+        build_resource: None,
+        daemon: None,
+    },
 ];
 
 /// Проверяет инварианты реестра: уникальные `id`, у `Binary` есть `binary` и
@@ -147,6 +187,23 @@ mod tests {
         assert_eq!(awgtun.binary, Some("awgtun-cli"));
         assert_eq!(awgtun.feed_package, Some("nfqws2-strategy-awgtun"));
         assert!(awgtun.version_args.is_none());
+    }
+
+    #[test]
+    fn package_module_registry_contains_optional_packages() {
+        for (id, pkg) in [
+            ("trace", "nfqws2-strategy-trace"),
+            ("tgws", "nfqws2-strategy-tgws"),
+            ("geo", "nfqws2-strategy-geo"),
+        ] {
+            let m = REGISTRY
+                .iter()
+                .find(|m| m.id == id)
+                .unwrap_or_else(|| panic!("{id}"));
+            assert_eq!(m.kind, ModuleKind::Package);
+            assert_eq!(m.binary, None);
+            assert_eq!(m.feed_package, Some(pkg));
+        }
     }
 
     #[test]

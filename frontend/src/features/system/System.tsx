@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/form";
 import type { SystemPorts, SystemSettings, BugReportSettings, BugReportPayload } from "@/types/api";
 import { DoctorStatus } from "@/features/system/DoctorStatus";
+import { Modules } from "@/features/modules/Modules";
 
 const Row = ({ title, desc, children }: { title: string; desc: string; children: ReactNode }) => (
   <div className="flex items-center justify-between gap-4 border-t border-line-soft py-3.5 first:border-t-0">
@@ -250,6 +251,8 @@ export default function System() {
       </Card>
 
       <Ports />
+
+      <Modules />
 
       <Card title="Резервные копии" sub="на сервере ничего не хранится — архив скачивается сразу тебе; обратно — тем же файлом">
         <Row

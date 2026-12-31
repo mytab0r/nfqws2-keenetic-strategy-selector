@@ -36,7 +36,7 @@
       возвращает «модуль отключён», включение без бинаря → `state=absent`.
       Проверка: юнит-тесты статуса при обоих значениях флага; существующие
       тесты mihomo зелёные (`cargo test --locked -p nfqws2-mihomo -p nfqws2-strategy`).
-- [ ] 1.6 UI-секция «Модули» (`frontend/src/features/modules/Modules.tsx`,
+- [x] 1.6 UI-секция «Модули» (`frontend/src/features/modules/Modules.tsx`,
       подключение в `System.tsx`): карточка mihomo — статус, версия,
       кнопки «Установить»/«Обновить», переключатель «Включён», busy на
       кнопке, loading/empty/error.

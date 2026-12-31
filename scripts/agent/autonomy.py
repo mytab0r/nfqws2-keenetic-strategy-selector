@@ -396,13 +396,17 @@ def priority_score(severity: str, created_at: str, now: float) -> float:
     return base + 2.0 * min(age_h, STARVATION_CAP_H)
 
 
-def candidates(now: float | None = None) -> list[dict]:
+def candidates(now: float | None = None) -> list[dict] | None:
+    """None — gh не ответил (сеть), пустой список — очередь пуста."""
     r = sh(["gh", "issue", "list", "--state", "open", "--label", "agent:queue",
             "--json", "number,title,body,labels,createdAt", "--limit", "100"])
     try:
+        if r.returncode != 0:
+            raise ValueError(r.stderr.strip())
         issues = json.loads(r.stdout or "[]")
-    except ValueError:
-        return []
+    except ValueError as e:
+        say(f"очередь не прочитана (gh): {str(e)[:120]}")
+        return None
     now = time.time() if now is None else now
     queued_g1 = {row.get("number") for row in capacity.queued() if row.get("number") is not None}
     out = []
@@ -542,6 +546,8 @@ def fill_slots(dry: bool) -> int:
     if not budget_ok:
         say(f"дневной бюджет LLM исчерпан: ${spend_today():.2f} / ${DAILY_BUDGET:.2f} — локальные слоты не запускаю")
     cands = candidates()
+    if cands is None:
+        return 0
     if not cands:
         say("очередь пуста — слоты свободны")
         return 0
@@ -786,6 +792,7 @@ def prune_branches(dry: bool = False, now: float | None = None,
         removed.append(br)
     remote = sh(["git", "for-each-ref", "refs/remotes/origin",
                  "--format=%(refname:short) %(objectname)"]).stdout or ""
+    batch_delete: list[str] = []
     for line in remote.splitlines():
         parts = line.split()
         if len(parts) != 2 or parts[0] in ("origin/HEAD",):
@@ -810,9 +817,15 @@ def prune_branches(dry: bool = False, now: float | None = None,
         if not reason:
             continue
         say(f"prune-branches: удаляю удалённую {ref} ({reason})")
-        if not dry:
+        if reason == "влита в n2s":
+            batch_delete.append(br)
+        elif not dry:
             sh(["git", "push", "-q", "origin", "--delete", br], timeout=120)
         removed.append(ref)
+    for i in range(0, len(batch_delete), 50):
+        chunk = batch_delete[i:i + 50]
+        if not dry:
+            sh(["git", "push", "-q", "origin", *[f":refs/heads/{b}" for b in chunk]], timeout=300)
     return removed
 
 def _dir_size_gb(path: Path) -> float:

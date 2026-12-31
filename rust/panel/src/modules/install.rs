@@ -463,23 +463,27 @@ pub(crate) async fn install_binary(
     }
 
     let status = state::detect_with(module, enabled, available_version, probe_version);
-    match status.state {
-        ModuleState::Ready | ModuleState::UpdateAvailable => {
-            if had_prev {
-                let _ = fs::remove_file(&prev_path);
-            }
-            Ok(())
+    // У модуля без пробы версии (n2s-awg-engine, awgtun-cli) `unknown` — штатное
+    // состояние установленного бинаря (ELF уже проверен), а не провал пробы.
+    let probe_less = module.version_args.is_none() || module.version_parser.is_none();
+    let accepted = matches!(
+        status.state,
+        ModuleState::Ready | ModuleState::UpdateAvailable
+    ) || (probe_less && status.state == ModuleState::Unknown);
+    if accepted {
+        if had_prev {
+            let _ = fs::remove_file(&prev_path);
         }
-        _ => {
-            let _ = fs::remove_file(&dst);
-            if had_prev {
-                let _ = fs::rename(&prev_path, &dst);
-            }
-            Err(format!(
-                "проба версии не удалась ({}); старый бинар восстановлен",
-                status.error
-            ))
+        Ok(())
+    } else {
+        let _ = fs::remove_file(&dst);
+        if had_prev {
+            let _ = fs::rename(&prev_path, &dst);
         }
+        Err(format!(
+            "проба версии не удалась ({}); старый бинар восстановлен",
+            status.error
+        ))
     }
 }
 #[cfg(test)]

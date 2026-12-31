@@ -64,6 +64,7 @@ whitelist (`/opt/...`, `/usr/...`).
   "installed": true,
   "version": "v1.19.36",
   "available_version": "v1.19.36",
+  "sha256": "",
   "source": "feed",
   "enabled": true,
   "state": "ready",

@@ -36,6 +36,8 @@ pub struct ModuleStatus {
     pub state: ModuleState,
     pub version: String,
     pub available_version: String,
+    /// SHA256 файла бинаря, когда версия не определена (`state=unknown`).
+    pub sha256: String,
     pub source: &'static str,
     pub enabled: bool,
     pub error: String,
@@ -55,6 +57,7 @@ impl ModuleStatus {
             "installed": self.installed,
             "version": self.version,
             "available_version": self.available_version,
+            "sha256": self.sha256,
             "source": self.source,
             "enabled": self.enabled,
             "state": match self.state {
@@ -231,6 +234,24 @@ pub(crate) fn is_update_available(installed: &str, available: &str) -> bool {
         && update::is_newer_version(&normalize_version(installed), &normalize_version(available))
 }
 
+/// SHA256 файла (hex). `None` при ошибке чтения.
+fn sha256_file(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    Some(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// Детект статуса модуля.
 /// Порядок вычисления: absent → disabled → error → unknown → ready/update_available.
 #[allow(dead_code)] // потребитель: HTTP handler (задача 1.3)
@@ -247,6 +268,17 @@ pub fn detect_with(
     available_version: Option<&str>,
     probe: impl Fn(&Module, &Path) -> Option<String>,
 ) -> ModuleStatus {
+    detect_full(module, enabled, available_version, probe, package_version)
+}
+
+/// Детект с швами на пробу версии и на версию пакета (юнит-тесты).
+pub(crate) fn detect_full(
+    module: &Module,
+    enabled: bool,
+    available_version: Option<&str>,
+    probe: impl Fn(&Module, &Path) -> Option<String>,
+    package: impl Fn(&Module) -> Option<String>,
+) -> ModuleStatus {
     let available = available_version.unwrap_or("").to_string();
     let source = module_source(module);
 
@@ -262,6 +294,7 @@ pub fn detect_with(
                 state: ModuleState::Absent,
                 version: String::new(),
                 available_version: available,
+                sha256: String::new(),
                 source: "",
                 enabled,
                 error: format!(
@@ -282,6 +315,7 @@ pub fn detect_with(
             state: ModuleState::Disabled,
             version: String::new(),
             available_version: available,
+            sha256: String::new(),
             source,
             enabled,
             error: String::new(),
@@ -300,6 +334,7 @@ pub fn detect_with(
                 state: ModuleState::Error,
                 version: String::new(),
                 available_version: available,
+                sha256: String::new(),
                 source,
                 enabled,
                 error: "не удалось прочитать бинарь".into(),
@@ -315,6 +350,7 @@ pub fn detect_with(
             state: ModuleState::Error,
             version: String::new(),
             available_version: available,
+            sha256: String::new(),
             source,
             enabled,
             error: "не ELF для этой архитектуры".into(),
@@ -322,7 +358,7 @@ pub fn detect_with(
     }
 
     // 4. Проба версии бинаря (через шов), затем версия фид-пакета.
-    let version = probe(module, &bin_path).or_else(|| package_version(module));
+    let version = probe(module, &bin_path).or_else(|| package(module));
     let version = match version {
         Some(v) => v,
         None => {
@@ -334,6 +370,7 @@ pub fn detect_with(
                 state: ModuleState::Unknown,
                 version: String::new(),
                 available_version: available,
+                sha256: sha256_file(&bin_path).unwrap_or_default(),
                 source,
                 enabled,
                 error: "версия не определена".into(),
@@ -357,6 +394,7 @@ pub fn detect_with(
         state,
         version,
         available_version: available,
+        sha256: String::new(),
         source,
         enabled,
         error: String::new(),
@@ -406,6 +444,7 @@ mod tests {
             state: ModuleState::Absent,
             version: String::new(),
             available_version: String::new(),
+            sha256: String::new(),
             source: "",
             enabled: true,
             error: "бинарь `nonexistent-binary-xyz` не найден".into(),
@@ -754,5 +793,72 @@ mod tests {
         // Бинарь есть только в PATH (через текущий каталог), но не в module.paths — не найден.
         let module = test_module("mihomo");
         assert!(find_binary(&module).is_none());
+    }
+
+    fn engine_in(dir: &Path) -> Module {
+        let bin = dir.join("n2s-awg-engine");
+        write_elf_ident_for_host(&bin);
+        set_exec(&bin);
+        let path: &'static str = Box::leak(dir.to_string_lossy().into_owned().into_boxed_str());
+        let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
+        let mut module = REGISTRY
+            .iter()
+            .find(|m| m.id == "n2s-awg-engine")
+            .expect("n2s-awg-engine")
+            .clone();
+        module.paths = paths;
+        module
+    }
+
+    #[test]
+    fn engine_detect_falls_back_to_package_version_without_version_flag() {
+        // У n2s-awg-engine нет `--version`: проба возвращает None, версия
+        // берётся из установленного пакета фида.
+        let dir = tempdir().unwrap();
+        let module = engine_in(dir.path());
+        assert!(module.version_args.is_none());
+        let status = detect_full(
+            &module,
+            true,
+            Some("2.1.0-r1"),
+            |_, _| None,
+            |_| Some("2.1.0-r0".to_string()),
+        );
+        assert_eq!(status.state, ModuleState::Ready);
+        assert_eq!(status.version, "2.1.0-r0");
+        assert_eq!(status.sha256, "");
+    }
+
+    #[test]
+    fn engine_detect_unknown_reports_file_sha256() {
+        let dir = tempdir().unwrap();
+        let module = engine_in(dir.path());
+        let status = detect_full(&module, true, None, |_, _| None, |_| None);
+        assert_eq!(status.state, ModuleState::Unknown);
+        assert_eq!(status.version, "");
+        assert_eq!(status.sha256.len(), 64);
+        let bytes = fs::read(dir.path().join("n2s-awg-engine")).unwrap();
+        use sha2::Digest;
+        let expected: String = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(status.sha256, expected);
+    }
+
+    #[test]
+    fn engine_detect_absent_without_binary() {
+        let module = Module {
+            paths: &["/opt/nonexistent-awg-bin"],
+            ..REGISTRY
+                .iter()
+                .find(|m| m.id == "n2s-awg-engine")
+                .expect("n2s-awg-engine")
+                .clone()
+        };
+        let status = detect_full(&module, true, None, |_, _| None, |_| None);
+        assert_eq!(status.state, ModuleState::Absent);
+        assert!(!status.installed);
+        assert_eq!(status.sha256, "");
     }
 }

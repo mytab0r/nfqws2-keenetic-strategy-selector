@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Модули: движки `n2s-awg-engine` и `awgtun-cli` в реестре
+
+- В `REGISTRY` добавлены `n2s-awg-engine` (фид `nfqws2-strategy-awg-engine`, ресурс сборки `n2s-awg-engine`, release `awg-engine-linux-{arch}.tar.gz`) и `awgtun-cli` (фид `nfqws2-strategy-awgtun`); у обоих нет `--version`, версия берётся из пакета (`opkg status`/`apk info -v`), иначе `state=unknown` и поле `sha256` файла в статусе модуля.
+- `POST /api/modules/{id}/enabled` для этих модулей обновляет флаг движка в `Runtime`; отключение исключает userspace-движок из `Runtime::engine_for` (`engine: none`, `reason: модуль отключён`), при наличии нативного пути/ядра выбирается альтернатива, а запуск AWG-профиля без альтернативы получает явную ошибку «модуль отключён».
+- Установка модуля без пробы версии (`version_args`/`version_parser` отсутствуют) из ресурсов сборки больше не откатывается из-за `state=unknown` — ELF уже проверен.
+
 ### Модули: реестр дескрипторов и whitelist пакетов
 
 - Новый модуль `rust/panel/src/modules/` (`Module`, `ModuleKind`, `REGISTRY` с `mihomo`, `registry_is_valid()`); подключён в `main.rs`.

@@ -38,19 +38,49 @@ const TRUSTED_PATHS: &[&str] = &[
 ];
 
 /// Начальный реестр. Инварианты — в [`registry_is_valid`].
-pub static REGISTRY: &[Module] = &[Module {
-    id: "mihomo",
-    title: "Mihomo",
-    kind: ModuleKind::Binary,
-    binary: Some("mihomo"),
-    paths: TRUSTED_PATHS,
-    version_args: Some(&["-v"]),
-    version_parser: Some(parse_mihomo_version),
-    feed_package: Some("nfqws2-strategy-mihomo"),
-    release_asset: None,
-    build_resource: None,
-    daemon: Some("mihomo"),
-}];
+pub static REGISTRY: &[Module] = &[
+    Module {
+        id: "mihomo",
+        title: "Mihomo",
+        kind: ModuleKind::Binary,
+        binary: Some("mihomo"),
+        paths: TRUSTED_PATHS,
+        version_args: Some(&["-v"]),
+        version_parser: Some(parse_mihomo_version),
+        feed_package: Some("nfqws2-strategy-mihomo"),
+        release_asset: None,
+        build_resource: None,
+        daemon: Some("mihomo"),
+    },
+    Module {
+        id: "n2s-awg-engine",
+        title: "Движок AmneziaWG (n2s-awg-engine)",
+        kind: ModuleKind::Binary,
+        binary: Some("n2s-awg-engine"),
+        paths: TRUSTED_PATHS,
+        // У бинаря нет `--version` (`rust/awg-engine/src/main.rs`): версия
+        // берётся из пакета фида, иначе state=unknown + sha256 файла.
+        version_args: None,
+        version_parser: None,
+        feed_package: Some("nfqws2-strategy-awg-engine"),
+        release_asset: Some("awg-engine-linux-{arch}.tar.gz"),
+        build_resource: Some("n2s-awg-engine"),
+        daemon: None,
+    },
+    Module {
+        id: "awgtun-cli",
+        title: "awgtun-cli",
+        kind: ModuleKind::Binary,
+        binary: Some("awgtun-cli"),
+        paths: TRUSTED_PATHS,
+        version_args: None,
+        version_parser: None,
+        feed_package: Some("nfqws2-strategy-awgtun"),
+        release_asset: None,
+        build_resource: None,
+        daemon: None,
+    },
+];
 
 /// Проверяет инварианты реестра: уникальные `id`, у `Binary` есть `binary` и
 /// источник установки, `feed_package` только `nfqws2-strategy-*`, пути без `..`
@@ -97,6 +127,26 @@ mod tests {
         assert_eq!(m.kind, ModuleKind::Binary);
         assert_eq!(m.binary, Some("mihomo"));
         assert_eq!(m.feed_package, Some("nfqws2-strategy-mihomo"));
+    }
+
+    #[test]
+    fn registry_contains_engine_modules() {
+        let engine = REGISTRY
+            .iter()
+            .find(|m| m.id == "n2s-awg-engine")
+            .expect("n2s-awg-engine");
+        assert_eq!(engine.kind, ModuleKind::Binary);
+        assert_eq!(engine.binary, Some("n2s-awg-engine"));
+        assert_eq!(engine.feed_package, Some("nfqws2-strategy-awg-engine"));
+        assert_eq!(engine.build_resource, Some("n2s-awg-engine"));
+        assert!(engine.version_args.is_none());
+        let awgtun = REGISTRY
+            .iter()
+            .find(|m| m.id == "awgtun-cli")
+            .expect("awgtun-cli");
+        assert_eq!(awgtun.binary, Some("awgtun-cli"));
+        assert_eq!(awgtun.feed_package, Some("nfqws2-strategy-awgtun"));
+        assert!(awgtun.version_args.is_none());
     }
 
     #[test]

@@ -176,6 +176,10 @@ async fn enabled(
     let module = find_module(&id)?;
     storage::set_enabled(&s.store, module.id, toggle.enabled).map_err(ApiError::from)?;
     let enabled_now = storage::enabled(&s.store, module.id).map_err(ApiError::from)?;
+    if storage::ENGINE_MODULES.contains(&module.id) {
+        let engine_enabled = storage::engine_enabled(&s.store).map_err(ApiError::from)?;
+        s.awg_runtime.set_engine_enabled(engine_enabled);
+    }
     let status = state::detect(module, enabled_now, None).to_json();
     Ok(Json(json!({"ok": true, "module": status})))
 }
@@ -396,5 +400,28 @@ mod tests {
         let value: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["module"]["enabled"], true);
         assert_eq!(value["module"]["state"], "absent");
+    }
+
+    #[tokio::test]
+    async fn enabled_toggle_disables_engine_module_in_runtime() {
+        let root = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            data_dir: root.path().display().to_string(),
+            ..Config::from_resolver(&Resolver::new_at(root.path()))
+        };
+        let state = crate::http::AppState::open(cfg, root.path(), true).unwrap();
+        assert!(state.awg_runtime.engine_enabled());
+        let res = crate::http::router(state.clone())
+            .oneshot(enabled_request("awgtun-cli", false))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200);
+        assert!(!state.awg_runtime.engine_enabled());
+        let res = crate::http::router(state.clone())
+            .oneshot(enabled_request("awgtun-cli", true))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200);
+        assert!(state.awg_runtime.engine_enabled());
     }
 }

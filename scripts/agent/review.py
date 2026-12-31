@@ -51,17 +51,23 @@ def allowed_from_packet(root: Path, slug: str) -> str:
     m = re.search(r"\*\*allowed_paths:\*\*\s*`([^`]+)`", text)
     return m.group(1).strip() if m else ""
 
+def _allowed_list(allowed: str) -> list[str]:
+    """"rust/, frontend/src/" — список путей через запятую (без ведущих/хвостовых /)."""
+    return [a.strip().strip("/") for a in (allowed or "").split(",") if a.strip().strip("/")]
+
+
 def validate_files(root: Path, files: list[str], allowed: str = "") -> list[str]:
     errors: list[str] = []
-    allowed = (allowed or "").strip().strip("/")
+    allowed_raw = (allowed or "").strip().strip("/")
+    prefixes = _allowed_list(allowed_raw)
     for f in files:
         for rx, why in FORBIDDEN:
             if rx.search(f):
                 errors.append(f"{f}: запрещённый путь ({why})")
                 break
-        if allowed and not (f == allowed or f.startswith(allowed + "/")) \
+        if prefixes and not any(f == a or f.startswith(a + "/") for a in prefixes) \
                 and not f.startswith(SERVICE_PREFIXES) and f not in SERVICE_FILES:
-            errors.append(f"{f}: вне allowed_paths `{allowed}`")
+            errors.append(f"{f}: вне allowed_paths `{allowed_raw}`")
     return errors
 
 def validate_evidence(root: Path, slug: str) -> list[str]:

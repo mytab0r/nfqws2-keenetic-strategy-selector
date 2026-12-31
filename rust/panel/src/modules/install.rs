@@ -146,6 +146,105 @@ pub(crate) async fn install_feed(
     }
 }
 
+/// Доступные версии запрошенных пакетов из вывода `opkg list-upgradable`
+/// (`pkg - installed - candidate`) или `apk list --upgradable`
+/// (`pkg-version arch ...`).
+pub(crate) fn parse_upgradable(
+    rows: &str,
+    apk: bool,
+    packages: &[&str],
+) -> HashMap<String, String> {
+    let mut found = HashMap::new();
+    for row in rows.lines() {
+        if apk {
+            let Some(token) = row.split_whitespace().next() else {
+                continue;
+            };
+            for pkg in packages {
+                let prefix = format!("{pkg}-");
+                if let Some(version) = token.strip_prefix(&prefix) {
+                    if version.starts_with(|c: char| c.is_ascii_digit()) {
+                        found
+                            .entry((*pkg).to_string())
+                            .or_insert_with(|| version.to_string());
+                    }
+                }
+            }
+        } else {
+            let fields: Vec<_> = row.split_whitespace().collect();
+            if let [pkg, "-", _, "-", next] = fields.as_slice() {
+                if packages.contains(pkg) {
+                    found
+                        .entry((*pkg).to_string())
+                        .or_insert_with(|| (*next).to_string());
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Версии обновлений фид-пакетов модулей из фида канала панели: один
+/// `opkg update` + `list-upgradable` (apk — `list --upgradable` на пакет).
+/// Недоступность фида/менеджера — пустая карта (детект не падает из-за сети).
+pub(crate) async fn available_versions(
+    manager: &Path,
+    apk: bool,
+    etc_dir: &Path,
+    channel: &str,
+    packages: &[&str],
+) -> HashMap<String, String> {
+    if packages.is_empty() {
+        return HashMap::new();
+    }
+    if apk {
+        let mut found = HashMap::new();
+        for pkg in packages {
+            let result = tokio::time::timeout(
+                FEED_UPDATE_TIMEOUT,
+                packages::command(manager, &["list", "--upgradable", pkg]),
+            )
+            .await;
+            if let Ok(Ok((true, rows))) = result {
+                found.extend(parse_upgradable(&rows, true, &[pkg]));
+            }
+        }
+        return found;
+    }
+    let Ok(_feed) = FeedConf::apply(etc_dir, channel) else {
+        return HashMap::new();
+    };
+    let updated =
+        tokio::time::timeout(FEED_UPDATE_TIMEOUT, packages::command(manager, &["update"])).await;
+    if !matches!(updated, Ok(Ok((true, _)))) {
+        return HashMap::new();
+    }
+    let result = tokio::time::timeout(
+        FEED_UPDATE_TIMEOUT,
+        packages::command(manager, &["list-upgradable"]),
+    )
+    .await;
+    match result {
+        Ok(Ok((true, rows))) => parse_upgradable(&rows, false, packages),
+        _ => HashMap::new(),
+    }
+}
+
+/// Доступные версии фид-пакетов модулей по каналу панели.
+pub(crate) async fn module_available_versions(
+    config: &nfqws2_config::Config,
+    packages: &[&str],
+) -> HashMap<String, String> {
+    let Ok((manager, apk)) = packages::find_manager(true) else {
+        return HashMap::new();
+    };
+    let channel = crate::update::read_channel(config);
+    let etc = nfqws2_config::Resolver::current()
+        .path(nfqws2_config::Key::EtcDir)
+        .to_path_buf();
+    available_versions(&manager, apk, &etc, &channel, packages).await
+}
+
 /// Проверяет staged-файл (static ELF, права 0755) и атомарно переносит в `dst`.
 fn persist_checked(mut staged: NamedTempFile, len: u64, dst: &Path) -> io::Result<()> {
     if !(64..=BINARY_LIMIT).contains(&len) {
@@ -922,5 +1021,96 @@ mod tests {
         let result = install_binary(&module, dst.clone(), |_| Ok(()), true, None).await;
         assert!(result.is_err(), "{result:?}");
         assert_eq!(fs::read(&dst).unwrap(), b"previous");
+    }
+
+    #[test]
+    fn parse_upgradable_reads_opkg_and_apk_rows() {
+        let packages = ["nfqws2-strategy-mihomo", "nfqws2-strategy-trace"];
+        let opkg = "nfqws2-strategy-mihomo - 2.1.58 - 2.1.59\n\
+                    nfqws2-strategy-trace - 2.1.58 - 2.1.59\n\
+                    other - 1 - 2\n";
+        let found = parse_upgradable(opkg, false, &packages);
+        assert_eq!(
+            found.get("nfqws2-strategy-mihomo").map(String::as_str),
+            Some("2.1.59")
+        );
+        assert_eq!(
+            found.get("nfqws2-strategy-trace").map(String::as_str),
+            Some("2.1.59")
+        );
+        assert_eq!(found.len(), 2);
+
+        let apk = "nfqws2-strategy-mihomo-2.1.59-r0 mipsel-3.4_kn {nfqws2-strategy-mihomo} (MIT)\n";
+        let found = parse_upgradable(apk, true, &packages);
+        assert_eq!(
+            found.get("nfqws2-strategy-mihomo").map(String::as_str),
+            Some("2.1.59-r0")
+        );
+        assert!(!found.contains_key("nfqws2-strategy-trace"));
+    }
+
+    #[tokio::test]
+    async fn available_versions_opkg_queries_feed_and_restores_conf() {
+        let dir = tempdir().unwrap();
+        let etc = dir.path().join("etc");
+        fs::create_dir_all(&etc).unwrap();
+        let conf = etc.join("opkg.conf");
+        let original = "# fixture\nsrc/gz entware http://example.invalid\n";
+        fs::write(&conf, original).unwrap();
+        let opkg = dir.path().join("opkg");
+        script(
+            &opkg,
+            &format!(
+                "#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit 1\nprintf '%s\\n' \"$*\" >> calls\n\
+                 if [ \"$1\" = update ]; then cp '{}' captured.conf; exit 0; fi\n\
+                 if [ \"$1\" = list-upgradable ]; then \
+                   echo 'nfqws2-strategy-mihomo - 2.1.58 - 2.1.59'; \
+                   echo 'nfqws2-strategy-compact - 2.1.58 - 2.1.59'; exit 0; fi\n\
+                 exit 1\n",
+                conf.display()
+            ),
+        );
+        let found = available_versions(
+            &opkg,
+            false,
+            &etc,
+            "dev",
+            &["nfqws2-strategy-mihomo", "nfqws2-strategy-trace"],
+        )
+        .await;
+        assert_eq!(
+            found.get("nfqws2-strategy-mihomo").map(String::as_str),
+            Some("2.1.59")
+        );
+        assert!(!found.contains_key("nfqws2-strategy-trace"));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("calls")).unwrap(),
+            "update\nlist-upgradable\n"
+        );
+        let captured = fs::read_to_string(dir.path().join("captured.conf")).unwrap();
+        let expected = format!(
+            "src/gz n2s-panel {}/{} {}",
+            crate::constants::FEED_BASE_URL,
+            crate::constants::FEED_DEV_PATH,
+            crate::constants::KEENETIC_ARCH
+        );
+        assert!(captured.contains(&expected), "{captured}");
+        assert_eq!(fs::read_to_string(&conf).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn available_versions_returns_empty_when_feed_unavailable() {
+        let dir = tempdir().unwrap();
+        let etc = dir.path().join("etc");
+        fs::create_dir_all(&etc).unwrap();
+        let conf = etc.join("opkg.conf");
+        let original = "# fixture\n";
+        fs::write(&conf, original).unwrap();
+        let opkg = dir.path().join("opkg");
+        script(&opkg, "#!/bin/sh\nexit 1\n");
+        let found =
+            available_versions(&opkg, false, &etc, "dev", &["nfqws2-strategy-mihomo"]).await;
+        assert!(found.is_empty(), "{found:?}");
+        assert_eq!(fs::read_to_string(&conf).unwrap(), original);
     }
 }

@@ -37,6 +37,11 @@ pub fn routes() -> Router<Shared> {
         .route("/api/modules", get(modules))
 }
 async fn modules(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let packages: Vec<&'static str> = crate::modules::REGISTRY
+        .iter()
+        .filter_map(|m| m.feed_package)
+        .collect();
+    let available = crate::modules::install::module_available_versions(&s.config, &packages).await;
     // detect() запускает внешние команды (opkg/apk) с таймаутом — не блокируем async-воркер.
     let store = s.store.clone();
     let items = tokio::task::spawn_blocking(move || -> io::Result<Vec<Value>> {
@@ -45,7 +50,11 @@ async fn modules(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
             .iter()
             .map(|module| {
                 let enabled = enabled_all.get(module.id).copied().unwrap_or(true);
-                crate::modules::state::detect(module, enabled, None).to_json()
+                let available_version = module
+                    .feed_package
+                    .and_then(|pkg| available.get(pkg))
+                    .map(String::as_str);
+                crate::modules::state::detect(module, enabled, available_version).to_json()
             })
             .collect())
     })

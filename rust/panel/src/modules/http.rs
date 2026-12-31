@@ -32,10 +32,24 @@ fn find_module(id: &str) -> Result<&'static Module, ApiError> {
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("неизвестный модуль `{id}`")))
 }
 
-async fn detect_status(module: &'static Module, enabled: bool) -> Result<ModuleStatus, ApiError> {
-    tokio::task::spawn_blocking(move || state::detect(module, enabled, None))
-        .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+async fn detect_status(
+    s: &Shared,
+    module: &'static Module,
+    enabled: bool,
+) -> Result<ModuleStatus, ApiError> {
+    let available = match module.feed_package {
+        Some(pkg) => install::module_available_versions(&s.config, &[pkg]).await,
+        None => std::collections::HashMap::new(),
+    };
+    let available_version = module
+        .feed_package
+        .and_then(|pkg| available.get(pkg))
+        .cloned();
+    tokio::task::spawn_blocking(move || {
+        state::detect(module, enabled, available_version.as_deref())
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
 #[derive(Deserialize, Default)]
@@ -92,7 +106,7 @@ async fn update(
         ));
     };
     let enabled = storage::enabled(&s.store, module.id).map_err(ApiError::from)?;
-    let status = detect_status(module, enabled).await?;
+    let status = detect_status(&s, module, enabled).await?;
     if status.state != ModuleState::UpdateAvailable {
         return Err(ApiError(
             StatusCode::CONFLICT,
@@ -167,7 +181,7 @@ async fn perform(
             .await
         }
     };
-    let status = detect_status(module, enabled).await?.to_json();
+    let status = detect_status(s, module, enabled).await?.to_json();
     match result {
         Ok(()) => Ok(Json(json!({"ok": true, "module": status, "error": ""}))),
         Err(error) => Ok(Json(json!({"ok": false, "module": status, "error": error}))),
@@ -191,7 +205,7 @@ async fn enabled(
         let engine_enabled = storage::engine_enabled(&s.store).map_err(ApiError::from)?;
         s.awg_runtime.set_engine_enabled(engine_enabled);
     }
-    let status = state::detect(module, enabled_now, None).to_json();
+    let status = detect_status(&s, module, enabled_now).await?.to_json();
     Ok(Json(json!({"ok": true, "module": status})))
 }
 

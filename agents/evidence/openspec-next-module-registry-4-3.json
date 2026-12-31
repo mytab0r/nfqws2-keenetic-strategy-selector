@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-4-3",
+  "cmd": "grep -c 'pub(crate) async fn available_versions' rust/panel/src/modules/install.rs && cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::install::tests::",
+  "base_rev": "8b2da849bd6842c573fc882b8b5bc4136a2416d4",
+  "head_rev": "7fcbd6daa99f9f8986b1eb7b4bfca724a4e47010",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "0\n",
+  "green_log_tail": "test modules::install::tests::available_versions_opkg_queries_feed_and_restores_conf ... ok\ntest modules::install::tests::install_feed_opkg_updates_feed_installs_and_redetects ... ok\n\ntest result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 549 filtered out; finished in 0.01s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-31T14:31:59Z",
+  "self_review": "границы allowed_paths соблюдены, legacy-Go/generated не тронуты, тест красный на базе (нет `available_versions`) и зелёный с фиксом, стенд прогнан через реальный HTTP API и dev-фид, секретов и данных роутера нет; полный гейт и red→green — за раннером."
+}

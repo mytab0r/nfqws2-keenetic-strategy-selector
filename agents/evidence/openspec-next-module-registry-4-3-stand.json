@@ -1,0 +1,184 @@
+{
+  "change": "module-registry",
+  "task": "4.3 Проверка на стенде Proxmox/qemu: установка mihomo из dev-фида, mihomo -v, отключение/включение, обновление с более новой версии фида",
+  "branch": "task/openspec-next-module-registry-4-3",
+  "stand": {
+    "host": "Proxmox 192.168.1.140 (хост proxmox, локально), qemu-user через binfmt_misc qemu-mipsel",
+    "rootfs": "Entware mipselsf-k3.4 (opkg + wget-ssl + ca-certificates) в chroot",
+    "panel": "nfqws2-strategy 2.1.59, mipsel-unknown-linux-musl, --features nfqws2-strategy/compact",
+    "feed": "dev/mipsel-3.4_kn (FEED_BASE_URL/gh-pages), settings.json update_channel=dev",
+    "data_dir": "/opt/etc/nfqws2-strategy"
+  },
+  "commands": [
+    "chroot root /opt/lib/nfqws2-strategy/n2s-compact serve -l 127.0.0.1:18090 --ignore-saved-port",
+    "GET /api/modules (до установки: mihomo absent)",
+    "POST /api/modules/mihomo/install {} -> ok=true, state=ready, source=feed, version=1.19.36",
+    "chroot root /opt/usr/bin/mihomo -v",
+    "chroot root /opt/bin/opkg status nfqws2-strategy-mihomo -> Version: 2.1.59",
+    "POST /api/modules/mihomo/enabled {\"enabled\":false} -> state=disabled, enabled=false",
+    "POST /api/modules/mihomo/enabled {\"enabled\":true} -> state=ready, enabled=true",
+    "opkg install --force-downgrade --force-reinstall /opt/tmp/mihomo-2.1.58.ipk (фикстура старого пакета 2.1.58)",
+    "GET /api/modules -> state=update_available, available_version=2.1.59",
+    "POST /api/modules/mihomo/update {} -> ok=true, state=ready",
+    "chroot root /opt/bin/opkg status nfqws2-strategy-mihomo -> Version: 2.1.59",
+    "chroot root /opt/usr/bin/mihomo -v"
+  ],
+  "outputs": {
+    "modules_initial_mihomo": {
+      "available_version": "",
+      "enabled": true,
+      "error": "бинарь `mihomo` не найден",
+      "id": "mihomo",
+      "installed": false,
+      "kind": "binary",
+      "sha256": "",
+      "source": "",
+      "state": "absent",
+      "title": "Mihomo",
+      "version": ""
+    },
+    "install_response": {
+      "error": "",
+      "module": {
+        "available_version": "",
+        "enabled": true,
+        "error": "",
+        "id": "mihomo",
+        "installed": true,
+        "kind": "binary",
+        "sha256": "",
+        "source": "feed",
+        "state": "ready",
+        "title": "Mihomo",
+        "version": "1.19.36"
+      },
+      "ok": true
+    },
+    "modules_after_install_mihomo": {
+      "available_version": "",
+      "enabled": true,
+      "error": "",
+      "id": "mihomo",
+      "installed": true,
+      "kind": "binary",
+      "sha256": "",
+      "source": "feed",
+      "state": "ready",
+      "title": "Mihomo",
+      "version": "1.19.36"
+    },
+    "mihomo_v_after_install": "Mihomo Meta v1.19.36 linux mipsle with go1.26.12 Thu Dec 24 13:32:45 UTC 2026\nUse tags: with_gvisor",
+    "opkg_status_after_install": "Package: nfqws2-strategy-mihomo\nVersion: 2.1.59\nStatus: install user installed\nArchitecture: mipsel-3.4_kn\nInstalled-Time: 1798727151",
+    "disable_response": {
+      "module": {
+        "available_version": "",
+        "enabled": false,
+        "error": "",
+        "id": "mihomo",
+        "installed": true,
+        "kind": "binary",
+        "sha256": "",
+        "source": "feed",
+        "state": "disabled",
+        "title": "Mihomo",
+        "version": ""
+      },
+      "ok": true
+    },
+    "modules_disabled_mihomo": {
+      "available_version": "",
+      "enabled": false,
+      "error": "",
+      "id": "mihomo",
+      "installed": true,
+      "kind": "binary",
+      "sha256": "",
+      "source": "feed",
+      "state": "disabled",
+      "title": "Mihomo",
+      "version": ""
+    },
+    "enable_response": {
+      "module": {
+        "available_version": "",
+        "enabled": true,
+        "error": "",
+        "id": "mihomo",
+        "installed": true,
+        "kind": "binary",
+        "sha256": "",
+        "source": "feed",
+        "state": "ready",
+        "title": "Mihomo",
+        "version": "1.19.36"
+      },
+      "ok": true
+    },
+    "modules_enabled_mihomo": {
+      "available_version": "",
+      "enabled": true,
+      "error": "",
+      "id": "mihomo",
+      "installed": true,
+      "kind": "binary",
+      "sha256": "",
+      "source": "feed",
+      "state": "ready",
+      "title": "Mihomo",
+      "version": "1.19.36"
+    },
+    "modules_old_2_1_58_mihomo": {
+      "available_version": "2.1.59",
+      "enabled": true,
+      "error": "",
+      "id": "mihomo",
+      "installed": true,
+      "kind": "binary",
+      "sha256": "",
+      "source": "feed",
+      "state": "update_available",
+      "title": "Mihomo",
+      "version": "1.19.36"
+    },
+    "update_response": {
+      "error": "",
+      "module": {
+        "available_version": "",
+        "enabled": true,
+        "error": "",
+        "id": "mihomo",
+        "installed": true,
+        "kind": "binary",
+        "sha256": "",
+        "source": "feed",
+        "state": "ready",
+        "title": "Mihomo",
+        "version": "1.19.36"
+      },
+      "ok": true
+    },
+    "modules_after_update_mihomo": {
+      "available_version": "",
+      "enabled": true,
+      "error": "",
+      "id": "mihomo",
+      "installed": true,
+      "kind": "binary",
+      "sha256": "",
+      "source": "feed",
+      "state": "ready",
+      "title": "Mihomo",
+      "version": "1.19.36"
+    },
+    "opkg_status_after_update": "Package: nfqws2-strategy-mihomo\nVersion: 2.1.59\nStatus: install user installed\nArchitecture: mipsel-3.4_kn\nInstalled-Time: 1798727201",
+    "mihomo_v_after_update": "Mihomo Meta v1.19.36 linux mipsle with go1.26.12 Thu Dec 24 13:32:45 UTC 2026\nUse tags: with_gvisor"
+  },
+  "verdict": "PASS — на стенде Proxmox/qemu mipsel mihomo установлен из dev-фида (2.1.59), mihomo -v печатает Mihomo Meta v1.19.36; отключение даёт state=disabled, включение возвращает ready; при установленном старом пакете 2.1.58 GET /api/modules показывает update_available/available_version=2.1.59, POST /api/modules/mihomo/update обновляет до 2.1.59 и возвращает ready.",
+  "cleanup": "chroot-стенд удалён после прогона; панель остановлена; живые Keenetic не трогались",
+  "evidence_date": "2026-12-31",
+  "self_review": "стенд изолирован в chroot на хосте Proxmox с qemu-mipsel binfmt; все шаги 4.3 пройдены через реальный HTTP API панели и opkg dev-фида; mihomo -v и GET /api/modules зафиксированы; секретов и данных роутера нет",
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "на базе 8b2da84 нет fn available_versions: available_version всегда пуст, POST /api/modules/mihomo/update возвращает 409 «обновление недоступно»",
+  "green_log_tail": "available_versions_opkg_queries_feed_and_restores_conf + parse_upgradable_reads_opkg_and_apk_rows зелёные; стенд: install из dev-фида, mihomo -v, disabled/ready, update_available 2.1.59 -> update ok"
+}

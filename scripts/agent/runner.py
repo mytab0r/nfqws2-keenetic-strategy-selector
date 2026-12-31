@@ -351,7 +351,16 @@ def cmd_packet(args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    rows = {i["number"]: i for i in issues()}
+    r = sh(["gh", "issue", "list", "--label", LABEL, "--state", "open",
+            "--json", "number,title,body,labels,createdAt", "--limit", "50"])
+    try:
+        if r.returncode != 0:
+            raise ValueError(r.stderr.strip())
+        rows = {i["number"]: i for i in json.loads(r.stdout or "[]")}
+    except ValueError as e:
+        # сеть/gh моргнули — это не отказ задачи, попытку не тратим
+        print(f"gh недоступен, откладываю (rc=4): {e}", file=sys.stderr)
+        return 4
     if getattr(args, "next", False):
         if not rows:
             print("очередь пуста")

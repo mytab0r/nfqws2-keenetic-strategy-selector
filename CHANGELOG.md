@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Модули: доступная версия и обновление из фида канала
+
+- `GET /api/modules` и ответы `POST /api/modules/{id}/{install,update,enabled}` заполняют `available_version` из фида канала панели (`opkg update` + `list-upgradable` для opkg, `apk list --upgradable` для apk); при недоступном фиде поле пустое, ошибка детекта не выставляется.
+- `POST /api/modules/{id}/update` теперь проходит гейт `state=update_available`: установленный более старый пакет фида показывает `update_available` и обновляется до версии фида; при актуальной версии обновление по-прежнему 409.
+
 ### Модули: живой дизайн API `/api/modules` и файла состояния
 
 - `openspec/design/architecture.md` — раздел «Реестр модулей», `data-model.md` — формат `<data>/modules.json` (поле `modules`), `map.md` — путь `rust/panel/src/modules`.

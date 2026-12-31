@@ -105,7 +105,7 @@
       `openspec/design/map.md`, запись в `CHANGELOG.md` о новом API и файле
       состояния.
       Проверка: `scripts/agent/check.sh` (полный, включая hygiene C12/C13/C20).
-- [ ] 4.3 Проверка на стенде Proxmox/qemu (не живой Keenetic): установка
+- [x] 4.3 Проверка на стенде Proxmox/qemu (не живой Keenetic): установка
       `mihomo` из dev-фида, `mihomo -v` после установки, отключение и
       включение модуля, обновление при более новой версии фида; результат —
       evidence в `agents/evidence/`.

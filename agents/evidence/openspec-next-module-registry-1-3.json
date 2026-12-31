@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-1-3",
+  "cmd": "test -f rust/panel/src/modules/storage.rs && cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::storage && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules_endpoint",
+  "base_rev": "127e85723d1631551e30e42d3e6b6144be9a0700",
+  "head_rev": "968f4c0f8f198607c5a55da3714767d465990c47",
+  "red_rc": 1,
+  "green_rc": 101,
+  "red_failed": true,
+  "green_passed": false,
+  "red_log_tail": "",
+  "green_log_tail": "   Compiling nfqws2-geo v0.1.0 (/mnt/data/n2s-lab/worktrees/slot-1/rust/geo)\n   Compiling nfqws2-awg-rules v0.1.0 (/mnt/data/n2s-lab/worktrees/slot-1/rust/awg-rules)\nerror: could not write output to /mnt/data/n2s-lab/worktrees/slot-1/target/debug/deps/nfqws2_strategy-cb2a4149565a49b1.9py2rhvr5zhng2v7d7ekb2ykk.14ci2m2.rcgu.o: No such file or directory\n\nerror: could not compile `nfqws2-strategy` (bi",
+  "weak": null,
+  "generated_at": "2026-12-31T04:14:54Z",
+  "self_review": "Границы allowed_paths соблюдены (только rust/, CHANGELOG, openspec/changes/module-registry); legacy-Go/generated не тронуты; тест падает на базе (нет storage.rs) и проходит с фиксом; `packages` сохранён для MissingModule.tsx; секретов и AI-атрибуций нет; полный гейт не запускал (по инструкции — раннер), `--fast` красный только на непредсуществующих к задаче env-тестах."
+}

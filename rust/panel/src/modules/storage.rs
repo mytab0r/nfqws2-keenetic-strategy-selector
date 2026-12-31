@@ -18,12 +18,14 @@ pub struct ModulesState {
 
 /// Флаг включённости модуля. По умолчанию `true` (включён), если файла нет
 /// или модуля в нём нет.
+#[allow(dead_code)] // потребитель: POST /api/modules/{id}/enabled (задача 1.5)
 pub fn enabled(store: &Store, id: &str) -> io::Result<bool> {
     let state = read_state(store)?;
     Ok(state.modules.get(id).copied().unwrap_or(true))
 }
 
 /// Сохранить флаг включённости модуля атомарно (tmp+rename, 0600).
+#[allow(dead_code)] // потребитель: POST /api/modules/{id}/enabled (задача 1.5)
 pub fn set_enabled(store: &Store, id: &str, enabled: bool) -> io::Result<()> {
     let mut state = read_state(store)?;
     state.modules.insert(id.to_string(), enabled);
@@ -77,7 +79,10 @@ mod tests {
         set_enabled(&store, "mihomo", false).unwrap();
         let path = store.root().join(FILE);
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600, "modules.json должен быть 0600, получено {mode:o}");
+        assert_eq!(
+            mode, 0o600,
+            "modules.json должен быть 0600, получено {mode:o}"
+        );
     }
 
     #[test]

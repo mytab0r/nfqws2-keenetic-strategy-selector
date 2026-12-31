@@ -1,6 +1,6 @@
-use crate::http::{ApiError, ApiJson, blocking, Shared};
+use crate::http::{ApiError, ApiJson, Shared};
 use axum::{
-    extract::{Path, State},
+    extract::State,
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -35,11 +35,8 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/system/install", post(install))
         .route("/api/modules", get(modules))
-        .route("/api/modules/{id}/enabled", post(set_enabled))
 }
-async fn modules(
-    State(s): State<Shared>,
-) -> Result<Json<Value>, ApiError> {
+async fn modules(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     let registry = crate::modules::REGISTRY;
     let enabled_all = crate::modules::storage::all_enabled(&s.store)
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -71,13 +68,9 @@ async fn modules(
         }));
     }
     // `packages` сохранён: читает frontend/src/components/ui/MissingModule.tsx.
-    let packages: Vec<&str> = registry
-        .iter()
-        .filter_map(|m| m.feed_package)
-        .collect();
     Ok(Json(json!({
         "modules": items,
-        "packages": packages,
+        "packages": if cfg!(feature = "compact") { &MODULES[..] } else { &[] },
     })))
 }
 #[derive(Deserialize)]
@@ -281,32 +274,42 @@ async fn install(State(s): State<Shared>, ApiJson(p): ApiJson<Package>) -> Json<
     }
 }
 
-#[derive(Deserialize)]
-struct EnabledInput {
-    enabled: bool,
-}
-
-async fn set_enabled(
-    State(s): State<Shared>,
-    Path(id): Path<String>,
-    crate::http::ApiJson(input): crate::http::ApiJson<EnabledInput>,
-) -> Result<Json<Value>, ApiError> {
-    let registry = crate::modules::REGISTRY;
-    if !registry.iter().any(|m| m.id == id) {
-        return Err(ApiError(StatusCode::NOT_FOUND, "модуль не найден".into()));
-    }
-    blocking(move || {
-        crate::modules::storage::set_enabled(&s.store, &id, input.enabled)
-    })
-    .await?;
-    Ok(Json(json!({"id": id, "enabled": input.enabled})))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use nfqws2_config::Config;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn modules_endpoint_lists_registry_and_keeps_packages_key() {
+        let root = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            data_dir: root.path().display().to_string(),
+            ..Config::from_resolver(&Resolver::new_at(root.path()))
+        };
+        let app = crate::http::router(crate::http::AppState::open(cfg, root.path(), true).unwrap());
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/modules")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(res.into_body(), 1 << 20).await.unwrap()).unwrap();
+        let modules = body["modules"].as_array().expect("modules array");
+        assert!(modules.iter().any(|m| m["id"] == "mihomo"));
+        assert!(body["packages"].is_array());
+    }
+
     #[test]
     fn native_package_database_takes_precedence_over_entware() {
+        let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let tool = |name: &str| {
             let path = root.join(name);

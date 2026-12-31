@@ -11,6 +11,7 @@
 - `packages::allowed()` разрешает пакеты из `REGISTRY` (`nfqws2-strategy-mihomo`) и по-прежнему отвергает чужие; список `MODULES` и поведение `compact` не изменены.
 - Детект статуса модуля (`rust/panel/src/modules/state.rs`): поиск бинаря только в `module.paths` (whitelist `TRUSTED_PATHS` реестра, без сканирования глобального PATH), `check_elf` (`release_assets`), проба версии через `nfqws2_mihomo::Version::parse_from_output`, версия установленного фид-пакета через `opkg status`/`apk info` (`packages::find_manager`), состояния `absent|ready|disabled|update_available|unknown|error`, сравнение с доступной версией из фида через переиспользуемую `update::is_newer_version`. Юнит-тесты всех переходов состояний, парсинга версии, отсутствия версии (`unknown`) и отсутствия бинаря (`absent`) в `modules::state::tests`.
 - Детект: `apk info -v` и версия после префикса `<pkg>-` (с ревизией), нормализация ревизии пакета (`-1`/`-r0`) перед `is_newer_version`, таймаут 2 с на пробу версии и `opkg`/`apk`, `ModuleStatus` по design §2 (`installed`, `source` = feed|release|build|manual|"", `error: String`).
+- Хранилище флагов `<data>/modules.json` (`modules::storage`, 0600, атомарная запись tmp+rename через `Store::transaction`; отсутствие файла = модуль включён). `GET /api/modules` отдаёт поле `modules` (статусы из реестра) и сохраняет поле `packages` для `MissingModule.tsx`.
 
 ### AWG: awgtun-cli распознаётся по own_public_key в UAPI
 

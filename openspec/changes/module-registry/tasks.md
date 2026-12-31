@@ -60,7 +60,7 @@
       места до загрузки.
       Проверка: юнит-тест «новая проба версии падает → старый файл
       восстановлен, `modules.json` не изменён»; тест нехватки места.
-- [ ] 2.3 `POST /api/modules/{id}/update`: сравнение `available_version`
+- [x] 2.3 `POST /api/modules/{id}/update`: сравнение `available_version`
       с установленной версией (`is_newer_version` из
       `update/compact.rs`), доступность только при
       `state=update_available`, повторный детект после обновления.

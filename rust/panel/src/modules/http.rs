@@ -1,4 +1,4 @@
-//! HTTP API модулей: `POST /api/modules/{id}/install`, `POST /api/modules/{id}/enabled`.
+//! HTTP API модулей: `POST /api/modules/{id}/{install,update,enabled}`.
 
 use axum::{
     body::Bytes,
@@ -14,17 +14,26 @@ use serde_json::{json, Value};
 use crate::http::{ApiError, ApiJson, Shared};
 use crate::modules::install::{self, lock_for};
 use crate::modules::registry::Module;
+use crate::modules::state::{ModuleState, ModuleStatus};
 use crate::modules::{state, storage, REGISTRY};
 use crate::packages;
 
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/modules/{id}/install", post(install))
+        .route("/api/modules/{id}/update", post(update))
         .route("/api/modules/{id}/enabled", post(enabled))
 }
 
-async fn detect(module: &'static Module, enabled: bool) -> Result<Value, ApiError> {
-    tokio::task::spawn_blocking(move || state::detect(module, enabled, None).to_json())
+fn find_module(id: &str) -> Result<&'static Module, ApiError> {
+    REGISTRY
+        .iter()
+        .find(|m| m.id == id)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("неизвестный модуль `{id}`")))
+}
+
+async fn detect_status(module: &'static Module, enabled: bool) -> Result<ModuleStatus, ApiError> {
+    tokio::task::spawn_blocking(move || state::detect(module, enabled, None))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
@@ -34,21 +43,21 @@ struct InstallRequest {
     source: Option<String>,
 }
 
+fn parse_request(body: &Bytes) -> Result<InstallRequest, ApiError> {
+    if body.is_empty() {
+        Ok(InstallRequest::default())
+    } else {
+        serde_json::from_slice(body).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))
+    }
+}
+
 async fn install(
     State(s): State<Shared>,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    let module: &'static Module = REGISTRY
-        .iter()
-        .find(|m| m.id == id)
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("неизвестный модуль `{id}`")))?;
-    let request: InstallRequest = if body.is_empty() {
-        InstallRequest::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?
-    };
+    let module = find_module(&id)?;
+    let request = parse_request(&body)?;
     let module_dir = crate::assets::module_dir();
     let source = install::select_source(module, &module_dir, request.source.as_deref())
         .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
@@ -60,13 +69,55 @@ async fn install(
         ));
     };
     let enabled = storage::enabled(&s.store, module.id).map_err(ApiError::from)?;
+    perform(&s, module, source, enabled).await
+}
+
+/// Обновление доступно только при `state=update_available`, то есть когда
+/// `available_version` новее установленной версии.
+async fn update(
+    State(s): State<Shared>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let module = find_module(&id)?;
+    let request = parse_request(&body)?;
+    let module_dir = crate::assets::module_dir();
+    let source = install::select_source(module, &module_dir, request.source.as_deref())
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
+    let lock = lock_for(module.id);
+    let Ok(_guard) = lock.try_lock() else {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "установка уже запущена".into(),
+        ));
+    };
+    let enabled = storage::enabled(&s.store, module.id).map_err(ApiError::from)?;
+    let status = detect_status(module, enabled).await?;
+    if status.state != ModuleState::UpdateAvailable {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            format!(
+                "обновление недоступно для `{}`: состояние {:?}",
+                module.id, status.state
+            ),
+        ));
+    }
+    perform(&s, module, source, enabled).await
+}
+
+async fn perform(
+    s: &Shared,
+    module: &'static Module,
+    source: &'static str,
+    enabled: bool,
+) -> Result<Json<Value>, ApiError> {
+    let module_dir = crate::assets::module_dir();
     s.logs.append(
         "system",
         "info",
         &format!("install module {} from {source}", module.id),
     );
     let dst = install::target_path(module).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
-    let module_dir = crate::assets::module_dir();
     let result: Result<(), String> = match source {
         "feed" => match packages::find_manager(true) {
             Ok((manager, apk)) => {
@@ -105,7 +156,7 @@ async fn install(
             .await
         }
     };
-    let status = detect(module, enabled).await?;
+    let status = detect_status(module, enabled).await?.to_json();
     match result {
         Ok(()) => Ok(Json(json!({"ok": true, "module": status, "error": ""}))),
         Err(error) => Ok(Json(json!({"ok": false, "module": status, "error": error}))),
@@ -122,10 +173,7 @@ async fn enabled(
     Path(id): Path<String>,
     ApiJson(toggle): ApiJson<EnabledToggle>,
 ) -> Result<Json<Value>, ApiError> {
-    let module: &'static Module = REGISTRY
-        .iter()
-        .find(|m| m.id == id)
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("неизвестный модуль `{id}`")))?;
+    let module = find_module(&id)?;
     storage::set_enabled(&s.store, module.id, toggle.enabled).map_err(ApiError::from)?;
     let enabled_now = storage::enabled(&s.store, module.id).map_err(ApiError::from)?;
     let status = state::detect(module, enabled_now, None).to_json();
@@ -139,6 +187,9 @@ mod tests {
     use axum::http::Request;
     use nfqws2_config::{Config, Resolver};
     use tower::ServiceExt;
+
+    // Тесты делят глобальный мьютекс модуля `mihomo` — сериализуем их.
+    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn test_app(root: &std::path::Path) -> Router {
         let cfg = Config {
@@ -168,6 +219,7 @@ mod tests {
 
     #[tokio::test]
     async fn parallel_install_returns_409() {
+        let _serial = SERIAL.lock().await;
         let root = tempfile::tempdir().unwrap();
         let lock = lock_for("mihomo");
         let _guard = lock.lock().await;
@@ -225,6 +277,7 @@ mod tests {
 
     #[tokio::test]
     async fn install_rejects_unknown_or_unavailable_source() {
+        let _serial = SERIAL.lock().await;
         let root = tempfile::tempdir().unwrap();
         let res = test_app(root.path())
             .oneshot(install_source_request("mihomo", "other"))
@@ -240,6 +293,59 @@ mod tests {
         let body = to_bytes(res.into_body(), 1 << 20).await.unwrap();
         let value: Value = serde_json::from_slice(&body).unwrap();
         assert!(value["error"].as_str().unwrap().contains("недоступен"));
+    }
+
+    fn update_request(id: &str) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/modules/{id}/update"))
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn update_unknown_module_is_404() {
+        let root = tempfile::tempdir().unwrap();
+        let res = test_app(root.path())
+            .oneshot(update_request("nonexistent"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 404);
+    }
+
+    #[tokio::test]
+    async fn update_rejects_when_not_update_available() {
+        let _serial = SERIAL.lock().await;
+        let root = tempfile::tempdir().unwrap();
+        let app = test_app(root.path());
+        // Без бинаря состояние absent — обновлять нечего.
+        let res = app.oneshot(update_request("mihomo")).await.unwrap();
+        assert_eq!(res.status(), 409);
+        let body = to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert!(value["error"]
+            .as_str()
+            .unwrap()
+            .contains("обновление недоступно"));
+    }
+
+    #[tokio::test]
+    async fn parallel_update_returns_409() {
+        let _serial = SERIAL.lock().await;
+        let root = tempfile::tempdir().unwrap();
+        let lock = lock_for("mihomo");
+        let _guard = lock.lock().await;
+        let res = test_app(root.path())
+            .oneshot(update_request("mihomo"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 409);
+        let body = to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert!(value["error"]
+            .as_str()
+            .unwrap()
+            .contains("установка уже запущена"));
     }
 
     #[tokio::test]

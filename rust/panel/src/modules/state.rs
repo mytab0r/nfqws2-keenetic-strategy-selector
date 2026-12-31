@@ -223,6 +223,14 @@ fn normalize_version(v: &str) -> String {
     v.to_string()
 }
 
+/// Доступно ли обновление: `available` новее установленной `installed`
+/// (ревизия пакета и ведущий `v` не учитываются; невалидные версии — `false`).
+#[allow(dead_code)] // потребитель: детект и POST /api/modules/{id}/update
+pub(crate) fn is_update_available(installed: &str, available: &str) -> bool {
+    !available.trim().is_empty()
+        && update::is_newer_version(&normalize_version(installed), &normalize_version(available))
+}
+
 /// Детект статуса модуля.
 /// Порядок вычисления: absent → disabled → error → unknown → ready/update_available.
 #[allow(dead_code)] // потребитель: HTTP handler (задача 1.3)
@@ -334,8 +342,7 @@ pub fn detect_with(
     };
 
     // 5. Сравнение с версией из фида (нормализуем ревизию пакета).
-    let is_update =
-        update::is_newer_version(&normalize_version(&version), &normalize_version(&available));
+    let is_update = is_update_available(&version, &available);
     let state = if is_update {
         ModuleState::UpdateAvailable
     } else {
@@ -403,6 +410,19 @@ mod tests {
             enabled: true,
             error: "бинарь `nonexistent-binary-xyz` не найден".into(),
         }
+    }
+
+    #[test]
+    fn is_update_available_compares_versions() {
+        assert!(is_update_available("1.19.36", "1.20.0"));
+        assert!(is_update_available("1.19.36-r0", "1.20.0-r1"));
+        assert!(is_update_available("v1.19.36", "v1.20.0"));
+        assert!(!is_update_available("1.19.36", "1.19.36"));
+        assert!(!is_update_available("1.19.36-r0", "1.19.36"));
+        assert!(!is_update_available("1.20.0", "1.19.36"));
+        assert!(!is_update_available("1.19.36", ""));
+        assert!(!is_update_available("1.19.36", "invalid"));
+        assert!(!is_update_available("invalid", "1.20.0"));
     }
 
     #[test]

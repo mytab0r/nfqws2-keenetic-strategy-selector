@@ -87,6 +87,7 @@ flowchart TD
 | `N2S_DAILY_BUDGET` | inf | локальный потолок расходов LLM в сутки, $; по умолчанию выключен — лимиты задаёт провайдер (9router) |
 | `N2S_AGENT_BUDGET` | 0 | локальный потолок на один запуск, $ (`--max-budget-usd`); 0/inf — не передавать |
 | `N2S_AGENT_MODEL` | sonnet | модель агента |
+| `N2S_AGENT_TIMEOUT` | 5400 | таймаут одного запуска `claude`, с |
 | `N2S_LESSON_THRESHOLD` | 3 | сколько повторов отказа нужно для авто-урока |
 
 Переопределяются в `/opt/hermes-ops/agent.env` (не в репозитории).

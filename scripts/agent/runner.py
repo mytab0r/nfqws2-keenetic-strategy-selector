@@ -105,10 +105,20 @@ def remember_skill(raw: str, slug: str, issue: int) -> None:
                                  "skill": n, "slug": slug, "issue": issue}) + "\n")
     print(f"скилы в работе: {', '.join(sorted(names))}")
 
-def build_prompt(packet: str) -> str:
+def build_prompt(packet: str, continuing: bool = False, branch: str = "") -> str:
     parts = [(ROOT / "agents" / "PROMPT.md").read_text(errors="ignore"),
              (ROOT / "agents" / "roles" / "implementer.md").read_text(errors="ignore"),
              "--- ПАКЕТ ЗАДАЧИ ---\n" + packet]
+    if continuing:
+        parts.append(
+            f"--- ПРОДОЛЖЕНИЕ РАБОТЫ ({branch}) ---\n"
+            "Предыдущая попытка прервана (таймаут/бюджет/гейт), её правки и коммиты уже в этой ветке. "
+            "Не начинай заново: посмотри `git diff origin/n2s` и `git status`, продолжи с места остановки "
+            "и доведи до зелёных проверок.")
+    parts.append(
+        "## Напоминание перед ответом\n"
+        "Последние строки ответа обязательно: `TEST_CMD: <команда>`, `FILES: ...`, `LESSON: ...`, "
+        "`SELF_REVIEW: ...` — без `TEST_CMD` PR не откроется.")
     return "\n\n".join(parts)
 
 
@@ -376,10 +386,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         record_outcome(slug="", issue=issue["number"], ok=False, reason="budget_exhausted")
         return 4  # deferred: budget is not a task failure (no attempt counted)
 
-    # --- застрявшие ветки: есть ветка (локально или в origin), но нет PR —
-    # удаляем и пересоздаём; открытый PR = задача в waiting-review (rc=2).
+    # --- застрявшие ветки: открытый PR = задача в waiting-review (rc=2).
+    # Ветка без PR — результат прерванной попытки (таймаут/бюджет): продолжаем
+    # с неё, а не удаляем/пересоздаём, иначе потраченные токены и работа пропадают.
     taken = sh(["git", "rev-parse", "--verify", branch]).returncode == 0
     taken = taken or bool(sh(["git", "ls-remote", "--heads", "origin", branch]).stdout.strip())
+    continuing = taken
     if taken:
         open_pr = sh(["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number"])
         if open_pr.stdout.strip() not in ("", "[]"):
@@ -388,18 +400,17 @@ def cmd_run(args: argparse.Namespace) -> int:
                 f"Раннер: ветка `{branch}` уже имеет открытый PR — жду ревью/мержа."])
             record_outcome(slug=slug, issue=issue["number"], ok=False, reason="pr_exists")
             return 2
-        # Ветка есть, PR нет — удаляем обе копии, имя освобождается
-        print(f"ветка {branch} без PR — удаляю и пробую заново")
-        sh(["git", "switch", "-q", "n2s"], check=False)
-        sh(["git", "branch", "-D", branch], check=False)
-        sh(["git", "push", "-q", "origin", "--delete", branch], check=False)
-        taken = False  # удалили — имя свободно снова
-
-    # Выбираем свободное имя ветки: если всё ещё занята, добавляем суффикс
-    branch = pick_branch(branch, taken)
-    r = sh(["git", "switch", "-c", branch], check=True)
-    print(r.stdout.strip())
-    base_head = sh(["git", "rev-parse", "HEAD"]).stdout.strip()
+        print(f"ветка {branch} без PR — продолжаю с сохранённой работы")
+        if sh(["git", "rev-parse", "--verify", branch]).returncode == 0:
+            sh(["git", "switch", "-q", branch], check=True)
+        else:
+            sh(["git", "fetch", "-q", "origin", branch], check=True)
+            sh(["git", "switch", "-q", "-c", branch, "FETCH_HEAD"], check=True)
+    else:
+        r = sh(["git", "switch", "-c", branch], check=True)
+        print(r.stdout.strip())
+    prompt = build_prompt(packet, continuing=continuing, branch=branch)
+    base_head = sh(["git", "rev-parse", "origin/n2s"]).stdout.strip()
 
     try:
         res = sh(claude_cmd(prompt, args.model), timeout=args.timeout, env=cargo_env())
@@ -578,7 +589,8 @@ def main() -> int:
     r.add_argument("--apply", action="store_true"); r.add_argument("--model", default="sonnet")
     r.add_argument("--worktree", action="store_true",
                    help="работать в отдельном git worktree (для параллельных слотов)")
-    r.add_argument("--timeout", type=int, default=2400); r.set_defaults(fn=cmd_run)
+    r.add_argument("--timeout", type=int,
+                   default=int(os.environ.get("N2S_AGENT_TIMEOUT") or 5400)); r.set_defaults(fn=cmd_run)
     args = ap.parse_args()
     # --worktree: разворачиваем отдельный checkout и перезапускаемся внутри него
     if (args.cmd == "run" and getattr(args, "worktree", False)

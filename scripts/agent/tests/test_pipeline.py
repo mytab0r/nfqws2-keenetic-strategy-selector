@@ -807,14 +807,14 @@ class RunnerCacheTest(unittest.TestCase):
     def test_cargo_env_defaults_and_respects_set(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             e = runner.cargo_env()
-        self.assertEqual(e["CARGO_TARGET_DIR"], "/mnt/data/caches/n2s-target")  # machine-scan: allow
+        self.assertTrue(e["CARGO_TARGET_DIR"].startswith("/mnt/data/caches/n2s-target/wt-"))  # machine-scan: allow
         self.assertEqual(e["CARGO_PROFILE_DEV_DEBUG"], "0")
         self.assertEqual(e["TMPDIR"], "/mnt/data/caches/tmp")  # machine-scan: allow
-        with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/my/target",
+        with mock.patch.dict(os.environ, {"N2S_CARGO_CACHE": "/my/cache",
                                           "CARGO_PROFILE_DEV_DEBUG": "1",
                                           "TMPDIR": "/my/tmp"}):
             e = runner.cargo_env()
-        self.assertEqual(e["CARGO_TARGET_DIR"], "/my/target")
+        self.assertTrue(e["CARGO_TARGET_DIR"].startswith("/my/cache/wt-"))
         self.assertEqual(e["CARGO_PROFILE_DEV_DEBUG"], "1")
         self.assertEqual(e["TMPDIR"], "/my/tmp")
 

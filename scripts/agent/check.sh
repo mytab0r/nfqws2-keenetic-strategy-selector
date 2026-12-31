@@ -91,7 +91,8 @@ if [ "${SKIP_RUST:-0}" != "1" ] && [ "$scope_rust" = true ]; then
   if ! command -v cargo >/dev/null; then
     echo "ПРОВАЛ: cargo не найден (нужен для полного гейта)"; FAILED+=("cargo")
   else
-    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/mnt/data/caches/n2s-target}"
+    . "$ROOT/scripts/agent/cargo-target.sh"
+    export CARGO_TARGET_DIR="$(cargo_target_for "$ROOT")"
     export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
     # guard: сборка на /mnt/data не должна забивать диск (docs/storage-hygiene.md)
     target_parent="$(dirname "$CARGO_TARGET_DIR")"  # machine-scan: allow

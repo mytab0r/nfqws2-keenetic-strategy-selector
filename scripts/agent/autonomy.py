@@ -825,7 +825,7 @@ def _dir_size_gb(path: Path) -> float:
 def _worktree_target_dirs() -> list[Path]:
     """target-каталоги внутри worktree (WORKTREES/* и .claude/worktrees/*).
 
-    Кэш сборки общий (/mnt/data/caches/n2s-target  # machine-scan: allow), ноagent без CARGO_TARGET_DIR
+    Кэш сборки общий (/mnt/data/caches/n2s-target  # machine-scan: allow), у каждого worktree свой подкаталог wt-<hash>
     строит холодный target прямо в worktree — тот и чистим, не жалея: общий кэш
     не теряется.
     """
@@ -860,23 +860,25 @@ def _prune_shared_cache(d: Path, dry: bool) -> None:
     после чистки размер всё ещё выше лимита (холодная сборка слота дешевле,
     чем потеря всего кэша).
     """
-    for prof in ("debug", "release"):
-        inc = d / prof / "incremental"
-        if inc.is_dir():
-            _remove_tree(inc, dry)
-    now = time.time()
-    for prof in ("debug", "release"):
-        for name in ("deps", "build", ".fingerprint"):
-            p = d / prof / name
-            if not p.exists():
-                continue
-            for child in p.iterdir():
-                try:
-                    age_d = (now - child.stat().st_mtime) / 86400
-                except OSError:
+    # target-каталоги пути worktree: wt-<hash>/ (scripts/agent/cargo-target.sh)
+    for root in [d, *sorted(d.glob("wt-*"))]:
+        for prof in ("debug", "release"):
+            inc = root / prof / "incremental"
+            if inc.is_dir():
+                _remove_tree(inc, dry)
+        now = time.time()
+        for prof in ("debug", "release"):
+            for name in ("deps", "build", ".fingerprint"):
+                p = root / prof / name
+                if not p.exists():
                     continue
-                if age_d > CARGO_TARGET_AGE_DAYS:
-                    _remove_tree(child, dry)
+                for child in p.iterdir():
+                    try:
+                        age_d = (now - child.stat().st_mtime) / 86400
+                    except OSError:
+                        continue
+                    if age_d > CARGO_TARGET_AGE_DAYS:
+                        _remove_tree(child, dry)
     gb = _dir_size_gb(d)
     if gb > CARGO_TARGET_MAX_GB:
         say(f"prune-caches: {d} {gb:.1f} GB > {CARGO_TARGET_MAX_GB} GB после чистки по возрасту — cargo clean не вызываю")

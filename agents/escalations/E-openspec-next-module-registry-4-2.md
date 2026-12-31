@@ -1,6 +1,6 @@
 # E-openspec-next-module-registry-4-2: автоматический прогон не прошёл проверку
 
-- **STATUS:** OPEN            <!-- OPEN | RESOLVED | REJECTED -->
+- **STATUS:** RESOLVED           <!-- OPEN | RESOLVED | REJECTED -->
 - **Дата:** 2026-12-31
 - **Кто поднял:** runner/verifier
 - **Связанная задача:** agents/tasks/openspec-next-module-registry-4-2.md
@@ -28,3 +28,7 @@
 `STATUS: RESOLVED` + запись в `agents/memory/decisions/` (что решено и почему) +
 обновление исходного пакета задачи или его закрытие.
 Открытая эскалация — сигнал владельцу/planner; она НЕ блокирует конвейер: агент продолжает остальную работу и другие задачи.
+
+## Итог
+
+PR открыт вручную и смержен в n2s: ветка раннера содержала полный фикс (дизайн-доки, тест, evidence red→green, полный гейт зелёный), но `review.py` отклонил `openspec/design/*` — их не было в `allowed_paths` пакета. Класс исправлен: `openspec/design/` добавлен в default `allowed_paths` (`scripts/agent/task_packet.py`). Дописан CHANGELOG (API `/api/modules` и `<data>/modules.json`).

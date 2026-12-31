@@ -7,14 +7,22 @@
 
 ## 1. Цель
 
-`nfqws2-strategy` — панель управления обходом блокировок на роутерах Keenetic
-(Entware) и OpenWrt: стратегии `nfqws2`, туннели и маршрутизация AmneziaWG (AWG),
-DNS-фильтр, GeoIP/GeoSite, BlockCheck, прогоны стратегий, Telegram MTProto (TGWS).
+`nfqws2-strategy` — **сверхлёгкая полностью Rust-панель** управления
+Keenetic (Entware) и OpenWrt (от 256 МБ ОЗУ), аналог Zapret Manager для роутеров:
+ставит, доустанавливает, включает/выключает и настраивает пакеты и модули,
+подключения множества протоколов, маршрутизацию по `.dat`-спискам (geosite/geoip),
+стратегии `nfqws2` (используется как есть), туннели AWG, DNS-фильтр, BlockCheck,
+прогоны стратегий, TGWS.
 
-Целевое состояние (подробно и с критериями G1–G10 — `docs/goal.md`): роутер
-получает **Rust-панель `n2s-compact`** как основной продукт — без legacy-Go,
-с установкой и обновлением из фида, с автономным агентским конвейером и
-накоплением знаний.
+**Rust-only:** в поставке нет бинарей и пакетов не на Rust — legacy Go
+(`amneziawg-go`, Mihomo, Go-панель) не входит в продукт. AWG: если прошивка
+поддерживает амнезийные параметры — используется нативный путь прошивки; если
+нет — Rust userspace-движок.
+
+Целевое состояние (подробно и с критериями G1–G10 — `docs/goal.md`): рабочая
+**Rust-панель `n2s-compact`** на живом роутере, установка и обновление из фида
+одним пакетом `nfqws2-strategy-compact`, автономный агентский конвейер и
+накопление знаний.
 
 ## 2. Границы
 
@@ -52,6 +60,8 @@ DNS-фильтр, GeoIP/GeoSite, BlockCheck, прогоны стратегий, 
 - Коммиты подписаны `mytab0r`, без AI-атрибуции; документация и отчёты — по-русски.
 - Прямые правки на живом роутере запрещены, кроме отдельной команды владельца;
   диагностика по умолчанию read-only (AGENTS.md §7).
+- **Только Rust:** запрещено добавлять в поставку/фид/модули бинари и пакеты не
+  на Rust. Исключение — `nfqws2`, используемый как есть.
 - **Перед запуском тяжёлой работы проверить, можно ли делегировать на G1zm0**
   (решение владельца 23.12; правила — `agents/roles/orchestrator.md`,
   `docs/research-policy.md`).
@@ -63,6 +73,7 @@ DNS-фильтр, GeoIP/GeoSite, BlockCheck, прогоны стратегий, 
 | Решение | Где зафиксировано |
 |---|---|
 | Rust — живая реализация, Go — legacy read-only | `docs/rust-migration-contract.md`, `docs/rust-native.md`, `docs/contracts.md` C2 |
+| Основная цель: полностью Rust-панель для роутеров от 256 МБ ОЗУ, без не-Rust бинарей; AWG — нативно прошивкой или Rust-движком | `docs/goal.md`, `agents/memory/decisions/0013-rust-only-goal.md` |
 | Конвейер агентов: audit → plan → implement → verify → review → integrate → learn | `agents/memory/decisions/0001-agent-pipeline.md`, `agents/pipeline.yml` |
 | Непрерывность: автономный пул, salvage, авто-ревью | `agents/memory/decisions/0002-continuity-and-auto-review.md`, `docs/agent-autonomy.md` |
 | Обязательный CI-гейт `test` и изоляция тестов панели | `agents/memory/decisions/0003-ci-test-gate-and-panel-isolation.md`, `0004-test-required-gate.md` |

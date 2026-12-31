@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { api, ApiHTTPError } from "@/lib/api";
 import { Badge, type BadgeKind } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Spinner } from "@/components/ui/Spinner";
 import { Switch } from "@/components/ui/Switch";
 import { toast } from "@/components/ui/Toast";
+import { confirmDialog } from "@/components/ui/Confirm";
 
 export type ModuleState = "absent" | "ready" | "disabled" | "update_available" | "unknown" | "error";
 
@@ -56,6 +57,25 @@ const STATE_KIND: Record<ModuleState, BadgeKind> = {
   unknown: "warn",
   error: "bad",
 };
+
+/** Бинарный модуль = внешний демон; отключение включённого и рабочего просит подтверждение. */
+export function isActiveDaemon(m: ModuleStatus): boolean {
+  return m.kind === "binary" && m.enabled &&
+    (m.state === "ready" || m.state === "update_available" || m.state === "unknown");
+}
+
+/** 409 от модульного API (установка уже запущена / обновление недоступно) — понятный текст. */
+export function actionErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiHTTPError && error.status === 409) {
+    return `${error.message}. Дождитесь завершения операции и повторите позже.`;
+  }
+  return (error as Error)?.message || fallback;
+}
+
+const MODULE_GROUPS: { kind: ModuleStatus["kind"]; title: string }[] = [
+  { kind: "binary", title: "Бинари" },
+  { kind: "package", title: "Пакеты" },
+];
 
 const SOURCE_LABEL: Record<string, string> = {
   feed: "фид",
@@ -149,16 +169,25 @@ export function ModulesContent({ modules, error, busy, onRetry, onInstall, onUpd
       {modules.length === 0 ? (
         <p className="text-xs text-muted">Модули не найдены.</p>
       ) : (
-        modules.map((m) => (
-          <ModuleCard
-            key={m.id}
-            module={m}
-            busy={busy?.id === m.id ? busy.action : null}
-            onInstall={onInstall}
-            onUpdate={onUpdate}
-            onToggle={onToggle}
-          />
-        ))
+        MODULE_GROUPS.map(({ kind, title }) => {
+          const items = modules.filter((m) => m.kind === kind);
+          if (items.length === 0) return null;
+          return (
+            <section key={kind} aria-label={title} className="mb-2 last:mb-0">
+              <h3 className="pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-muted">{title}</h3>
+              {items.map((m) => (
+                <ModuleCard
+                  key={m.id}
+                  module={m}
+                  busy={busy?.id === m.id ? busy.action : null}
+                  onInstall={onInstall}
+                  onUpdate={onUpdate}
+                  onToggle={onToggle}
+                />
+              ))}
+            </section>
+          );
+        })
       )}
     </Card>
   );
@@ -194,7 +223,7 @@ export function Modules() {
     try {
       await fn();
     } catch (e) {
-      setError((e as Error).message || `Ошибка модуля «${title}»`);
+      setError(actionErrorMessage(e, `Ошибка модуля «${title}»`));
     } finally {
       busyRef.current = false;
       setBusy(null);
@@ -225,6 +254,20 @@ export function Modules() {
 
   const toggle = (id: string, enabled: boolean) => {
     const title = titleOf(id);
+    const target = modules?.find((m) => m.id === id);
+    if (!enabled && target && isActiveDaemon(target)) {
+      void confirmDialog({
+        title: `Отключить модуль «${title}»?`,
+        body: "Активный демон будет остановлен, связанные соединения прервутся.",
+        confirmLabel: "Отключить",
+        danger: true,
+      }).then((ok) => { if (ok) doToggle(id, title, false); });
+      return;
+    }
+    doToggle(id, title, enabled);
+  };
+
+  const doToggle = (id: string, title: string, enabled: boolean) => {
     void run(id, "enabled", title, async () => {
       const r = await api<EnabledResponse>("POST", `/api/modules/${id}/enabled`, { enabled });
       if (r.module) replace(r.module);

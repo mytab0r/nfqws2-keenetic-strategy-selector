@@ -1,8 +1,5 @@
-use super::{now, update_help, Job, Shared};
-use crate::constants::{
-    FEED_BASE_URL, FEED_DEV_PATH, FEED_STABLE_PATH, KEENETIC_ARCH, SETTINGS_CHANNEL_KEY,
-    UPDATE_CHANNELS,
-};
+use super::{feed_base_url, now, read_channel, update_help, Job, Shared};
+use crate::constants::KEENETIC_ARCH;
 use crate::packages;
 use nfqws2_config::{Config, Key, Resolver};
 use nfqws2_store::Store;
@@ -344,28 +341,6 @@ fn recover_stuck_helper(config: &Config, store: &Store) {
     }
 }
 
-fn feed_base_url(channel: &str) -> String {
-    let path = if channel == "dev" {
-        FEED_DEV_PATH
-    } else {
-        FEED_STABLE_PATH
-    };
-    format!("{}/{}", FEED_BASE_URL, path)
-}
-
-fn read_channel(config: &Config) -> String {
-    let store = Store::open(&config.data_dir).ok();
-    store
-        .and_then(|s| s.read::<Value>("settings.json").ok())
-        .and_then(|v| {
-            v.get(SETTINGS_CHANNEL_KEY)
-                .and_then(|v| v.as_str().map(str::to_owned))
-        })
-        .filter(|c| UPDATE_CHANNELS.contains(&c.as_str()))
-        .unwrap_or_else(|| crate::constants::DEFAULT_UPDATE_CHANNEL.to_string())
-        .to_string()
-}
-
 async fn run_opkg_update() -> io::Result<()> {
     let (manager, _) = packages::find_manager(false)?;
     let _package_lock = packages::INSTALL.lock().await;
@@ -692,7 +667,7 @@ pub(super) async fn install_cli(config: &Config) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::is_newer_version;
+    use super::super::{feed_base_url, is_newer_version, read_channel};
     use super::*;
     use crate::constants::*;
     use std::os::unix::fs::PermissionsExt;

@@ -41,6 +41,35 @@ pub struct ModuleStatus {
     pub error: String,
 }
 
+impl ModuleStatus {
+    /// JSON-контракт design §2 (одна форма для `GET /api/modules` и установки).
+    pub fn to_json(&self) -> serde_json::Value {
+        use serde_json::json;
+        json!({
+            "id": self.id,
+            "title": self.title,
+            "kind": match self.kind {
+                ModuleKind::Binary => "binary",
+                ModuleKind::Package => "package",
+            },
+            "installed": self.installed,
+            "version": self.version,
+            "available_version": self.available_version,
+            "source": self.source,
+            "enabled": self.enabled,
+            "state": match self.state {
+                ModuleState::Absent => "absent",
+                ModuleState::Ready => "ready",
+                ModuleState::Disabled => "disabled",
+                ModuleState::UpdateAvailable => "update_available",
+                ModuleState::Unknown => "unknown",
+                ModuleState::Error => "error",
+            },
+            "error": self.error,
+        })
+    }
+}
+
 /// Ищет бинарь модуля только в `module.paths` (whitelist `TRUSTED_PATHS` из
 /// реестра), не сканируя глобальный PATH.
 #[allow(dead_code)] // потребитель: HTTP handler (задача 1.3)

@@ -45,29 +45,7 @@ async fn modules(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
             .iter()
             .map(|module| {
                 let enabled = enabled_all.get(module.id).copied().unwrap_or(true);
-                let status = crate::modules::state::detect(module, enabled, None);
-                json!({
-                    "id": status.id,
-                    "title": status.title,
-                    "kind": match status.kind {
-                        crate::modules::registry::ModuleKind::Binary => "binary",
-                        crate::modules::registry::ModuleKind::Package => "package",
-                    },
-                    "installed": status.installed,
-                    "version": status.version,
-                    "available_version": status.available_version,
-                    "source": status.source,
-                    "enabled": status.enabled,
-                    "state": match status.state {
-                        crate::modules::state::ModuleState::Absent => "absent",
-                        crate::modules::state::ModuleState::Ready => "ready",
-                        crate::modules::state::ModuleState::Disabled => "disabled",
-                        crate::modules::state::ModuleState::UpdateAvailable => "update_available",
-                        crate::modules::state::ModuleState::Unknown => "unknown",
-                        crate::modules::state::ModuleState::Error => "error",
-                    },
-                    "error": status.error,
-                })
+                crate::modules::state::detect(module, enabled, None).to_json()
             })
             .collect())
     })
@@ -225,7 +203,7 @@ pub(crate) async fn command(program: &Path, args: &[&str]) -> io::Result<(bool, 
     }
     Ok((code.success(), result.trim().into()))
 }
-async fn execute(program: &Path, apk: bool, pkg: &str) -> io::Result<Value> {
+pub(crate) async fn execute(program: &Path, apk: bool, pkg: &str) -> io::Result<Value> {
     let args = if apk {
         vec!["--update-cache", "add", pkg]
     } else {

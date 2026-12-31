@@ -23,7 +23,7 @@
       Проверка: юнит-тесты чтения/записи/отсутствующего файла;
       `cargo test --locked -p nfqws2-strategy modules::`; ручная проверка
       ответа `GET /api/modules` на стенде (или интеграционный тест роутера).
-- [ ] 1.4 Установка `mihomo` из фида: `POST /api/modules/mihomo/install`
+- [x] 1.4 Установка `mihomo` из фида: `POST /api/modules/mihomo/install`
       через `packages::find_manager`/`execute` с `opkg update`/apk,
       расширение фида канала панели (`feed_base_url`), блокировка
       `Mutex` на модуль, явная ошибка при недоступном фиде; после команды —

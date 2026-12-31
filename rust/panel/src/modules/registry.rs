@@ -29,7 +29,13 @@ pub fn parse_mihomo_version(output: &str) -> Option<String> {
     nfqws2_mihomo::Version::parse_from_output(output).map(|v| v.version)
 }
 
-const TRUSTED_PATHS: &[&str] = &["/opt/bin", "/opt/sbin", "/usr/bin", "/usr/sbin"];
+const TRUSTED_PATHS: &[&str] = &[
+    "/opt/bin",
+    "/opt/sbin",
+    "/opt/usr/bin",
+    "/usr/bin",
+    "/usr/sbin",
+];
 
 /// Начальный реестр. Инварианты — в [`registry_is_valid`].
 pub static REGISTRY: &[Module] = &[Module {

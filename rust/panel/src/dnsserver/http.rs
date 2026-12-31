@@ -171,6 +171,7 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::settings::routes())
         .merge(crate::monitor::routes())
         .merge(crate::packages::routes())
+        .merge(crate::modules::http::routes())
         .merge(crate::update::routes())
         .merge(crate::blobs::routes())
         .merge(crate::backup::routes())

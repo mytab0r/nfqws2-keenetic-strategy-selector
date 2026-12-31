@@ -21,6 +21,31 @@ pub(crate) fn is_newer_version(current: &str, candidate: &str) -> bool {
         _ => false,
     }
 }
+
+/// URL фида канала панели (`dev` или `stable`).
+pub(crate) fn feed_base_url(channel: &str) -> String {
+    use crate::constants::{FEED_BASE_URL, FEED_DEV_PATH, FEED_STABLE_PATH};
+    let path = if channel == "dev" {
+        FEED_DEV_PATH
+    } else {
+        FEED_STABLE_PATH
+    };
+    format!("{}/{}", FEED_BASE_URL, path)
+}
+
+/// Канал обновления панели из `settings.json` (`stable` по умолчанию).
+pub(crate) fn read_channel(config: &nfqws2_config::Config) -> String {
+    use crate::constants::{SETTINGS_CHANNEL_KEY, UPDATE_CHANNELS};
+    let store = nfqws2_store::Store::open(&config.data_dir).ok();
+    store
+        .and_then(|s| s.read::<Value>("settings.json").ok())
+        .and_then(|v| {
+            v.get(SETTINGS_CHANNEL_KEY)
+                .and_then(|v| v.as_str().map(str::to_owned))
+        })
+        .filter(|c| UPDATE_CHANNELS.contains(&c.as_str()))
+        .unwrap_or_else(|| crate::constants::DEFAULT_UPDATE_CHANNEL.to_string())
+}
 #[cfg(all(feature = "compact", any(test, target_os = "linux")))]
 mod compact_version;
 #[cfg(not(feature = "compact"))]

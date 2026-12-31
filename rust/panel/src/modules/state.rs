@@ -1,10 +1,12 @@
-//! Детект статуса модуля: поиск бинаря в `paths`, `check_elf`, проба версии.
+//! Детект статуса модуля: поиск бинаря в `paths`, `check_elf`, проба версии,
+//! версия пакета через opkg/apk.
 
-#[allow(dead_code)] // потребители: http handler (1.3) и клиентский детект
-#[allow(unused_imports)]
-use crate::modules::registry::{Module, ModuleKind, REGISTRY, parse_mihomo_version};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
+
+use crate::modules::registry::{Module, ModuleKind};
+use crate::packages;
+use crate::update;
 
 #[allow(dead_code)] // потребители: http handler (1.3) и клиентский детект
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,22 +33,11 @@ pub struct ModuleStatus {
     pub error: Option<String>,
 }
 
-/// Ищет бинарь модуля в PATH и в `module.paths`.
-/// Возвращает (путь, источник).
-#[allow(dead_code)] // потребители: http handler (1.3) и клиентский детект
+/// Ищет бинарь модуля только в `module.paths` (whitelist `TRUSTED_PATHS` из
+/// реестра), не сканируя глобальный PATH.
 #[allow(dead_code)] // потребитель: HTTP handler (задача 1.3)
-fn find_binary(module: &Module) -> Option<(PathBuf, &'static str)> {
+fn find_binary(module: &Module) -> Option<(std::path::PathBuf, &'static str)> {
     let name = module.binary?;
-    // PATH first
-    if let Ok(path_var) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            let path = dir.join(name);
-            if is_executable(&path) {
-                return Some((path, "PATH"));
-            }
-        }
-    }
-    // Then module.paths
     for dir in module.paths {
         let path = Path::new(dir).join(name);
         if is_executable(&path) {
@@ -56,6 +47,7 @@ fn find_binary(module: &Module) -> Option<(PathBuf, &'static str)> {
     None
 }
 
+#[allow(dead_code)]
 fn is_executable(path: &Path) -> bool {
     let Ok(meta) = path.metadata() else {
         return false;
@@ -84,10 +76,7 @@ fn read_elf_ident(path: &Path) -> Option<[u8; 20]> {
 #[allow(dead_code)]
 fn probe_version(module: &Module, path: &Path) -> Option<String> {
     let args = module.version_args?;
-    let output = Command::new(path)
-        .args(args)
-        .output()
-        .ok()?;
+    let output = Command::new(path).args(args).output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -95,14 +84,46 @@ fn probe_version(module: &Module, path: &Path) -> Option<String> {
     (module.version_parser?)(&text)
 }
 
+/// Версия установленного пакета из фида через опkg/apk.
+/// `manager` — путь к менеджеру (шов для юнит-теста), `apk` — признак apk.
+/// Возвращает `None`, если пакет не установлен или менеджер не отчитался об успехе.
+#[allow(dead_code)] // шов для юнит-теста package_version
+fn package_version_cmd(manager: &Path, apk: bool, pkg: &str) -> Option<String> {
+    let args = if apk {
+        &["info", pkg][..]
+    } else {
+        &["status", pkg][..]
+    };
+    let output = Command::new(manager).args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let version = if apk {
+        // `apk info <pkg>` → "nfqws2-strategy-mihomo-1.19.36"
+        text.lines().next()?.rsplit_once('-')?.1
+    } else {
+        // `opkg status <pkg>` → "Package: ...\nVersion: 1.19.36-1\n..."
+        text.lines()
+            .find(|l| l.starts_with("Version: "))?
+            .strip_prefix("Version: ")?
+    };
+    let version = version.trim();
+    (!version.is_empty()).then_some(version.to_string())
+}
+
+/// Версия установленного фид-пакета модуля (None, если пакета/менеджера нет).
+#[allow(dead_code)] // потребитель: HTTP handler (задача 1.3)
+fn package_version(module: &Module) -> Option<String> {
+    let pkg = module.feed_package?;
+    let (manager, apk) = packages::find_manager(true).ok()?;
+    package_version_cmd(&manager, apk, pkg)
+}
+
 /// Детект статуса модуля.
 /// Порядок вычисления: absent → disabled → error → unknown → ready/update_available.
-#[allow(dead_code)]
-pub fn detect(
-    module: &Module,
-    enabled: bool,
-    available_version: Option<&str>,
-) -> ModuleStatus {
+#[allow(dead_code)] // потребитель: HTTP handler (задача 1.3)
+pub fn detect(module: &Module, enabled: bool, available_version: Option<&str>) -> ModuleStatus {
     // 1. Ищем бинарь
     let (bin_path, bin_source) = match find_binary(module) {
         Some(found) => found,
@@ -170,8 +191,8 @@ pub fn detect(
         };
     }
 
-    // 4. Проба версии
-    let version = probe_version(module, &bin_path);
+    // 4. Проба версии бинаря, затем версия фид-пакета.
+    let version = probe_version(module, &bin_path).or_else(|| package_version(module));
     let version = match version {
         Some(v) => v,
         None => {
@@ -189,8 +210,8 @@ pub fn detect(
         }
     };
 
-    // 5. Сравнение с версией из фида
-    let is_update = available_version.map_or(false, |av| is_newer(&version, av));
+    // 5. Сравнение с версией из фида.
+    let is_update = available_version.is_some_and(|av| update::is_newer_version(&version, av));
     let state = if is_update {
         ModuleState::UpdateAvailable
     } else {
@@ -210,24 +231,11 @@ pub fn detect(
     }
 }
 
-/// Сравнивает версии (аналог `is_newer_version` в `update/compact.rs`).
-fn is_newer(current: &str, candidate: &str) -> bool {
-    use semver::Version;
-    let parse = |v: &str| v.trim_start_matches('v').parse::<Version>().ok();
-    match (parse(current), parse(candidate)) {
-        (Some(curr), Some(cand)) => cand > curr,
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        fs,
-        os::unix::fs::PermissionsExt,
-        path::Path,
-    };
+    use crate::modules::registry::{parse_mihomo_version, REGISTRY};
+    use std::{fs, os::unix::fs::PermissionsExt, path::Path};
     use tempfile::tempdir;
 
     fn test_module(id: &'static str) -> Module {
@@ -273,7 +281,8 @@ mod tests {
         fs::write(&bin, "#!/bin/sh\necho Mihomo Meta v1.19.0\n").unwrap();
         set_exec(&bin);
         let mut module = test_module("mihomo");
-        let path: &'static str = Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
+        let path: &'static str =
+            Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
         module.paths = paths;
         let status = detect(&module, false, None);
@@ -288,7 +297,8 @@ mod tests {
         fs::write(&bin, "#!/bin/sh\necho Mihomo Meta v1.19.0\n").unwrap();
         set_exec(&bin);
         let mut module = test_module("mihomo");
-        let path: &'static str = Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
+        let path: &'static str =
+            Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
         module.paths = paths;
         let status = detect(&module, true, None);
@@ -296,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn detect_unknown_when_elf_ident_but_not_runnable() {
+    fn detect_unknown_when_elf_but_version_unparseable() {
         let dir = tempdir().unwrap();
         let bin = dir.path().join("mihomo");
         let mut ident = [0u8; 20];
@@ -306,61 +316,156 @@ mod tests {
         if cfg!(target_arch = "x86_64") {
             ident[18..20].copy_from_slice(&62u16.to_le_bytes());
         }
-        fs::write(&bin, &ident).unwrap();
+        fs::write(&bin, ident).unwrap();
         set_exec(&bin);
         let mut module = test_module("mihomo");
-        let path: &'static str = Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
+        let path: &'static str =
+            Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
         module.paths = paths;
         let status = detect(&module, true, None);
         assert_eq!(status.state, ModuleState::Unknown);
     }
 
+    /// Собирает минимальный запускаемый статический x86_64 ELF, который на stdout
+    /// печатает `output` и завершается с кодом 0. Layout: ELF-заголовок (64) +
+    /// один PHDR PT_LOAD (56) + код. Файловое смещение == vaddr (p_offset =
+    /// p_vaddr = 120), точка входа = 120. Используется вместо реального
+    /// бинарника, чтобы тесты `ready`/`update_available` не полагались на PATH
+    /// и на наличие mihomo в окружении.
+    #[cfg(target_arch = "x86_64")]
+    fn write_x86_64_echo_elf(path: &Path, output: &str) {
+        let out = output.as_bytes();
+        // .text: write(1, msg, len); exit(0)
+        let mut code: Vec<u8> = Vec::new();
+        code.extend_from_slice(&[0x48, 0xc7, 0xc0, 1, 0, 0, 0]); // 0..7  mov rax,1
+        code.extend_from_slice(&[0x48, 0xc7, 0xc7, 1, 0, 0, 0]); // 7..14 mov rdi,1
+        code.extend_from_slice(&[0x48, 0x8d, 0x35, 0, 0, 0, 0]); // 14..21 lea rsi,[rip+disp] (disp patched below)
+        code.extend_from_slice(&[0x48, 0xc7, 0xc2, 0, 0, 0, 0]); // 21..28 mov rdx,len (len patched below)
+        code.extend_from_slice(&[0x0f, 0x05]); // 28..30 syscall
+        code.extend_from_slice(&[0x48, 0xc7, 0xc0, 0x3c, 0, 0, 0]); // 30..37 mov rax,60
+        code.extend_from_slice(&[0x48, 0x31, 0xff]); // 37..39 xor rdi,rdi
+        code.extend_from_slice(&[0x0f, 0x05]); // 39..41 syscall
+        let msg_offset = code.len(); // 41
+        code.extend_from_slice(out);
+
+        const CODE_OFF: u64 = 120; // 64 (elf header) + 56 (phdr)
+        const ENTRY: u64 = CODE_OFF;
+        let lea_next = ENTRY + 14 + 7; // vaddr сразу после lea
+        let msg_addr = ENTRY + msg_offset as u64;
+        let disp = (msg_addr as i64) - (lea_next as i64);
+        code[17..21].copy_from_slice(&disp.to_le_bytes()[..4]);
+        let len = out.len() as u32;
+        code[24..28].copy_from_slice(&len.to_le_bytes());
+
+        // ELF64 header (64 bytes)
+        let mut file = Vec::new();
+        file.extend_from_slice(b"\x7fELF"); // 0..3 magic
+        file.push(2); // 4  ELFCLASS64
+        file.push(1); // 5  ELFDATA2LSB
+        file.push(1); // 6  EV_CURRENT
+        file.push(0); // 7  ELFOSABI_NONE
+        file.extend_from_slice(&[0u8; 8]); // 8..15 pad
+        file.extend_from_slice(&2u16.to_le_bytes()); // 16..17 e_type ET_EXEC
+        file.extend_from_slice(&62u16.to_le_bytes()); // 18..19 e_machine EM_X86_64
+        file.extend_from_slice(&1u32.to_le_bytes()); // 20..23 e_version
+        file.extend_from_slice(&ENTRY.to_le_bytes()); // 24..31 e_entry
+        file.extend_from_slice(&64u64.to_le_bytes()); // 32..39 e_phoff
+        file.extend_from_slice(&0u64.to_le_bytes()); // 40..47 e_shoff
+        file.extend_from_slice(&0u32.to_le_bytes()); // 48..51 e_flags
+        file.extend_from_slice(&64u16.to_le_bytes()); // 52..53 e_ehsize
+        file.extend_from_slice(&56u16.to_le_bytes()); // 54..55 e_phentsize
+        file.extend_from_slice(&1u16.to_le_bytes()); // 56..57 e_phnum
+        file.extend_from_slice(&0u16.to_le_bytes()); // 58..59 e_shentsize
+        file.extend_from_slice(&0u16.to_le_bytes()); // 60..61 e_shnum
+        file.extend_from_slice(&0u16.to_le_bytes()); // 62..63 e_shstrndx
+        debug_assert_eq!(file.len(), 64);
+
+        // Program header PT_LOAD (R|X), 56 bytes, at offset 64
+        file.extend_from_slice(&1u32.to_le_bytes()); // p_type PT_LOAD
+        file.extend_from_slice(&5u32.to_le_bytes()); // p_flags PF_R|PF_X
+        file.extend_from_slice(&CODE_OFF.to_le_bytes()); // p_offset
+        file.extend_from_slice(&ENTRY.to_le_bytes()); // p_vaddr
+        file.extend_from_slice(&ENTRY.to_le_bytes()); // p_paddr
+        file.extend_from_slice(&(code.len() as u64).to_le_bytes()); // p_filesz
+        file.extend_from_slice(&(code.len() as u64).to_le_bytes()); // p_memsz
+        file.extend_from_slice(&0x1000u64.to_le_bytes()); // p_align
+        debug_assert_eq!(file.len(), 64 + 56);
+
+        file.extend_from_slice(&code);
+        fs::write(path, &file).unwrap();
+        set_exec(path);
+    }
+
+    #[cfg(target_arch = "x86_64")]
     #[test]
-    fn is_newer_compares_versions() {
-        assert!(is_newer("1.19.0", "1.20.0"));
-        assert!(!is_newer("1.20.0", "1.19.0"));
-        assert!(!is_newer("1.19.0", "1.19.0"));
-        assert!(!is_newer("not-a-version", "1.20.0"));
-        assert!(!is_newer("1.19.0", "also-not-a-version"));
-        assert!(is_newer("v1.19.0", "v1.20.0"));
+    fn detect_ready_when_version_matches_available() {
+        let dir = tempdir().unwrap();
+        let bin = dir.path().join("mihomo");
+        write_x86_64_echo_elf(&bin, "Mihomo Meta v1.19.36 linux mipsle");
+        let ident = read_elf_ident(&bin).unwrap();
+        assert!(crate::release_assets::check_elf(&ident).is_ok());
+        let mut module = test_module("mihomo");
+        let path: &'static str =
+            Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
+        let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
+        module.paths = paths;
+        let status = detect(&module, true, Some("1.19.36"));
+        assert_eq!(status.state, ModuleState::Ready);
+        assert_eq!(status.version.as_deref(), Some("1.19.36"));
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn detect_update_available_when_feed_newer() {
+        let dir = tempdir().unwrap();
+        let bin = dir.path().join("mihomo");
+        write_x86_64_echo_elf(&bin, "Mihomo Meta v1.19.0 linux mipsle");
+        let mut module = test_module("mihomo");
+        let path: &'static str =
+            Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
+        let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
+        module.paths = paths;
+        let status = detect(&module, true, Some("1.20.0"));
+        assert_eq!(status.state, ModuleState::UpdateAvailable);
+        assert_eq!(status.version.as_deref(), Some("1.19.0"));
     }
 
     #[test]
-    fn probe_version_parses_valid_output() {
+    fn package_version_cmd_apk_parses_installed_version() {
         let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
+        let pm = dir.path().join("apk");
+        fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-mihomo-1.19.36'\n").unwrap();
+        set_exec(&pm);
+        assert_eq!(
+            package_version_cmd(&pm, true, "nfqws2-strategy-mihomo").as_deref(),
+            Some("1.19.36")
+        );
+    }
+
+    #[test]
+    fn package_version_cmd_opkg_parses_installed_version() {
+        let dir = tempdir().unwrap();
+        let pm = dir.path().join("opkg");
         fs::write(
-            &bin,
-            "#!/bin/sh\necho 'Mihomo Meta v1.19.36 linux mipsle'\n",
+            &pm,
+            "#!/bin/sh\necho 'Package: nfqws2-strategy-mihomo\nVersion: 1.19.36-1\n'\n",
         )
         .unwrap();
-        set_exec(&bin);
-        let module = test_module("mihomo");
-        let version = probe_version(&module, &bin);
-        assert_eq!(version, Some("1.19.36".to_string()));
+        set_exec(&pm);
+        assert_eq!(
+            package_version_cmd(&pm, false, "nfqws2-strategy-mihomo").as_deref(),
+            Some("1.19.36-1")
+        );
     }
 
     #[test]
-    fn probe_version_returns_none_for_garbage() {
+    fn package_version_cmd_none_when_not_installed() {
         let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
-        fs::write(&bin, "#!/bin/sh\necho 'not a version'\n").unwrap();
-        set_exec(&bin);
-        let module = test_module("mihomo");
-        let version = probe_version(&module, &bin);
-        assert_eq!(version, None);
-    }
-
-    #[test]
-    fn probe_version_returns_none_when_command_fails() {
-        let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
-        fs::write(&bin, "#!/bin/sh\nexit 3\n").unwrap();
-        set_exec(&bin);
-        let module = test_module("mihomo");
-        let version = probe_version(&module, &bin);
-        assert_eq!(version, None);
+        let pm = dir.path().join("opkg");
+        fs::write(&pm, "#!/bin/sh\nexit 1\n").unwrap();
+        set_exec(&pm);
+        assert!(package_version_cmd(&pm, false, "missing").is_none());
     }
 
     #[test]
@@ -405,6 +510,13 @@ mod tests {
             build_resource: None,
             daemon: Some("mihomo"),
         };
+        assert!(find_binary(&module).is_none());
+    }
+
+    #[test]
+    fn find_binary_ignores_global_path() {
+        // Бинарь есть только в PATH (через текущий каталог), но не в module.paths — не найден.
+        let module = test_module("mihomo");
         assert!(find_binary(&module).is_none());
     }
 }

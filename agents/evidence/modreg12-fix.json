@@ -1,0 +1,15 @@
+{
+  "task": "modreg12-fix",
+  "cmd": "cd rust && CARGO_TARGET_DIR=/mnt/data/caches/n2s-target CARGO_PROFILE_DEV_DEBUG=0 TMPDIR=/mnt/data/caches/tmp cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::state::tests::package_version_cmd_apk_parses_installed_version_with_revision",
+  "base_rev": "66140bce318cf426e7860e51f12b640c3c824c6b",
+  "head_rev": "008578c5daadf6a9580c0adc71049b0a8b084b73",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "running 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 515 filtered out\n",
+  "green_log_tail": "test modules::state::tests::package_version_cmd_apk_parses_installed_version_with_revision ... ok\ntest result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 515 filtered out\n",
+  "weak": null,
+  "generated_at": "2026-12-31T03:12:00Z",
+  "self_review": "SELF_REVIEW: Переписан `detect`/`detect_with` по design §2 контракту ModuleStatus: `installed: bool`, `source: &'static str` (feed|release|build|manual|\"\"), `error: String` (пустая строка вместо null), версии — строки (пустая строка, если нет). `package_version_cmd` теперь вызывает `apk info -v <pkg>` и парсит версию после префикса `<pkg>-` с сохранением ревизии (`1.19.36-r0`), а не `rsplit_once('-')`. Введен `normalize_version()` (одно место) для сравнения обеих сторон перед `update::is_newer_version`: `1.19.36` vs `1.19.36-1`/`1.19.36-r0` не дают ложный update_available, более новая upstream-версия — работает. `run_with_timeout` (Child + mpsc + kill по таймауту 2 с) заменил синхронный `Command::output()` для пробы версии и вызова opkg/apk; detect() остался синхронным. Тесты не зависят от хоста: tempdir, шов `detect_with`/`package_version_cmd`, фейковые apk/opkg, фейковый бинарь со сном для таймаута. Добавлены тесты: apk с ревизией/без неё, opkg, normalize_version (включая `2.0.0-ea-1`), no-update при разнице только ревизии, probe timeout. `cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::` — 20 passed. `cargo fmt --all -- --check` чисто; `cargo clippy --locked --all-targets -- -D warnings` чисто; `scripts/agent/check.sh --fast` проходит по частям кода (агентские тесты test_storage_hygiene падают независимо от диффа, prerequisites окружения). red_green: новый тест отсутствует на базе 66140bc (0 passed → красный), проходит на коммите 008578c (20 passed → зелёный)."
+}

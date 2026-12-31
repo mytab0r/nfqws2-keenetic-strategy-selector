@@ -634,7 +634,9 @@ def live_process_cwds() -> set[str]:
     return out
 
 def _wt_alive(path: str, cwds: set[str]) -> bool:
-    return any(c == path or c.startswith(path + os.sep) for c in cwds)
+    real = str(Path(path).resolve())
+    real_cwds = (str(Path(c).resolve()) for c in cwds)
+    return any(c == real or c.startswith(real + os.sep) for c in real_cwds)
 
 def _wt_dirty(path: str) -> bool:
     if not Path(path).is_dir():
@@ -649,10 +651,12 @@ def _commit_ts(sha: str) -> float:
         return 0.0
 
 def _in_worktree_roots(path: Path) -> bool:
+    # git worktree list отдаёт физические пути: сравниваем через resolve (TMPDIR может быть симлинком)
+    path = path.resolve()
     roots = [WORKTREES, REPO / ".claude" / "worktrees", T3_WORKTREES]
     for root in roots:
         try:
-            path.relative_to(root)
+            path.relative_to(root.resolve())
             return True
         except ValueError:
             continue
@@ -701,10 +705,10 @@ def prune_worktrees(dry: bool) -> list[str]:
     removed: list[str] = []
     for e in _worktree_entries():
         p = Path(e["path"])
-        if p == REPO or not _in_worktree_roots(p):
+        if p.resolve() == REPO.resolve() or not _in_worktree_roots(p):
             continue
         # каталоги слотов (slot-N) постоянные: в них живёт кэш сборки
-        if p.parent == WORKTREES and re.fullmatch(r"slot-\d+", p.name):
+        if p.resolve().parent == WORKTREES.resolve() and re.fullmatch(r"slot-\d+", p.name):
             continue
         reason = worktree_dead_reason(e, merged, cwds, now, merged_branches | pr_merged)
         if not reason:

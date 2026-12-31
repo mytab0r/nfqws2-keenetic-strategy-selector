@@ -17,7 +17,7 @@
       `absent|ready|disabled|update_available|unknown|error`.
       Проверка: юнит-тесты переходов состояний, парсинга версии и
       отсутствия версии (`unknown`), отсутствия бинаря (`absent`).
-- [ ] 1.3 Хранилище `<data>/modules.json` (флаг `enabled`, 0600, атомарная
+- [x] 1.3 Хранилище `<data>/modules.json` (флаг `enabled`, 0600, атомарная
       запись через tmp+rename) и `GET /api/modules` с полем `modules`
       (ключ `packages` сохранён для `MissingModule.tsx`).
       Проверка: юнит-тесты чтения/записи/отсутствующего файла;

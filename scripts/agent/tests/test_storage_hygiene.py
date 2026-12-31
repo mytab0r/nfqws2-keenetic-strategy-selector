@@ -148,12 +148,12 @@ class WorktreePruneTest(RepoCase):
         with mock.patch.object(aut, "live_process_cwds", lambda: cwds), \
              mock.patch.object(aut, "_merged_pr_heads", lambda: set()):
             removed = aut.prune_worktrees(dry=False)
-        self.assertIn(str(wt_merged), removed)
-        self.assertIn(str(old_path), removed)
-        self.assertIn(str(det_path), removed)
-        self.assertNotIn(str(fresh_path), removed)
-        self.assertNotIn(str(dirty), removed)
-        self.assertNotIn(str(live), removed)
+        self.assertIn(str(wt_merged.resolve()), removed)
+        self.assertIn(str(old_path.resolve()), removed)
+        self.assertIn(str(det_path.resolve()), removed)
+        self.assertNotIn(str(fresh_path.resolve()), removed)
+        self.assertNotIn(str(dirty.resolve()), removed)
+        self.assertNotIn(str(live.resolve()), removed)
         self.assertTrue(fresh_path.is_dir())
         self.assertTrue(dirty.is_dir())
         self.assertTrue(live.is_dir())
@@ -167,7 +167,7 @@ class WorktreePruneTest(RepoCase):
         with mock.patch.object(aut, "live_process_cwds", lambda: set()), \
              mock.patch.object(aut, "_merged_pr_heads", lambda: set()):
             removed = aut.prune_worktrees(dry=True)
-        self.assertIn(str(wt), removed)
+        self.assertIn(str(wt.resolve()), removed)
         self.assertTrue(wt.is_dir())
 
 

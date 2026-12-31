@@ -1,6 +1,7 @@
-use crate::http::{ApiJson, Shared};
+use crate::http::{ApiError, ApiJson, Shared};
 use axum::{
     extract::State,
+    http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
@@ -35,8 +36,49 @@ pub fn routes() -> Router<Shared> {
         .route("/api/system/install", post(install))
         .route("/api/modules", get(modules))
 }
-async fn modules() -> Json<Value> {
-    Json(json!({"packages":if cfg!(feature="compact") {&MODULES[..]} else {&[]}}))
+async fn modules(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
+    // detect() запускает внешние команды (opkg/apk) с таймаутом — не блокируем async-воркер.
+    let store = s.store.clone();
+    let items = tokio::task::spawn_blocking(move || -> io::Result<Vec<Value>> {
+        let enabled_all = crate::modules::storage::all_enabled(&store)?;
+        Ok(crate::modules::REGISTRY
+            .iter()
+            .map(|module| {
+                let enabled = enabled_all.get(module.id).copied().unwrap_or(true);
+                let status = crate::modules::state::detect(module, enabled, None);
+                json!({
+                    "id": status.id,
+                    "title": status.title,
+                    "kind": match status.kind {
+                        crate::modules::registry::ModuleKind::Binary => "binary",
+                        crate::modules::registry::ModuleKind::Package => "package",
+                    },
+                    "installed": status.installed,
+                    "version": status.version,
+                    "available_version": status.available_version,
+                    "source": status.source,
+                    "enabled": status.enabled,
+                    "state": match status.state {
+                        crate::modules::state::ModuleState::Absent => "absent",
+                        crate::modules::state::ModuleState::Ready => "ready",
+                        crate::modules::state::ModuleState::Disabled => "disabled",
+                        crate::modules::state::ModuleState::UpdateAvailable => "update_available",
+                        crate::modules::state::ModuleState::Unknown => "unknown",
+                        crate::modules::state::ModuleState::Error => "error",
+                    },
+                    "error": status.error,
+                })
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // `packages` сохранён: читает frontend/src/components/ui/MissingModule.tsx.
+    Ok(Json(json!({
+        "modules": items,
+        "packages": if cfg!(feature = "compact") { &MODULES[..] } else { &[] },
+    })))
 }
 #[derive(Deserialize)]
 struct Package {
@@ -242,6 +284,36 @@ async fn install(State(s): State<Shared>, ApiJson(p): ApiJson<Package>) -> Json<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use nfqws2_config::Config;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn modules_endpoint_lists_registry_and_keeps_packages_key() {
+        let root = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            data_dir: root.path().display().to_string(),
+            ..Config::from_resolver(&Resolver::new_at(root.path()))
+        };
+        let app = crate::http::router(crate::http::AppState::open(cfg, root.path(), true).unwrap());
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/modules")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(res.into_body(), 1 << 20).await.unwrap()).unwrap();
+        let modules = body["modules"].as_array().expect("modules array");
+        assert!(modules.iter().any(|m| m["id"] == "mihomo"));
+        assert!(body["packages"].is_array());
+    }
+
     #[test]
     fn native_package_database_takes_precedence_over_entware() {
         let dir = tempfile::tempdir().unwrap();

@@ -68,10 +68,11 @@ MIHOMO_ASSET = {
 MIHOMO_SHA256 = {
     "aarch64": "12cbf5bb870769a50ca876c75220569ccb415e2aac1c2a0c23c289a1a5c778f5",
     # Upstream armv7 is a static Go EABI5 binary without EF_ARM_ABI_FLOAT_HARD;
-    # check_elf(static=True) rejects it, so armv7 stays unpinned (build fails loud).
+    # check_elf(static=True) rejects it, so armv7 is unsupported and unpinned.
     "armv7": "",
     "mipsel": "263da66adc5fba943d82f98db3c4636d4192bb44680808a7935e16cd1dfbee0d",
 }
+MIHOMO_UNSUPPORTED = {"armv7"}
 
 
 def awgtun_arch(arch):
@@ -305,6 +306,8 @@ def build(args):
             mihomo_key = awgtun_arch(args.arch)
             if mihomo_key is None:
                 raise ValueError(f"unsupported mihomo architecture {args.arch}")
+            if mihomo_key in MIHOMO_UNSUPPORTED:
+                raise ValueError(f"unsupported mihomo architecture {args.arch} ({mihomo_key})")
             want = MIHOMO_SHA256[mihomo_key]
             if not want:
                 raise ValueError(

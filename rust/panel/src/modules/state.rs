@@ -124,6 +124,18 @@ fn package_version(module: &Module) -> Option<String> {
 /// Порядок вычисления: absent → disabled → error → unknown → ready/update_available.
 #[allow(dead_code)] // потребитель: HTTP handler (задача 1.3)
 pub fn detect(module: &Module, enabled: bool, available_version: Option<&str>) -> ModuleStatus {
+    detect_with(module, enabled, available_version, probe_version)
+}
+
+/// Детект со швом на пробу версии (для юнит-тестов — не запускать реальный
+/// бинарь). `probe` принимает `(&module, &bin_path)` и возвращает версию.
+#[allow(dead_code)] // потребитель: HTTP handler (задача 1.3)
+pub fn detect_with(
+    module: &Module,
+    enabled: bool,
+    available_version: Option<&str>,
+    probe: impl Fn(&Module, &Path) -> Option<String>,
+) -> ModuleStatus {
     // 1. Ищем бинарь
     let (bin_path, bin_source) = match find_binary(module) {
         Some(found) => found,
@@ -191,8 +203,8 @@ pub fn detect(module: &Module, enabled: bool, available_version: Option<&str>) -
         };
     }
 
-    // 4. Проба версии бинаря, затем версия фид-пакета.
-    let version = probe_version(module, &bin_path).or_else(|| package_version(module));
+    // 4. Проба версии бинаря (через шов), затем версия фид-пакета.
+    let version = probe(module, &bin_path).or_else(|| package_version(module));
     let version = match version {
         Some(v) => v,
         None => {
@@ -306,129 +318,120 @@ mod tests {
     }
 
     #[test]
-    fn detect_unknown_when_elf_but_version_unparseable() {
+    fn detect_unknown_when_elf_but_version_none() {
         let dir = tempdir().unwrap();
         let bin = dir.path().join("mihomo");
-        let mut ident = [0u8; 20];
-        ident[..4].copy_from_slice(b"\x7fELF");
-        ident[4] = 2;
-        ident[5] = 1;
-        if cfg!(target_arch = "x86_64") {
-            ident[18..20].copy_from_slice(&62u16.to_le_bytes());
-        }
-        fs::write(&bin, ident).unwrap();
+        write_elf_ident_for_host(&bin);
         set_exec(&bin);
         let mut module = test_module("mihomo");
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
         module.paths = paths;
-        let status = detect(&module, true, None);
+        // Проба возвращает None — версия не определена.
+        let status = detect_with(&module, true, None, |_, _| None);
         assert_eq!(status.state, ModuleState::Unknown);
     }
 
-    /// Собирает минимальный запускаемый статический x86_64 ELF, который на stdout
-    /// печатает `output` и завершается с кодом 0. Layout: ELF-заголовок (64) +
-    /// один PHDR PT_LOAD (56) + код. Файловое смещение == vaddr (p_offset =
-    /// p_vaddr = 120), точка входа = 120. Используется вместо реального
-    /// бинарника, чтобы тесты `ready`/`update_available` не полагались на PATH
-    /// и на наличие mihomo в окружении.
-    #[cfg(target_arch = "x86_64")]
-    fn write_x86_64_echo_elf(path: &Path, output: &str) {
-        let out = output.as_bytes();
-        // .text: write(1, msg, len); exit(0)
-        let mut code: Vec<u8> = Vec::new();
-        code.extend_from_slice(&[0x48, 0xc7, 0xc0, 1, 0, 0, 0]); // 0..7  mov rax,1
-        code.extend_from_slice(&[0x48, 0xc7, 0xc7, 1, 0, 0, 0]); // 7..14 mov rdi,1
-        code.extend_from_slice(&[0x48, 0x8d, 0x35, 0, 0, 0, 0]); // 14..21 lea rsi,[rip+disp] (disp patched below)
-        code.extend_from_slice(&[0x48, 0xc7, 0xc2, 0, 0, 0, 0]); // 21..28 mov rdx,len (len patched below)
-        code.extend_from_slice(&[0x0f, 0x05]); // 28..30 syscall
-        code.extend_from_slice(&[0x48, 0xc7, 0xc0, 0x3c, 0, 0, 0]); // 30..37 mov rax,60
-        code.extend_from_slice(&[0x48, 0x31, 0xff]); // 37..39 xor rdi,rdi
-        code.extend_from_slice(&[0x0f, 0x05]); // 39..41 syscall
-        let msg_offset = code.len(); // 41
-        code.extend_from_slice(out);
-
-        const CODE_OFF: u64 = 120; // 64 (elf header) + 56 (phdr)
-        const ENTRY: u64 = CODE_OFF;
-        let lea_next = ENTRY + 14 + 7; // vaddr сразу после lea
-        let msg_addr = ENTRY + msg_offset as u64;
-        let disp = (msg_addr as i64) - (lea_next as i64);
-        code[17..21].copy_from_slice(&disp.to_le_bytes()[..4]);
-        let len = out.len() as u32;
-        code[24..28].copy_from_slice(&len.to_le_bytes());
-
-        // ELF64 header (64 bytes)
-        let mut file = Vec::new();
-        file.extend_from_slice(b"\x7fELF"); // 0..3 magic
-        file.push(2); // 4  ELFCLASS64
-        file.push(1); // 5  ELFDATA2LSB
-        file.push(1); // 6  EV_CURRENT
-        file.push(0); // 7  ELFOSABI_NONE
-        file.extend_from_slice(&[0u8; 8]); // 8..15 pad
-        file.extend_from_slice(&2u16.to_le_bytes()); // 16..17 e_type ET_EXEC
-        file.extend_from_slice(&62u16.to_le_bytes()); // 18..19 e_machine EM_X86_64
-        file.extend_from_slice(&1u32.to_le_bytes()); // 20..23 e_version
-        file.extend_from_slice(&ENTRY.to_le_bytes()); // 24..31 e_entry
-        file.extend_from_slice(&64u64.to_le_bytes()); // 32..39 e_phoff
-        file.extend_from_slice(&0u64.to_le_bytes()); // 40..47 e_shoff
-        file.extend_from_slice(&0u32.to_le_bytes()); // 48..51 e_flags
-        file.extend_from_slice(&64u16.to_le_bytes()); // 52..53 e_ehsize
-        file.extend_from_slice(&56u16.to_le_bytes()); // 54..55 e_phentsize
-        file.extend_from_slice(&1u16.to_le_bytes()); // 56..57 e_phnum
-        file.extend_from_slice(&0u16.to_le_bytes()); // 58..59 e_shentsize
-        file.extend_from_slice(&0u16.to_le_bytes()); // 60..61 e_shnum
-        file.extend_from_slice(&0u16.to_le_bytes()); // 62..63 e_shstrndx
-        debug_assert_eq!(file.len(), 64);
-
-        // Program header PT_LOAD (R|X), 56 bytes, at offset 64
-        file.extend_from_slice(&1u32.to_le_bytes()); // p_type PT_LOAD
-        file.extend_from_slice(&5u32.to_le_bytes()); // p_flags PF_R|PF_X
-        file.extend_from_slice(&CODE_OFF.to_le_bytes()); // p_offset
-        file.extend_from_slice(&ENTRY.to_le_bytes()); // p_vaddr
-        file.extend_from_slice(&ENTRY.to_le_bytes()); // p_paddr
-        file.extend_from_slice(&(code.len() as u64).to_le_bytes()); // p_filesz
-        file.extend_from_slice(&(code.len() as u64).to_le_bytes()); // p_memsz
-        file.extend_from_slice(&0x1000u64.to_le_bytes()); // p_align
-        debug_assert_eq!(file.len(), 64 + 56);
-
-        file.extend_from_slice(&code);
-        fs::write(path, &file).unwrap();
-        set_exec(path);
-    }
-
-    #[cfg(target_arch = "x86_64")]
     #[test]
     fn detect_ready_when_version_matches_available() {
         let dir = tempdir().unwrap();
         let bin = dir.path().join("mihomo");
-        write_x86_64_echo_elf(&bin, "Mihomo Meta v1.19.36 linux mipsle");
-        let ident = read_elf_ident(&bin).unwrap();
-        assert!(crate::release_assets::check_elf(&ident).is_ok());
+        write_elf_ident_for_host(&bin);
+        set_exec(&bin);
         let mut module = test_module("mihomo");
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
         module.paths = paths;
-        let status = detect(&module, true, Some("1.19.36"));
+        // Фейковая проба возвращает версию без запуска бинарника.
+        let status = detect_with(&module, true, Some("1.19.36"), |_, _| {
+            Some("1.19.36".to_string())
+        });
         assert_eq!(status.state, ModuleState::Ready);
         assert_eq!(status.version.as_deref(), Some("1.19.36"));
     }
 
-    #[cfg(target_arch = "x86_64")]
     #[test]
     fn detect_update_available_when_feed_newer() {
         let dir = tempdir().unwrap();
         let bin = dir.path().join("mihomo");
-        write_x86_64_echo_elf(&bin, "Mihomo Meta v1.19.0 linux mipsle");
+        write_elf_ident_for_host(&bin);
+        set_exec(&bin);
         let mut module = test_module("mihomo");
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
         module.paths = paths;
-        let status = detect(&module, true, Some("1.20.0"));
+        let status = detect_with(&module, true, Some("1.20.0"), |_, _| {
+            Some("1.19.0".to_string())
+        });
         assert_eq!(status.state, ModuleState::UpdateAvailable);
         assert_eq!(status.version.as_deref(), Some("1.19.0"));
+    }
+
+    /// Пишет валидный 20-байтовый ELF-ident для текущей архитектуры хоста,
+    /// достаточный для прохождения `check_elf`. Файл не запускается — проба
+    /// версии подменяется швом в `detect_with`.
+    #[cfg(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "arm",
+        target_arch = "mips"
+    ))]
+    fn write_elf_ident_for_host(path: &Path) {
+        use std::io::Write;
+        let arch = match std::env::consts::ARCH {
+            "x86_64" => 62u16,
+            "aarch64" => 183,
+            "arm" => 40,
+            "mips" => 8,
+            _ => 0,
+        };
+        let (class, data) = if cfg!(target_pointer_width = "64") {
+            (
+                2u8,
+                if cfg!(target_endian = "little") {
+                    1u8
+                } else {
+                    2u8
+                },
+            )
+        } else {
+            (
+                1u8,
+                if cfg!(target_endian = "little") {
+                    1u8
+                } else {
+                    2u8
+                },
+            )
+        };
+        let mut ident = [0u8; 20];
+        ident[..4].copy_from_slice(b"\x7fELF");
+        ident[4] = class;
+        ident[5] = data;
+        ident[6] = 1; // EV_CURRENT
+        let machine = if cfg!(target_endian = "little") {
+            arch.to_le_bytes()
+        } else {
+            arch.to_be_bytes()
+        };
+        ident[18..20].copy_from_slice(&machine);
+        let mut file = std::fs::File::create(path).unwrap();
+        file.write_all(&ident).unwrap();
+    }
+
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "arm",
+        target_arch = "mips"
+    )))]
+    fn write_elf_ident_for_host(path: &Path) {
+        // Неподдерживаемая архитектура хоста: пишем не-ELF, чтобы check_elf
+        // отверг файл (тест ready/update_available не относится к этой платформе).
+        std::fs::write(path, b"not-elf").unwrap();
     }
 
     #[test]

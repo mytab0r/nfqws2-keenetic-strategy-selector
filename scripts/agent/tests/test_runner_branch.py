@@ -160,5 +160,13 @@ class DetachOrderingTest(unittest.TestCase):
         self.assertNotIn('"--detach", "origin/n2s"', main_src[:gate])
 
 
+
+
+class PrCreateRaceTest(unittest.TestCase):
+    def test_existing_pr_returns_2_not_escalation(self):
+        src = (Path(__file__).resolve().parents[1] / "runner.py").read_text()
+        self.assertIn('existing = sh(["gh", "pr", "list", "--head", branch', src)
+        self.assertIn('reason="pr_exists"', src)
+
 if __name__ == "__main__":
     unittest.main()

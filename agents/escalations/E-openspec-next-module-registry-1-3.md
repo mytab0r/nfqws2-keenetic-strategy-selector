@@ -1,10 +1,14 @@
 # E-openspec-next-module-registry-1-3: автоматический прогон не прошёл проверку
 
-- **STATUS:** OPEN            <!-- OPEN | RESOLVED | REJECTED -->
+- **STATUS:** RESOLVED        <!-- OPEN | RESOLVED | REJECTED -->
 - **Дата:** 2026-12-31
 - **Кто поднял:** runner/verifier
 - **Связанная задача:** agents/tasks/openspec-next-module-registry-1-3.md
 - **Какое решение пересмотреть:** agents/memory/decisions/NNNN-*.md | openspec/... | агент, выдавший пакет
+
+## Решение
+
+RESOLVED 2026-12-31: PR #538 смержен (9b91139); гонка `gh pr create` исправлена в раннере.
 
 ## Что не сошлось
 

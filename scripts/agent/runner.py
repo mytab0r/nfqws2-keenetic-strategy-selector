@@ -39,11 +39,14 @@ def sh(cmd: list[str], cwd: Path | None = None, timeout: int = 600, check: bool 
 
 
 def cargo_env() -> dict:
-    """Окружение для cargo из раннера: общий target-каталог, неотладочная сборка,
-    tmp на /mnt/data  # machine-scan: allow. Не перетирает уже заданные переменные (caller/cl check.sh
-    могут своё задать)."""
+    """Окружение для cargo из раннера: target-каталог этого worktree, неотладочная сборка,
+    tmp на /mnt/data  # machine-scan: allow."""
+    import hashlib
+    base = os.environ.get("N2S_CARGO_CACHE") or "/mnt/data/caches/n2s-target"  # machine-scan: allow
+    target = f"{base}/wt-{hashlib.sha1(str(ROOT).encode()).hexdigest()[:10]}"
     return {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR") or "/mnt/data/caches/n2s-target",  # machine-scan: allow
+        "N2S_CARGO_CACHE": base,
+        "CARGO_TARGET_DIR": target,
         "CARGO_PROFILE_DEV_DEBUG": os.environ.get("CARGO_PROFILE_DEV_DEBUG") or "0",
         "TMPDIR": os.environ.get("TMPDIR") or "/mnt/data/caches/tmp",  # machine-scan: allow
     }
@@ -118,7 +121,8 @@ def build_prompt(packet: str, continuing: bool = False, branch: str = "") -> str
     parts.append(
         "## Напоминание перед ответом\n"
         "Последние строки ответа обязательно: `TEST_CMD: <команда>`, `FILES: ...`, `LESSON: ...`, "
-        "`SELF_REVIEW: ...` — без `TEST_CMD` PR не откроется.")
+        "`SELF_REVIEW: ...` — без `TEST_CMD` PR не откроется. "
+        "В `TEST_CMD` не пиши `CARGO_TARGET_DIR=` — раннер задаёт свой target-каталог.")
     return "\n\n".join(parts)
 
 
@@ -291,7 +295,9 @@ def extract_test_cmd(*texts: str) -> str:
             pass
         m = TEST_CMD_RE.search(t or "")
         if m:
-            return m.group(1).strip().strip('`').strip()
+            cmd = m.group(1).strip().strip('`').strip()
+            # target-каталог выставляет раннер (свой на путь worktree)
+            return re.sub(r"\bCARGO_TARGET_DIR=\S+\s*", "", cmd)
     return ""
 
 
@@ -406,6 +412,13 @@ def cmd_run(args: argparse.Namespace) -> int:
         else:
             sh(["git", "fetch", "-q", "origin", branch], check=True)
             sh(["git", "switch", "-q", "-c", branch, "FETCH_HEAD"], check=True)
+        # ветка могла отстать от origin/n2s (гейт/промпт/CI в базе уже новее)
+        m = sh(["git", "merge", "--no-edit", "-m", f"merge: origin/n2s -> {branch}", "origin/n2s"])
+        if m.returncode == 0:
+            print("ветка подтянута к origin/n2s")
+        else:
+            sh(["git", "merge", "--abort"])
+            print("origin/n2s не смержился с веткой — продолжаю как есть", file=sys.stderr)
     else:
         r = sh(["git", "switch", "-c", branch], check=True)
         print(r.stdout.strip())

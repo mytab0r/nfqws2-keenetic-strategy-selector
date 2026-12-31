@@ -65,6 +65,7 @@ BRANCH_TTL_DAYS = int(os.environ.get("N2S_BRANCH_TTL_DAYS", "14"))
 SALVAGE_TTL_DAYS = int(os.environ.get("N2S_SALVAGE_TTL_DAYS", "3"))
 CARGO_TARGET_DIRS = [Path(os.environ.get("N2S_CARGO_CACHE", "/mnt/data/caches/n2s-target"))]  # machine-scan: allow
 CARGO_TARGET_MAX_GB = float(os.environ.get("N2S_CARGO_TARGET_MAX_GB", "60"))
+CARGO_TARGET_AGE_DAYS = int(os.environ.get("N2S_CARGO_TARGET_AGE_DAYS", "7"))  # machine-scan: allow
 TMP_TTL_DAYS = int(os.environ.get("N2S_TMP_TTL_DAYS", "3"))
 TMP_PURGE_DIRS = [Path(os.environ.get("N2S_TMP_CACHE", "/mnt/data/caches/tmp"))]  # machine-scan: allow
 TMP_PURGE_TREES = [Path(os.environ.get("N2S_ACCEPT_DIR", "/mnt/data/n2s-lab/agent-accept"))]  # machine-scan: allow
@@ -839,23 +840,68 @@ def _worktree_target_dirs() -> list[Path]:
     return out
 
 
+def _remove_tree(path: Path, dry: bool = False) -> None:
+    """Удаляет файл/дерево, игнорируя занятость и ошибки прав — не падать."""
+    if dry:
+        return
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _prune_shared_cache(d: Path, dry: bool) -> None:
+    """Общий кэш не обнулять: инкрементное целиком, старые файлы — по возрасту.
+
+    одна проходка достаточно; cargo clean общего кэша не вызывается даже если
+    после чистки размер всё ещё выше лимита (холодная сборка слота дешевле,
+    чем потеря всего кэша).
+    """
+    for prof in ("debug", "release"):
+        inc = d / prof / "incremental"
+        if inc.is_dir():
+            _remove_tree(inc, dry)
+    now = time.time()
+    for prof in ("debug", "release"):
+        for name in ("deps", "build", ".fingerprint"):
+            p = d / prof / name
+            if not p.exists():
+                continue
+            for child in p.iterdir():
+                try:
+                    age_d = (now - child.stat().st_mtime) / 86400
+                except OSError:
+                    continue
+                if age_d > CARGO_TARGET_AGE_DAYS:
+                    _remove_tree(child, dry)
+    gb = _dir_size_gb(d)
+    if gb > CARGO_TARGET_MAX_GB:
+        say(f"prune-caches: {d} {gb:.1f} GB > {CARGO_TARGET_MAX_GB} GB после чистки по возрасту — cargo clean не вызываю")
+
+
 def prune_caches(dry: bool = False) -> list[str]:
-    """Ограничивает cargo target-каталоги лимитом (cargo clean) и чистит старый tmp."""
+    """Ограничивает общий cargo-кэш по возрасту и удаляет локальные target целиком."""
     freed: list[str] = []
-    # общий target (check.sh/CI) + забытый локальный target/ в рабочей копии
-    for d in [*CARGO_TARGET_DIRS, REPO / "target", *_worktree_target_dirs()]:
+    # общий кэш (check.sh/CI) — чистка по возрасту, никогда cargo clean целиком
+    for d in CARGO_TARGET_DIRS:
         if not d.is_dir():
             continue
-        gb = _dir_size_gb(d)
-        if gb <= CARGO_TARGET_MAX_GB:
+        if _dir_size_gb(d) <= CARGO_TARGET_MAX_GB:
             continue
-        say(f"prune-caches: {d} {gb:.1f} GB > {CARGO_TARGET_MAX_GB} GB → cargo clean")
+        say(f"prune-caches: {d} {_dir_size_gb(d):.1f} GB > {CARGO_TARGET_MAX_GB} GB → чистка по возрасту")
         if not dry:
-            manifest = REPO / "rust" / "Cargo.toml"
-            r = sh(["cargo", "clean", "--manifest-path", str(manifest), "--target-dir", str(d)], timeout=1800)
-            if r.returncode != 0:
-                shutil.rmtree(d, ignore_errors=True)
-                d.mkdir(parents=True, exist_ok=True)
+            _prune_shared_cache(d, dry)
+        freed.append(str(d))
+    # локальные target в worktree и корне репо — не нужны, общий кэш есть.
+    for d in [REPO / "target", *_worktree_target_dirs()]:
+        if not d.is_dir():
+            continue
+        say(f"prune-caches: {d} → удаляю целиком")
+        if not dry:
+            _remove_tree(d, dry)
         freed.append(str(d))
     now = time.time()
     for d in TMP_PURGE_DIRS:

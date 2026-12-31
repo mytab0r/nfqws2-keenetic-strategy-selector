@@ -593,3 +593,9 @@
 - **Правило:** для mips (`-Zbuild-std`) ремапить sysroot (`--remap-path-prefix=<sysroot>=/rustc`); пины снимать с реальных фид-сборок (все архитектуры, оба toolchain mipsel, тот же профиль LTO); при изменении `rust/awg-engine` обновлять пины в том же PR (гейт C23), а job `compact.yml awg-engine` сверяет хэши с пинами на каждом PR.
 - **Проверка:** локальные сборки `n2s-awg-engine` под muslsf-gcc (`d6ffc0c0…`) и zig cc (`beec6922…`), aarch64 (`71959c2d…`), armv7 (`2c9a9806…`) совпадают с `AWG_ENGINE_SHA256`; `python3 -m unittest discover -s scripts/agent/tests -p 'test_hygiene_awg_pins.py'` и `scripts/agent/check.sh --fast` зелёные.
 
+
+## L-048 Общий путь установки модулей проверяет static ELF, а не только ident
+- **Область:** modules, install, release
+- **Наблюдение:** вынос `awg_profiles/install.rs::unpack` в `modules::install` с `check_elf` + `static` (аналог `scripts/rust_release_elf.py`) потребовал читать заголовки программы ELF: `ET_EXEC`/`ET_DYN`, отсутствие `PT_INTERP`, наличие `PT_LOAD`. Старые тестовые фикстуры-«blob» из одного ident перестали проходить — их надо собирать с одним `PT_LOAD`.
+- **Правило:** тестовая ELF-фикстура обязана иметь полный минимальный заголовок и таблицу program headers под архитектуру хоста; проверка static ELF — часть общего `modules::install`, а `awg_profiles/install.rs` переиспользует `unpack_archive`, а не держит копию.
+- **Проверка:** `cargo test --locked -p nfqws2-strategy modules::install` и `awg_profiles::install` зелёные; `scripts/agent/check.sh --fast`.

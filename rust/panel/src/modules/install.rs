@@ -2,13 +2,21 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io;
+use std::io::{self, BufReader, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use flate2::read::MultiGzDecoder;
+use sha2::{Digest, Sha256};
+use tempfile::NamedTempFile;
+
 use crate::modules::registry::Module;
 use crate::packages;
+use crate::release_assets::{bad, checksum, download, manifest};
+
+pub(crate) const BINARY_LIMIT: u64 = 64 << 20;
+const ARCHIVE_LIMIT: u64 = BINARY_LIMIT + (1 << 20);
 
 const FEED_UPDATE_TIMEOUT: Duration = Duration::from_secs(65);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
@@ -130,6 +138,286 @@ pub(crate) async fn install_feed(
     }
 }
 
+/// Проверяет staged-файл (static ELF, права 0755) и атомарно переносит в `dst`.
+fn persist_checked(mut staged: NamedTempFile, len: u64, dst: &Path) -> io::Result<()> {
+    if !(64..=BINARY_LIMIT).contains(&len) {
+        return Err(bad("неверный размер бинаря"));
+    }
+    crate::release_assets::check_static_elf(staged.as_file_mut(), len)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        staged
+            .as_file()
+            .set_permissions(fs::Permissions::from_mode(0o755))?;
+    }
+    staged.as_file().sync_all()?;
+    let dir = dst.parent().ok_or_else(|| bad("нет каталога установки"))?;
+    staged.persist(dst)?;
+    #[cfg(unix)]
+    fs::File::open(dir)?.sync_all()?;
+    Ok(())
+}
+
+/// Распаковывает `.tar.gz` с ровно одним файлом `name`: SHA256 архива,
+/// лимит 64 МБ, static ELF, атомарная замена `dst`.
+pub(crate) fn unpack_archive(
+    mut archive: fs::File,
+    digest: [u8; 32],
+    dst: &Path,
+    name: &str,
+) -> io::Result<()> {
+    let mut hash = Sha256::new();
+    let mut buffer = [0u8; 16_384];
+    loop {
+        let count = archive.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        hash.update(&buffer[..count]);
+    }
+    let actual: [u8; 32] = hash.finalize().into();
+    if actual != digest {
+        return Err(bad("не совпадает SHA256 архива"));
+    }
+    archive.rewind()?;
+    let dir = dst.parent().ok_or_else(|| bad("нет каталога установки"))?;
+    let mut staged = NamedTempFile::new_in(dir)?;
+    let mut tar =
+        tar::Archive::new(MultiGzDecoder::new(BufReader::new(archive)).take(ARCHIVE_LIMIT + 1));
+    let mut found = false;
+    for entry in tar.entries()? {
+        let mut entry = entry?;
+        let path = entry.path()?;
+        let path = path.strip_prefix(".").unwrap_or(&path);
+        if path != Path::new(name) || !entry.header().entry_type().is_file() || found {
+            return Err(bad("неожиданный файл в архиве"));
+        }
+        let size = entry.size();
+        if !(64..=BINARY_LIMIT).contains(&size) || io::copy(&mut entry, &mut staged)? != size {
+            return Err(bad("неверный размер бинаря"));
+        }
+        found = true;
+    }
+    let mut decoded = tar.into_inner();
+    io::copy(&mut decoded, &mut io::sink())?;
+    if !found || decoded.limit() == 0 {
+        return Err(bad("архив пуст или слишком велик"));
+    }
+    let len = staged.as_file().metadata()?.len();
+    persist_checked(staged, len, dst)
+}
+
+/// Устанавливает одиночный файл: SHA256 файла, лимит 64 МБ, static ELF,
+/// атомарная замена `dst`.
+pub(crate) fn install_file(mut source: fs::File, digest: [u8; 32], dst: &Path) -> io::Result<()> {
+    let dir = dst.parent().ok_or_else(|| bad("нет каталога установки"))?;
+    let mut staged = NamedTempFile::new_in(dir)?;
+    let mut hash = Sha256::new();
+    let mut buffer = [0u8; 16_384];
+    let mut total: u64 = 0;
+    loop {
+        let count = source.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        total += count as u64;
+        if total > BINARY_LIMIT {
+            return Err(bad("превышен размер бинаря"));
+        }
+        hash.update(&buffer[..count]);
+        staged.write_all(&buffer[..count])?;
+    }
+    let actual: [u8; 32] = hash.finalize().into();
+    if actual != digest {
+        return Err(bad("не совпадает SHA256 файла"));
+    }
+    persist_checked(staged, total, dst)
+}
+
+/// Выбор источника установки: явный `feed|build|release` или первый
+/// доступный по порядку `feed → build → release`.
+pub(crate) fn select_source(
+    module: &Module,
+    module_dir: &Path,
+    requested: Option<&str>,
+) -> Result<&'static str, String> {
+    let available = |source: &str| match source {
+        "feed" => module.feed_package.is_some(),
+        "build" => module
+            .build_resource
+            .is_some_and(|resource| module_dir.join(resource).is_file()),
+        "release" => module.release_asset.is_some(),
+        _ => false,
+    };
+    if let Some(source) = requested {
+        if !matches!(source, "feed" | "build" | "release") {
+            return Err(format!("неизвестный источник `{source}`"));
+        }
+        if !available(source) {
+            return Err(format!(
+                "источник `{source}` недоступен для модуля `{}`",
+                module.id
+            ));
+        }
+        return Ok(match source {
+            "feed" => "feed",
+            "build" => "build",
+            _ => "release",
+        });
+    }
+    ["feed", "build", "release"]
+        .into_iter()
+        .find(|source| available(source))
+        .ok_or_else(|| format!("нет доступного источника установки для `{}`", module.id))
+}
+
+/// Целевой путь бинаря модуля — первый существующий каталог из `paths`.
+pub(crate) fn target_path(module: &Module) -> Result<PathBuf, String> {
+    let name = module
+        .binary
+        .ok_or_else(|| format!("у модуля `{}` нет бинаря", module.id))?;
+    module
+        .paths
+        .iter()
+        .map(|dir| Path::new(dir).join(name))
+        .find(|path| path.parent().is_some_and(Path::is_dir))
+        .ok_or_else(|| format!("нет доверенного каталога для установки `{name}`"))
+}
+
+/// Ставит модуль из ресурсов сборки (`assets::module_dir()`): файл ресурса
+/// и `SHA256SUMS` рядом, проверка SHA256 и static ELF.
+pub(crate) fn install_build(
+    module: &Module,
+    module_dir: &Path,
+    dst: &Path,
+) -> Result<String, String> {
+    let resource = module
+        .build_resource
+        .ok_or_else(|| format!("у модуля `{}` нет ресурса сборки", module.id))?;
+    let sums = fs::read(module_dir.join("SHA256SUMS"))
+        .map_err(|e| format!("нет SHA256SUMS ресурсов сборки: {e}"))?;
+    let digest = checksum(&sums, resource).map_err(|e| e.to_string())?;
+    let source = fs::File::open(module_dir.join(resource))
+        .map_err(|e| format!("нет ресурса сборки `{resource}`: {e}"))?;
+    let name = module.binary.unwrap_or_default();
+    let result = if resource.ends_with(".tar.gz") {
+        unpack_archive(source, digest, dst, name)
+    } else {
+        install_file(source, digest, dst)
+    };
+    result.map_err(|e| e.to_string())?;
+    Ok(format!(
+        "установлен модуль `{}` из ресурсов сборки",
+        module.id
+    ))
+}
+
+/// Ставит модуль из GitHub Release: `SHA256SUMS`, загрузка с лимитом,
+/// `.tar.gz` через `unpack_archive`, иначе `install_file`.
+pub(crate) async fn install_release(
+    module: &Module,
+    repo: &str,
+    dst: &Path,
+) -> Result<String, String> {
+    let template = module
+        .release_asset
+        .ok_or_else(|| format!("у модуля `{}` нет релизного артефакта", module.id))?;
+    let arch = crate::release_assets::arch().map_err(|e| e.to_string())?;
+    let asset = template.replace("{arch}", arch);
+    let manifest = manifest(repo).await.map_err(|e| e.to_string())?;
+    let tag = crate::release_assets::asset_tag(&manifest, &asset).map_err(|e| e.to_string())?;
+    let base = format!("https://github.com/{repo}/releases/download/{tag}");
+    let mut sums = Vec::new();
+    download(&format!("{base}/SHA256SUMS"), &mut sums, 1 << 20, 15)
+        .await
+        .map_err(|e| e.to_string())?;
+    let digest = checksum(&sums, &asset).map_err(|e| e.to_string())?;
+    let dir = dst
+        .parent()
+        .ok_or_else(|| bad("нет каталога установки").to_string())?;
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let archive = tempfile::tempfile_in(dir).map_err(|e| e.to_string())?;
+    let mut out = tokio::fs::File::from_std(archive);
+    let is_archive = asset.ends_with(".tar.gz");
+    let limit = if is_archive {
+        ARCHIVE_LIMIT
+    } else {
+        BINARY_LIMIT
+    };
+    download(&format!("{base}/{asset}"), &mut out, limit, 180)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut file = out.into_std().await;
+    file.rewind().map_err(|e| e.to_string())?;
+    let dst = dst.to_path_buf();
+    let name = module.binary.unwrap_or_default().to_string();
+    tokio::task::spawn_blocking(move || {
+        if is_archive {
+            unpack_archive(file, digest, &dst, &name)
+        } else {
+            install_file(file, digest, &dst)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "установлен модуль `{}` из выпуска {tag}",
+        module.id
+    ))
+}
+
+/// Минимальный корректный static ELF под архитектуру хоста (для тестов).
+#[cfg(test)]
+pub(crate) fn test_static_elf() -> Vec<u8> {
+    let wide = cfg!(target_pointer_width = "64");
+    let le = cfg!(target_endian = "little");
+    let machine: u16 = match std::env::consts::ARCH {
+        "x86_64" => 62,
+        "aarch64" => 183,
+        "arm" => 40,
+        "mips" => 8,
+        _ => 0,
+    };
+    let (header_len, phdr_len) = if wide { (64, 56) } else { (52, 32) };
+    let mut data = vec![0u8; header_len + phdr_len + 8];
+    data[..4].copy_from_slice(b"\x7fELF");
+    data[4] = if wide { 2 } else { 1 };
+    data[5] = if le { 1 } else { 2 };
+    data[6] = 1;
+    let put = |data: &mut [u8], off: usize, bytes: &[u8]| {
+        let ordered: Vec<u8> = if le {
+            bytes.to_vec()
+        } else {
+            bytes.iter().rev().copied().collect()
+        };
+        data[off..off + ordered.len()].copy_from_slice(&ordered);
+    };
+    put(&mut data, 16, &2u16.to_le_bytes()); // ET_EXEC
+    put(&mut data, 18, &machine.to_ne_bytes());
+    put(&mut data, 20, &1u32.to_le_bytes());
+    let phoff = header_len as u64;
+    let phoff_bytes = phoff.to_le_bytes();
+    put(
+        &mut data,
+        if wide { 32 } else { 28 },
+        if wide {
+            &phoff_bytes[..8]
+        } else {
+            &phoff_bytes[..4]
+        },
+    );
+    put(
+        &mut data,
+        if wide { 54 } else { 42 },
+        &(phdr_len as u16).to_ne_bytes(),
+    );
+    put(&mut data, if wide { 56 } else { 44 }, &1u16.to_ne_bytes());
+    put(&mut data, header_len, &1u32.to_le_bytes()); // PT_LOAD
+    data
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +448,155 @@ mod tests {
     fn script(path: &Path, body: &str) {
         fs::write(path, body).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn bundle(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        use flate2::{write::GzEncoder, Compression};
+        let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        for (name, data) in files {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(data.len() as u64);
+            h.set_mode(0o755);
+            h.set_cksum();
+            tar.append_data(&mut h, name, &data[..]).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    }
+
+    fn archive_file(bytes: &[u8]) -> fs::File {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(bytes).unwrap();
+        file.rewind().unwrap();
+        file
+    }
+
+    #[test]
+    fn unpack_archive_checks_sha256_elf_and_single_file() {
+        let dir = tempdir().unwrap();
+        let dst = dir.path().join("mihomo");
+        fs::write(&dst, b"previous").unwrap();
+        let good = bundle(&[("mihomo", test_static_elf())]);
+        let digest: [u8; 32] = Sha256::digest(&good).into();
+
+        // SHA256 mismatch
+        assert!(unpack_archive(archive_file(&good), [0; 32], &dst, "mihomo").is_err());
+        assert_eq!(fs::read(&dst).unwrap(), b"previous");
+        // не-ELF
+        let not_elf = bundle(&[("mihomo", vec![0u8; 128])]);
+        let not_elf_digest: [u8; 32] = Sha256::digest(&not_elf).into();
+        assert!(unpack_archive(archive_file(&not_elf), not_elf_digest, &dst, "mihomo").is_err());
+        assert_eq!(fs::read(&dst).unwrap(), b"previous");
+        // лишний файл в архиве
+        let extra = bundle(&[("mihomo", test_static_elf()), ("other", b"x".to_vec())]);
+        let extra_digest: [u8; 32] = Sha256::digest(&extra).into();
+        assert!(unpack_archive(archive_file(&extra), extra_digest, &dst, "mihomo").is_err());
+        assert_eq!(fs::read(&dst).unwrap(), b"previous");
+        // success
+        unpack_archive(archive_file(&good), digest, &dst, "mihomo").unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), test_static_elf());
+    }
+
+    #[test]
+    fn install_file_checks_sha256_and_static_elf() {
+        let dir = tempdir().unwrap();
+        let dst = dir.path().join("mihomo");
+        fs::write(&dst, b"previous").unwrap();
+        let good = test_static_elf();
+        let digest: [u8; 32] = Sha256::digest(&good).into();
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&good).unwrap();
+        file.rewind().unwrap();
+        assert!(install_file(file, [0; 32], &dst).is_err());
+        assert_eq!(fs::read(&dst).unwrap(), b"previous");
+        let mut bad_elf = tempfile::tempfile().unwrap();
+        bad_elf.write_all(&[0u8; 128]).unwrap();
+        bad_elf.rewind().unwrap();
+        let bad_digest: [u8; 32] = Sha256::digest([0u8; 128]).into();
+        assert!(install_file(bad_elf, bad_digest, &dst).is_err());
+        assert_eq!(fs::read(&dst).unwrap(), b"previous");
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&good).unwrap();
+        file.rewind().unwrap();
+        install_file(file, digest, &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), good);
+    }
+
+    #[test]
+    fn install_build_verifies_sha256sums_and_static_elf() {
+        let dir = tempdir().unwrap();
+        let module_dir = dir.path().join("modules");
+        fs::create_dir_all(&module_dir).unwrap();
+        let dst = dir.path().join("bin").join("n2s-awg-engine");
+        fs::create_dir_all(dst.parent().unwrap()).unwrap();
+        let elf = test_static_elf();
+        fs::write(module_dir.join("n2s-awg-engine"), &elf).unwrap();
+        let digest_hex: String = Sha256::digest(&elf)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        fs::write(
+            module_dir.join("SHA256SUMS"),
+            format!("{digest_hex}  n2s-awg-engine\n"),
+        )
+        .unwrap();
+        let mihomo = REGISTRY.iter().find(|m| m.id == "mihomo").unwrap();
+        let module = Module {
+            id: "n2s-awg-engine",
+            title: "Engine",
+            kind: ModuleKind::Binary,
+            binary: Some("n2s-awg-engine"),
+            paths: &["/tmp"],
+            version_args: None,
+            version_parser: mihomo.version_parser,
+            feed_package: None,
+            release_asset: None,
+            build_resource: Some("n2s-awg-engine"),
+            daemon: None,
+        };
+        install_build(&module, &module_dir, &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), elf);
+        // SHA256 mismatch → старый файл не тронут
+        let other = test_static_elf();
+        fs::write(
+            module_dir.join("SHA256SUMS"),
+            format!("{}  n2s-awg-engine\n", "0".repeat(64)),
+        )
+        .unwrap();
+        let mut changed = other;
+        changed[100] ^= 1;
+        fs::write(module_dir.join("n2s-awg-engine"), &changed).unwrap();
+        assert!(install_build(&module, &module_dir, &dst).is_err());
+        assert_eq!(fs::read(&dst).unwrap(), elf);
+    }
+
+    #[test]
+    fn select_source_prefers_feed_then_build_then_release() {
+        let dir = tempdir().unwrap();
+        let mihomo = REGISTRY.iter().find(|m| m.id == "mihomo").unwrap();
+        assert_eq!(select_source(mihomo, dir.path(), None), Ok("feed"));
+        assert_eq!(select_source(mihomo, dir.path(), Some("feed")), Ok("feed"));
+        assert!(select_source(mihomo, dir.path(), Some("build")).is_err());
+        assert!(select_source(mihomo, dir.path(), Some("other")).is_err());
+        let engine = Module {
+            id: "n2s-awg-engine",
+            title: "Engine",
+            kind: ModuleKind::Binary,
+            binary: Some("n2s-awg-engine"),
+            paths: &["/tmp"],
+            version_args: None,
+            version_parser: mihomo.version_parser,
+            feed_package: None,
+            release_asset: Some("engine-{arch}.tar.gz"),
+            build_resource: Some("n2s-awg-engine"),
+            daemon: None,
+        };
+        assert_eq!(select_source(&engine, dir.path(), None), Ok("release"));
+        fs::write(dir.path().join("n2s-awg-engine"), b"x").unwrap();
+        assert_eq!(select_source(&engine, dir.path(), None), Ok("build"));
+        assert_eq!(
+            select_source(&engine, dir.path(), Some("build")),
+            Ok("build")
+        );
     }
 
     #[tokio::test]

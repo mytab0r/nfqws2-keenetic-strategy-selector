@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-2-1",
+  "cmd": "grep -q check_static_elf rust/panel/src/release_assets.rs && cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::install",
+  "base_rev": "115701c0b0a4084494c6093278e0f3732ad1c8c3",
+  "head_rev": "115701c0b0a4084494c6093278e0f3732ad1c8c3",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test modules::install::tests::unpack_archive_checks_sha256_elf_and_single_file ... ok\ntest modules::install::tests::install_feed_opkg_updates_feed_installs_and_redetects ... ok\n\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 532 filtered out; finished in 0.02s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-31T08:19:40Z",
+  "self_review": "Границы allowed_paths соблюдены; секреты не выводились; контракт API расширен аддитивно (`source`, 400/404/409); старые тесты установки движка зелёные; `check.sh --fast` зелёный."
+}

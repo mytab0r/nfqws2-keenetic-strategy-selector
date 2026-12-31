@@ -1,76 +1,14 @@
 use crate::{
     http::Shared,
-    release_assets::{arch, asset_tag, bad, check_elf, checksum, download, manifest},
+    modules::install::{unpack_archive, BINARY_LIMIT},
+    release_assets::{arch, asset_tag, bad, checksum, download, manifest},
 };
 use axum::{extract::State, Json};
-use flate2::read::MultiGzDecoder;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File},
-    io::{self, BufReader, Read, Seek},
-    path::Path,
+    fs,
+    io::{self, Seek},
 };
-use tempfile::NamedTempFile;
-
-const BINARY_LIMIT: u64 = 64 << 20;
-const ARCHIVE_LIMIT: u64 = BINARY_LIMIT + (1 << 20);
-
-fn unpack(mut archive: File, digest: [u8; 32], dst: &Path) -> io::Result<()> {
-    let mut hash = Sha256::new();
-    let mut buffer = [0; 16_384];
-    loop {
-        let count = archive.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        hash.update(&buffer[..count]);
-    }
-    let actual: [u8; 32] = hash.finalize().into();
-    if actual != digest {
-        return Err(bad("не совпадает SHA256 архива движка"));
-    }
-    archive.rewind()?;
-    let dir = dst.parent().ok_or_else(|| bad("нет каталога движка"))?;
-    let mut staged = NamedTempFile::new_in(dir)?;
-    let mut tar =
-        tar::Archive::new(MultiGzDecoder::new(BufReader::new(archive)).take(ARCHIVE_LIMIT + 1));
-    let mut found = false;
-    for entry in tar.entries()? {
-        let mut entry = entry?;
-        let name = entry.path()?;
-        let name = name.strip_prefix(".").unwrap_or(&name);
-        if name != Path::new("n2s-awg-engine") || !entry.header().entry_type().is_file() || found {
-            return Err(bad("неожиданный файл в архиве движка"));
-        }
-        let size = entry.size();
-        if !(64..=BINARY_LIMIT).contains(&size) || io::copy(&mut entry, &mut staged)? != size {
-            return Err(bad("неверный размер движка"));
-        }
-        found = true;
-    }
-    let mut decoded = tar.into_inner();
-    io::copy(&mut decoded, &mut io::sink())?;
-    if !found || decoded.limit() == 0 {
-        return Err(bad("архив движка пуст или слишком велик"));
-    }
-    staged.rewind()?;
-    let mut ident = [0; 20];
-    staged.read_exact(&mut ident)?;
-    check_elf(&ident)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        staged
-            .as_file()
-            .set_permissions(fs::Permissions::from_mode(0o755))?;
-    }
-    staged.as_file().sync_all()?;
-    staged.persist(dst)?;
-    #[cfg(unix)]
-    File::open(dir)?.sync_all()?;
-    Ok(())
-}
 
 async fn install(s: &Shared) -> io::Result<String> {
     if !cfg!(target_os = "linux") {
@@ -101,7 +39,8 @@ async fn install(s: &Shared) -> io::Result<String> {
     download(&format!("{base}/{name}"), &mut out, BINARY_LIMIT, 180).await?;
     let mut archive = out.into_std().await;
     archive.rewind()?;
-    tokio::task::spawn_blocking(move || unpack(archive, digest, &dst)).await??;
+    tokio::task::spawn_blocking(move || unpack_archive(archive, digest, &dst, "n2s-awg-engine"))
+        .await??;
     Ok(format!("установлен движок AmneziaWG из выпуска {tag}"))
 }
 
@@ -118,26 +57,13 @@ pub(super) async fn handle(State(s): State<Shared>) -> Json<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::install::test_static_elf;
     use flate2::{write::GzEncoder, Compression};
+    use sha2::{Digest, Sha256};
     use std::io::Write;
+    use std::path::Path;
     fn blob() -> Vec<u8> {
-        let mut data = vec![0; 128];
-        data[..4].copy_from_slice(b"\x7fELF");
-        data[4] = if cfg!(target_pointer_width = "64") {
-            2
-        } else {
-            1
-        };
-        data[5] = if cfg!(target_endian = "little") { 1 } else { 2 };
-        let machine: u16 = match std::env::consts::ARCH {
-            "x86_64" => 62,
-            "aarch64" => 183,
-            "arm" => 40,
-            "mips" => 8,
-            _ => 0,
-        };
-        data[18..20].copy_from_slice(&machine.to_ne_bytes());
-        data
+        test_static_elf()
     }
     fn bundle(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
         let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
@@ -159,7 +85,7 @@ mod tests {
         } else {
             [0; 32]
         };
-        unpack(file, digest, dst)
+        unpack_archive(file, digest, dst, "n2s-awg-engine")
     }
     #[test]
     fn verified_archive_atomically_replaces_engine() {

@@ -40,12 +40,12 @@ def sh(cmd: list[str], cwd: Path | None = None, timeout: int = 600, check: bool 
 
 def cargo_env() -> dict:
     """Окружение для cargo из раннера: общий target-каталог, неотладочная сборка,
-    tmp на /mnt/data. Не перетирает уже заданные переменные (caller/cl check.sh
+    tmp на /mnt/data  # machine-scan: allow. Не перетирает уже заданные переменные (caller/cl check.sh
     могут своё задать)."""
     return {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR") or "/mnt/data/caches/n2s-target",
+        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR") or "/mnt/data/caches/n2s-target",  # machine-scan: allow
         "CARGO_PROFILE_DEV_DEBUG": os.environ.get("CARGO_PROFILE_DEV_DEBUG") or "0",
-        "TMPDIR": os.environ.get("TMPDIR") or "/mnt/data/caches/tmp",
+        "TMPDIR": os.environ.get("TMPDIR") or "/mnt/data/caches/tmp",  # machine-scan: allow
     }
 
 

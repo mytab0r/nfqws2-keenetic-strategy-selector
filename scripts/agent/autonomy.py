@@ -824,7 +824,7 @@ def _dir_size_gb(path: Path) -> float:
 def _worktree_target_dirs() -> list[Path]:
     """target-каталоги внутри worktree (WORKTREES/* и .claude/worktrees/*).
 
-    Кэш сборки общий (/mnt/data/caches/n2s-target), ноagent без CARGO_TARGET_DIR
+    Кэш сборки общий (/mnt/data/caches/n2s-target  # machine-scan: allow), ноagent без CARGO_TARGET_DIR
     строит холодный target прямо в worktree — тот и чистим, не жалея: общий кэш
     не теряется.
     """

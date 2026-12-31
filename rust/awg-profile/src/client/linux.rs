@@ -2211,7 +2211,7 @@ pub fn start_router(
     let userspace_pos = order
         .iter()
         .position(|name| matches!(name.as_str(), crate::engine_order::ENGINE_AWGTUN))
-        .filter(|_| engine["installed"] == true);
+        .filter(|_| engine["installed"] == true && engine["disabled"] != true);
     // 2.4.1: перед созданием awgN userspace-движком проверить, что имя свободно —
     // sysfs, занятость сокета и маркер владельца. nwg* движок не трогает никогда.
     // Вызов здесь (до any move `kernel_run`), только если пойдём по userspace.
@@ -2250,7 +2250,12 @@ pub fn start_router(
                 // выбираем следующий движок: RustUserspace при артефакте, иначе
                 // возвращаем причину None вместо невнятного падения.
                 runtime.remember_probe(probe_key, false);
-                let artifact = runtime.engine.exists().then_some(runtime.engine.as_path());
+                if !runtime.engine_enabled() {
+                    return Err(invalid(
+                        "модуль отключён: движок AWG отключён в модулях панели",
+                    ));
+                }
+                let artifact = runtime.engine_artifact();
                 match select_engine_ordered(&native, true, artifact, &[], &order, false) {
                     EngineChoice::RustUserspace => {}
                     EngineChoice::None(reason) => {
@@ -2268,6 +2273,11 @@ pub fn start_router(
     if userspace_pos.is_none() {
         if firmware_ordered && firmware_capable {
             return Err(kernel_unsupported_error(&runtime.root, &System));
+        }
+        if engine["disabled"] == true {
+            return Err(invalid(
+                "модуль отключён: движок AWG отключён в модулях панели",
+            ));
         }
         if engine["installed"] != true {
             let arch = std::env::consts::ARCH;

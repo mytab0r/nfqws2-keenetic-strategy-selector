@@ -101,6 +101,9 @@ impl AppState {
                 .path(nfqws2_config::Key::AwgEngineDir)
                 .join(nfqws2_awg_profile::runtime::ENGINE_BIN),
         ));
+        if let Ok(enabled) = crate::modules::storage::engine_enabled(&store) {
+            awg_runtime.set_engine_enabled(enabled);
+        }
         let dnsserver = match redirect_runner {
             Some(runner) => crate::dnsserver::Service::new_with_runner(
                 store.clone(),

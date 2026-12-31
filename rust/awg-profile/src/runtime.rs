@@ -320,6 +320,7 @@ pub struct Runtime {
     pub(crate) dashboard_cache: Mutex<super::view::DashboardCache>,
     cache: Mutex<EngineCache>,
     probe_cache: Mutex<HashMap<String, bool>>,
+    engine_enabled: std::sync::atomic::AtomicBool,
     runner: Box<dyn nfqws2_router_command::Runner>,
 }
 pub type RouteInspector = fn(&nfqws2_store::Store) -> io::Result<Value>;
@@ -339,6 +340,7 @@ impl Runtime {
             dashboard_cache: Default::default(),
             cache: Mutex::new(None),
             probe_cache: Mutex::new(HashMap::new()),
+            engine_enabled: std::sync::atomic::AtomicBool::new(true),
             runner: Box::new(nfqws2_router_command::System),
         }
     }
@@ -580,6 +582,19 @@ impl Runtime {
     pub fn engine_path(&self) -> &Path {
         &self.engine
     }
+    /// Флаг модуля движка из `<data>/modules.json` (выключает userspace-движок).
+    pub fn set_engine_enabled(&self, enabled: bool) {
+        self.engine_enabled
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+    pub fn engine_enabled(&self) -> bool {
+        self.engine_enabled
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+    /// Артефакт userspace-движка для выбора, если модуль включён и файл есть.
+    pub(crate) fn engine_artifact(&self) -> Option<&Path> {
+        (self.engine_enabled() && self.engine.exists()).then_some(self.engine.as_path())
+    }
     pub fn engine_order(&self, doc: &Value) -> Vec<String> {
         crate::engine_order_with_default(&doc["engine_order"])
     }
@@ -621,7 +636,8 @@ impl Runtime {
         info["backend"] = json!("bundled");
         let native = self.detect_native_awg();
         let kernel = crate::kernel::mode(&self.root) == crate::kernel::Mode::Kernel;
-        let artifact = self.engine.exists().then_some(self.engine.as_path());
+        let enabled = self.engine_enabled();
+        let artifact = self.engine_artifact();
         let order = self.engine_order(doc);
         let (engine, reason): (&str, String) =
             match select_engine_ordered(&native, kernel, artifact, &[], &order, true) {
@@ -637,11 +653,19 @@ impl Runtime {
                     ("rust-userspace", "выбран встроенный Rust-движок".into())
                 }
                 EngineChoice::KernelModule => ("kernel", "загружен kmod-amneziawg".into()),
-                EngineChoice::None(reason) => ("none", reason),
+                EngineChoice::None(reason) => (
+                    "none",
+                    if enabled {
+                        reason
+                    } else {
+                        "модуль отключён".to_string()
+                    },
+                ),
             };
         info["native"] = native;
         info["engine"] = json!(engine);
         info["reason"] = json!(reason);
+        info["disabled"] = json!(!enabled);
         info["engine_order"] = json!(order);
         info
     }
@@ -1847,6 +1871,28 @@ mod tests {
     }
 
     /// 4.2.1: OpenWrt без ядра и без артефакта → None с причиной.
+    #[test]
+    fn engine_for_reports_module_disabled_without_alternative() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("proc")).unwrap();
+        std::fs::write(
+            dir.path().join("proc/version"),
+            "Linux version 6.6.144 (openwrt@builder) #1 SMP",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("proc/modules"), "").unwrap();
+        std::fs::File::create(dir.path().join(ENGINE_BIN)).unwrap();
+        let rt = Runtime::new(dir.path(), dir.path().join(ENGINE_BIN));
+        rt.set_engine_enabled(false);
+        let status = rt.engine();
+        assert_eq!(status["engine"], "none");
+        assert_eq!(status["disabled"], true);
+        assert!(status["reason"]
+            .as_str()
+            .unwrap()
+            .contains("модуль отключён"));
+    }
+
     #[test]
     fn engine_for_openwrt_without_kernel_and_artifact_reports_none() {
         let dir = tempfile::tempdir().unwrap();

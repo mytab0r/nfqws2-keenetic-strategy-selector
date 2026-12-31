@@ -38,6 +38,18 @@ pub fn all_enabled(store: &Store) -> io::Result<BTreeMap<String, bool>> {
     read_state(store).map(|s| s.modules)
 }
 
+/// Модули userspace-движка AWG. Отключение любого исключает движок из выбора
+/// (`Runtime::engine_for`).
+pub const ENGINE_MODULES: &[&str] = &["n2s-awg-engine", "awgtun-cli"];
+
+/// Включён ли userspace-движок (оба модуля движка включены).
+pub fn engine_enabled(store: &Store) -> io::Result<bool> {
+    let state = read_state(store)?;
+    Ok(ENGINE_MODULES
+        .iter()
+        .all(|id| state.modules.get(*id).copied().unwrap_or(true)))
+}
+
 fn read_state(store: &Store) -> io::Result<ModulesState> {
     match store.read::<ModulesState>(FILE) {
         Ok(state) => Ok(state),

@@ -1,6 +1,7 @@
 //! HTTP API модулей: `POST /api/modules/{id}/install`, `POST /api/modules/{id}/enabled`.
 
 use axum::{
+    body::Bytes,
     extract::{Path, State},
     http::StatusCode,
     routing::post,
@@ -11,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::http::{ApiError, ApiJson, Shared};
-use crate::modules::install::lock_for;
+use crate::modules::install::{self, lock_for};
 use crate::modules::registry::Module;
 use crate::modules::{state, storage, REGISTRY};
 use crate::packages;
@@ -28,11 +29,29 @@ async fn detect(module: &'static Module, enabled: bool) -> Result<Value, ApiErro
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
-async fn install(State(s): State<Shared>, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+#[derive(Deserialize, Default)]
+struct InstallRequest {
+    source: Option<String>,
+}
+
+async fn install(
+    State(s): State<Shared>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
     let module: &'static Module = REGISTRY
         .iter()
         .find(|m| m.id == id)
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("неизвестный модуль `{id}`")))?;
+    let request: InstallRequest = if body.is_empty() {
+        InstallRequest::default()
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?
+    };
+    let module_dir = crate::assets::module_dir();
+    let source = install::select_source(module, &module_dir, request.source.as_deref())
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     let lock = lock_for(module.id);
     let Ok(_guard) = lock.try_lock() else {
         return Err(ApiError(
@@ -41,21 +60,39 @@ async fn install(State(s): State<Shared>, Path(id): Path<String>) -> Result<Json
         ));
     };
     let enabled = storage::enabled(&s.store, module.id).map_err(ApiError::from)?;
-    let (manager, apk) = match packages::find_manager(true) {
-        Ok(v) => v,
-        Err(error) => {
-            return Ok(Json(json!({
-                "ok": false,
-                "module": detect(module, enabled).await?,
-                "error": error.to_string(),
-            })));
-        }
+    s.logs.append(
+        "system",
+        "info",
+        &format!("install module {} from {source}", module.id),
+    );
+    let result: Result<(), String> = match source {
+        "feed" => match packages::find_manager(true) {
+            Ok((manager, apk)) => {
+                let channel = crate::update::read_channel(&s.config);
+                let etc = Resolver::current().path(Key::EtcDir).to_path_buf();
+                install::install_feed(module, &manager, apk, &etc, &channel).await
+            }
+            Err(error) => Err(error.to_string()),
+        },
+        "build" => match install::target_path(module) {
+            Ok(dst) => match tokio::task::spawn_blocking(move || {
+                install::install_build(module, &module_dir, &dst)
+            })
+            .await
+            {
+                Ok(Ok(_)) => Ok(()),
+                Ok(Err(error)) => Err(error),
+                Err(error) => Err(error.to_string()),
+            },
+            Err(error) => Err(error),
+        },
+        _ => match install::target_path(module) {
+            Ok(dst) => install::install_release(module, &s.config.repo, &dst)
+                .await
+                .map(|_| ()),
+            Err(error) => Err(error),
+        },
     };
-    let channel = crate::update::read_channel(&s.config);
-    let etc = Resolver::current().path(Key::EtcDir).to_path_buf();
-    s.logs
-        .append("system", "info", &format!("install module {}", module.id));
-    let result = crate::modules::install::install_feed(module, &manager, apk, &etc, &channel).await;
     let status = detect(module, enabled).await?;
     match result {
         Ok(()) => Ok(Json(json!({"ok": true, "module": status, "error": ""}))),
@@ -161,6 +198,36 @@ mod tests {
             .find(|m| m["id"] == id)
             .cloned()
             .unwrap_or(Value::Null)
+    }
+
+    fn install_source_request(id: &str, source: &str) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/modules/{id}/install"))
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::to_string(&json!({"source": source})).unwrap(),
+            ))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn install_rejects_unknown_or_unavailable_source() {
+        let root = tempfile::tempdir().unwrap();
+        let res = test_app(root.path())
+            .oneshot(install_source_request("mihomo", "other"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 400);
+        let root = tempfile::tempdir().unwrap();
+        let res = test_app(root.path())
+            .oneshot(install_source_request("mihomo", "build"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 400);
+        let body = to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert!(value["error"].as_str().unwrap().contains("недоступен"));
     }
 
     #[tokio::test]

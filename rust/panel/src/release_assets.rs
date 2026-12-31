@@ -173,3 +173,67 @@ pub(crate) fn check_elf(ident: &[u8; 20]) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// Проверяет статический ELF целиком: `check_elf` по ident, исполняемый тип
+/// (`ET_EXEC`/`ET_DYN`), отсутствие `PT_INTERP` (динамического загрузчика) и
+/// наличие хотя бы одного `PT_LOAD`. Аналог `check_elf(..., static=True)` в
+/// `scripts/rust_release_elf.py`.
+pub(crate) fn check_static_elf(file: &mut std::fs::File, len: u64) -> io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom};
+    let wide = cfg!(target_pointer_width = "64");
+    let header_len: usize = if wide { 64 } else { 52 };
+    let mut header = vec![0u8; header_len];
+    file.seek(SeekFrom::Start(0))?;
+    file.read_exact(&mut header)
+        .map_err(|_| bad("файл слишком мал для ELF"))?;
+    let mut ident = [0u8; 20];
+    ident.copy_from_slice(&header[..20]);
+    check_elf(&ident)?;
+    let le = ident[5] == 1;
+    let word = |data: &[u8], start: usize, width: usize| -> u64 {
+        let bytes = &data[start..start + width];
+        if le {
+            bytes
+                .iter()
+                .rev()
+                .fold(0u64, |acc, b| (acc << 8) | u64::from(*b))
+        } else {
+            bytes.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b))
+        }
+    };
+    let elf_type = word(&header, 16, 2);
+    if !matches!(elf_type, 2 | 3) {
+        return Err(bad("не исполняемый ELF"));
+    }
+    let (off_at, ent_at, num_at, expected_stride) = if wide {
+        (32, 54, 56, 56)
+    } else {
+        (28, 42, 44, 32)
+    };
+    let offset = word(&header, off_at, if wide { 8 } else { 4 });
+    let stride = word(&header, ent_at, 2);
+    let count = word(&header, num_at, 2);
+    let table_end = count
+        .checked_mul(stride)
+        .and_then(|size| offset.checked_add(size));
+    if count == 0 || stride != expected_stride || table_end.is_none_or(|end| end > len) {
+        return Err(bad("неверные заголовки программы ELF"));
+    }
+    let size = (count * stride) as usize;
+    let mut table = vec![0u8; size];
+    file.seek(SeekFrom::Start(offset))?;
+    file.read_exact(&mut table)?;
+    let mut loadable = false;
+    for start in (0..size).step_by(stride as usize) {
+        match word(&table, start, 4) {
+            3 => return Err(bad("ELF требует динамический загрузчик (не static)")),
+            1 => loadable = true,
+            _ => {}
+        }
+    }
+    file.seek(SeekFrom::Start(0))?;
+    if !loadable {
+        return Err(bad("нет загружаемого сегмента ELF"));
+    }
+    Ok(())
+}

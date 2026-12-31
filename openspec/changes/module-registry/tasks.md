@@ -45,7 +45,7 @@
 
 ## 2. Безопасная файловая установка и обновление
 
-- [ ] 2.1 Общий путь установки из ресурсов сборки и GitHub Release:
+- [x] 2.1 Общий путь установки из ресурсов сборки и GitHub Release:
       вынести `awg_profiles/install.rs::unpack` в
       `modules::install` (SHA256 архива/файла, единственный файл, `check_elf`
       с `static`, лимит 64 МБ, `NamedTempFile::persist`), подключить

@@ -547,6 +547,12 @@ def cmd_run(args: argparse.Namespace) -> int:
              "--title", issue["title"][:70], "--body", body], timeout=120)
     print(pr.stdout.strip() or pr.stderr.strip())
     if pr.returncode != 0:
+        # гонка с параллельно созданным PR (ручной или другой слот): PR уже есть
+        existing = sh(["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number"])
+        if existing.returncode == 0 and existing.stdout.strip() not in ("", "[]"):
+            print(f"PR для ветки {branch} уже открыт — задача ждёт ревью (rc=2)")
+            record_outcome(slug=slug, issue=issue["number"], ok=False, reason="pr_exists", cost=cost)
+            return 2
         return fail_task(issue["number"], slug, branch, "pr_create_failed",
                          [f"`gh pr create` упал: {(pr.stderr or pr.stdout).strip()[:200]}"], cost=cost)
     sh(["gh", "issue", "comment", str(issue["number"]), "--body",

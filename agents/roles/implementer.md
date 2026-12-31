@@ -3,7 +3,7 @@
 **Runner:** LLM.
 **Вход:** `agents/tasks/<slug>.md`, `AGENTS.md`, `docs/contracts.md`.
 **Выход:** правки в `allowed_paths` задачи + тест, воспроизводящий проблему.
-**Гейт:** `scripts/agent/check.sh --fast` зелёный; тест существует и падает на базе.
+**Гейт:** `scripts/agent/check.sh --fast` зелёный; тест существует и падает на базе. Полный гейт и red→green — на раннере.
 
 Правила:
 - Минимальный diff. Одна причина изменения.

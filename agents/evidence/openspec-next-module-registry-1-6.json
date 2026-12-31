@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-1-6",
+  "cmd": "npm --prefix frontend test -- --run 2>&1 | tee /dev/stderr | grep -q \"ModulesContent renders loading state\"",
+  "base_rev": "287f2207917e0e911e689a7655733652ff2575ad",
+  "head_rev": "517d89176b311d4af74c479acf5080b5a184ee5b",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "    at ModuleJob._link (node:internal/modules/esm/module_job:182:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.23.5\n",
+  "green_log_tail": "  ---\n  duration_ms: 4.376849\n  type: 'test'\n  ...\n# Subtest: ModulesContent renders loading state\n",
+  "weak": null,
+  "generated_at": "2026-12-31T07:53:04Z",
+  "self_review": "Checked allowed_paths only (frontend/src, CHANGELOG.md, openspec/changes/module-registry), no legacy Go/generated/secret files; new test red before Modules.tsx existed (esbuild resolve error), green after (384 pass); tsc --noEmit clean; check.sh --fast green; API contract matches design §6 (GET modules, POST install/update/enabled); browser ui-checklist evidence gap stated, not claimed."
+}

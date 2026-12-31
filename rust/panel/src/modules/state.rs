@@ -2,11 +2,14 @@
 //! версия пакета через opkg/apk.
 
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use crate::modules::registry::{Module, ModuleKind};
 use crate::packages;
 use crate::update;
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[allow(dead_code)] // потребители: http handler (1.3) и клиентский детект
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,29 +22,34 @@ pub enum ModuleState {
     Error,
 }
 
+/// Контракт состояния модуля (design §2).
+///
+/// `source` — `feed` | `release` | `build` | `manual` | `""`.
+/// `error` — пустая строка вместо `null`. Версии — пустая строка, если нет.
 #[allow(dead_code)] // потребители: http handler (1.3) и клиентский детект
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleStatus {
     pub id: &'static str,
     pub title: &'static str,
     pub kind: ModuleKind,
+    pub installed: bool,
     pub state: ModuleState,
-    pub version: Option<String>,
-    pub available_version: Option<String>,
-    pub source: Option<&'static str>,
+    pub version: String,
+    pub available_version: String,
+    pub source: &'static str,
     pub enabled: bool,
-    pub error: Option<String>,
+    pub error: String,
 }
 
 /// Ищет бинарь модуля только в `module.paths` (whitelist `TRUSTED_PATHS` из
 /// реестра), не сканируя глобальный PATH.
 #[allow(dead_code)] // потребитель: HTTP handler (задача 1.3)
-fn find_binary(module: &Module) -> Option<(std::path::PathBuf, &'static str)> {
+fn find_binary(module: &Module) -> Option<std::path::PathBuf> {
     let name = module.binary?;
     for dir in module.paths {
         let path = Path::new(dir).join(name);
         if is_executable(&path) {
-            return Some((path, *dir));
+            return Some(path);
         }
     }
     None
@@ -62,6 +70,20 @@ fn is_executable(path: &Path) -> bool {
     meta.is_file()
 }
 
+/// Источник модуля по дескриптору: откуда он мог быть установлен.
+#[allow(dead_code)]
+fn module_source(module: &Module) -> &'static str {
+    if module.feed_package.is_some() {
+        "feed"
+    } else if module.release_asset.is_some() {
+        "release"
+    } else if module.build_resource.is_some() {
+        "build"
+    } else {
+        "manual"
+    }
+}
+
 /// Читает первые 20 байт файла (ELF ident).
 #[allow(dead_code)]
 fn read_elf_ident(path: &Path) -> Option<[u8; 20]> {
@@ -72,11 +94,40 @@ fn read_elf_ident(path: &Path) -> Option<[u8; 20]> {
     Some(ident)
 }
 
-/// Пробует версию бинаря: запускает `version_args`, парсит `version_parser`.
+/// Запускает команду с жёстким таймаутом. `None` при таймауте/ошибке запуска.
+#[allow(dead_code)]
+fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Option<std::process::Output> {
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    cmd.stdin(Stdio::null());
+    let child = cmd.spawn().ok()?;
+    let pid = child.id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let out = child.wait_with_output().ok();
+        let _ = tx.send(out);
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(Some(out)) if out.status.success() => Some(out),
+        Ok(_) => None,
+        Err(_) => {
+            let _ = std::process::Command::new("kill")
+                .arg("-9")
+                .arg(pid.to_string())
+                .spawn();
+            None
+        }
+    }
+}
+
+/// Пробует версию бинаря: запускает `version_args` с таймаутом 2 с, парсит
+/// `version_parser`.
 #[allow(dead_code)]
 fn probe_version(module: &Module, path: &Path) -> Option<String> {
     let args = module.version_args?;
-    let output = Command::new(path).args(args).output().ok()?;
+    let mut cmd = Command::new(path);
+    cmd.args(args);
+    let output = run_with_timeout(&mut cmd, PROBE_TIMEOUT)?;
     if !output.status.success() {
         return None;
     }
@@ -84,31 +135,36 @@ fn probe_version(module: &Module, path: &Path) -> Option<String> {
     (module.version_parser?)(&text)
 }
 
-/// Версия установленного пакета из фида через опkg/apk.
+/// Версия установленного пакета из фида через опkg/apk с таймаутом 2 с.
 /// `manager` — путь к менеджеру (шов для юнит-теста), `apk` — признак apk.
 /// Возвращает `None`, если пакет не установлен или менеджер не отчитался об успехе.
 #[allow(dead_code)] // шов для юнит-теста package_version
 fn package_version_cmd(manager: &Path, apk: bool, pkg: &str) -> Option<String> {
     let args = if apk {
-        &["info", pkg][..]
+        // `apk info -v <pkg>` → "nfqws2-strategy-mihomo-1.19.36-r0"
+        &["info", "-v", pkg][..]
     } else {
         &["status", pkg][..]
     };
-    let output = Command::new(manager).args(args).output().ok()?;
+    let mut cmd = Command::new(manager);
+    cmd.args(args);
+    let output = run_with_timeout(&mut cmd, PROBE_TIMEOUT)?;
     if !output.status.success() {
         return None;
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let version = if apk {
-        // `apk info <pkg>` → "nfqws2-strategy-mihomo-1.19.36"
-        text.lines().next()?.rsplit_once('-')?.1
+        text.lines()
+            .next()
+            .and_then(|line| line.strip_prefix(&format!("{pkg}-")).map(|v| v.trim()))
     } else {
         // `opkg status <pkg>` → "Package: ...\nVersion: 1.19.36-1\n..."
         text.lines()
             .find(|l| l.starts_with("Version: "))?
-            .strip_prefix("Version: ")?
+            .strip_prefix("Version: ")
+            .map(|v| v.trim())
     };
-    let version = version.trim();
+    let version = version?;
     (!version.is_empty()).then_some(version.to_string())
 }
 
@@ -118,6 +174,25 @@ fn package_version(module: &Module) -> Option<String> {
     let pkg = module.feed_package?;
     let (manager, apk) = packages::find_manager(true).ok()?;
     package_version_cmd(&manager, apk, pkg)
+}
+
+/// Убирает ревизию пакета (`-r<N>` / `-<N>` в конце) и ведущий `v`, чтобы
+/// сравнивать только upstream-версию. `1.19.36-r0` → `1.19.36`.
+/// Режем только если часть до дефиса — чистая версия (цифры и точки), иначе
+/// `-1` в `2.0.0-ea-1` не принимается за ревизию.
+#[allow(dead_code)]
+fn normalize_version(v: &str) -> String {
+    let v = v.trim_start_matches('v');
+    if let Some((base, rev)) = v.rsplit_once('-') {
+        let rev = rev.strip_prefix('r').unwrap_or(rev);
+        if !rev.is_empty()
+            && rev.bytes().all(|b| b.is_ascii_digit())
+            && base.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        {
+            return base.to_string();
+        }
+    }
+    v.to_string()
 }
 
 /// Детект статуса модуля.
@@ -136,23 +211,27 @@ pub fn detect_with(
     available_version: Option<&str>,
     probe: impl Fn(&Module, &Path) -> Option<String>,
 ) -> ModuleStatus {
+    let available = available_version.unwrap_or("").to_string();
+    let source = module_source(module);
+
     // 1. Ищем бинарь
-    let (bin_path, bin_source) = match find_binary(module) {
-        Some(found) => found,
+    let bin_path = match find_binary(module) {
+        Some(p) => p,
         None => {
             return ModuleStatus {
                 id: module.id,
                 title: module.title,
                 kind: module.kind,
+                installed: false,
                 state: ModuleState::Absent,
-                version: None,
-                available_version: available_version.map(|s| s.to_string()),
-                source: None,
+                version: String::new(),
+                available_version: available,
+                source: "",
                 enabled,
-                error: Some(format!(
+                error: format!(
                     "бинарь `{}` не найден",
                     module.binary.unwrap_or("<неизвестно>")
-                )),
+                ),
             };
         }
     };
@@ -163,12 +242,13 @@ pub fn detect_with(
             id: module.id,
             title: module.title,
             kind: module.kind,
+            installed: true,
             state: ModuleState::Disabled,
-            version: None,
-            available_version: available_version.map(|s| s.to_string()),
-            source: Some(bin_source),
+            version: String::new(),
+            available_version: available,
+            source,
             enabled,
-            error: None,
+            error: String::new(),
         };
     }
 
@@ -180,12 +260,13 @@ pub fn detect_with(
                 id: module.id,
                 title: module.title,
                 kind: module.kind,
+                installed: true,
                 state: ModuleState::Error,
-                version: None,
-                available_version: available_version.map(|s| s.to_string()),
-                source: Some(bin_source),
+                version: String::new(),
+                available_version: available,
+                source,
                 enabled,
-                error: Some("не удалось прочитать бинарь".into()),
+                error: "не удалось прочитать бинарь".into(),
             };
         }
     };
@@ -194,12 +275,13 @@ pub fn detect_with(
             id: module.id,
             title: module.title,
             kind: module.kind,
+            installed: true,
             state: ModuleState::Error,
-            version: None,
-            available_version: available_version.map(|s| s.to_string()),
-            source: Some(bin_source),
+            version: String::new(),
+            available_version: available,
+            source,
             enabled,
-            error: Some("не ELF для этой архитектуры".into()),
+            error: "не ELF для этой архитектуры".into(),
         };
     }
 
@@ -212,18 +294,20 @@ pub fn detect_with(
                 id: module.id,
                 title: module.title,
                 kind: module.kind,
+                installed: true,
                 state: ModuleState::Unknown,
-                version: None,
-                available_version: available_version.map(|s| s.to_string()),
-                source: Some(bin_source),
+                version: String::new(),
+                available_version: available,
+                source,
                 enabled,
-                error: Some("версия не определена".into()),
+                error: "версия не определена".into(),
             };
         }
     };
 
-    // 5. Сравнение с версией из фида.
-    let is_update = available_version.is_some_and(|av| update::is_newer_version(&version, av));
+    // 5. Сравнение с версией из фида (нормализуем ревизию пакета).
+    let is_update =
+        update::is_newer_version(&normalize_version(&version), &normalize_version(&available));
     let state = if is_update {
         ModuleState::UpdateAvailable
     } else {
@@ -234,12 +318,13 @@ pub fn detect_with(
         id: module.id,
         title: module.title,
         kind: module.kind,
+        installed: true,
         state,
-        version: Some(version),
-        available_version: available_version.map(|s| s.to_string()),
-        source: Some(bin_source),
+        version,
+        available_version: available,
+        source,
         enabled,
-        error: None,
+        error: String::new(),
     }
 }
 
@@ -277,13 +362,28 @@ mod tests {
         fs::set_permissions(path, perms).unwrap();
     }
 
+    fn status_absent() -> ModuleStatus {
+        ModuleStatus {
+            id: "nonexistent-binary-xyz",
+            title: "Test",
+            kind: ModuleKind::Binary,
+            installed: false,
+            state: ModuleState::Absent,
+            version: String::new(),
+            available_version: String::new(),
+            source: "",
+            enabled: true,
+            error: "бинарь `nonexistent-binary-xyz` не найден".into(),
+        }
+    }
+
     #[test]
     fn detect_absent_when_no_binary() {
         let module = test_module("nonexistent-binary-xyz");
         let status = detect(&module, true, None);
-        assert_eq!(status.state, ModuleState::Absent);
-        assert!(status.error.is_some());
-        assert!(status.source.is_none());
+        assert_eq!(status, status_absent());
+        assert!(!status.installed);
+        assert!(status.source.is_empty());
     }
 
     #[test]
@@ -299,7 +399,10 @@ mod tests {
         module.paths = paths;
         let status = detect(&module, false, None);
         assert_eq!(status.state, ModuleState::Disabled);
-        assert!(status.error.is_none());
+        assert!(status.installed);
+        assert_eq!(status.source, "feed");
+        assert_eq!(status.version, "");
+        assert_eq!(status.error, "");
     }
 
     #[test]
@@ -315,6 +418,8 @@ mod tests {
         module.paths = paths;
         let status = detect(&module, true, None);
         assert_eq!(status.state, ModuleState::Error);
+        assert!(status.installed);
+        assert!(!status.error.is_empty());
     }
 
     #[test]
@@ -331,6 +436,9 @@ mod tests {
         // Проба возвращает None — версия не определена.
         let status = detect_with(&module, true, None, |_, _| None);
         assert_eq!(status.state, ModuleState::Unknown);
+        assert!(status.installed);
+        assert_eq!(status.version, "");
+        assert!(!status.error.is_empty());
     }
 
     #[test]
@@ -349,7 +457,9 @@ mod tests {
             Some("1.19.36".to_string())
         });
         assert_eq!(status.state, ModuleState::Ready);
-        assert_eq!(status.version.as_deref(), Some("1.19.36"));
+        assert_eq!(status.version, "1.19.36");
+        assert_eq!(status.available_version, "1.19.36");
+        assert_eq!(status.error, "");
     }
 
     #[test]
@@ -367,7 +477,49 @@ mod tests {
             Some("1.19.0".to_string())
         });
         assert_eq!(status.state, ModuleState::UpdateAvailable);
-        assert_eq!(status.version.as_deref(), Some("1.19.0"));
+        assert_eq!(status.version, "1.19.0");
+        assert_eq!(status.available_version, "1.20.0");
+    }
+
+    #[test]
+    fn detect_no_update_when_revision_only_differs() {
+        // Установленная 1.19.36-r0 и доступная 1.19.36 — одинаковая upstream,
+        // ревизия пакета не должна давать ложный update_available.
+        let dir = tempdir().unwrap();
+        let bin = dir.path().join("mihomo");
+        write_elf_ident_for_host(&bin);
+        set_exec(&bin);
+        let mut module = test_module("mihomo");
+        let path: &'static str =
+            Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
+        let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
+        module.paths = paths;
+        let status = detect_with(&module, true, Some("1.19.36"), |_, _| {
+            Some("1.19.36-r0".to_string())
+        });
+        assert_eq!(status.state, ModuleState::Ready);
+        assert_eq!(status.version, "1.19.36-r0");
+    }
+
+    #[test]
+    fn detect_update_available_when_revision_newer() {
+        // Более новая upstream-версия даёт update_available даже если обе
+        // версии имеют ревизию пакета.
+        let dir = tempdir().unwrap();
+        let bin = dir.path().join("mihomo");
+        write_elf_ident_for_host(&bin);
+        set_exec(&bin);
+        let mut module = test_module("mihomo");
+        let path: &'static str =
+            Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
+        let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
+        module.paths = paths;
+        let status = detect_with(&module, true, Some("1.20.0-r1"), |_, _| {
+            Some("1.19.36-r0".to_string())
+        });
+        assert_eq!(status.state, ModuleState::UpdateAvailable);
+        assert_eq!(status.version, "1.19.36-r0");
+        assert_eq!(status.available_version, "1.20.0-r1");
     }
 
     /// Пишет валидный 20-байтовый ELF-ident для текущей архитектуры хоста,
@@ -435,7 +587,19 @@ mod tests {
     }
 
     #[test]
-    fn package_version_cmd_apk_parses_installed_version() {
+    fn package_version_cmd_apk_parses_installed_version_with_revision() {
+        let dir = tempdir().unwrap();
+        let pm = dir.path().join("apk");
+        fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-mihomo-1.19.36-r0'\n").unwrap();
+        set_exec(&pm);
+        assert_eq!(
+            package_version_cmd(&pm, true, "nfqws2-strategy-mihomo").as_deref(),
+            Some("1.19.36-r0")
+        );
+    }
+
+    #[test]
+    fn package_version_cmd_apk_parses_installed_version_no_revision() {
         let dir = tempdir().unwrap();
         let pm = dir.path().join("apk");
         fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-mihomo-1.19.36'\n").unwrap();
@@ -472,6 +636,27 @@ mod tests {
     }
 
     #[test]
+    fn probe_version_respects_timeout() {
+        // Скрипт спит дольше таймаута — проба должна вернуть None.
+        let dir = tempdir().unwrap();
+        let script = dir.path().join("sleeper");
+        fs::write(&script, "#!/bin/sh\nsleep 5\necho Mihomo Meta v1.19.0\n").unwrap();
+        set_exec(&script);
+        let module = test_module("mihomo");
+        assert!(probe_version(&module, &script).is_none());
+    }
+
+    #[test]
+    fn normalize_version_strips_package_revision() {
+        assert_eq!(normalize_version("1.19.36-r0"), "1.19.36");
+        assert_eq!(normalize_version("1.19.36-1"), "1.19.36");
+        assert_eq!(normalize_version("v1.19.36"), "1.19.36");
+        assert_eq!(normalize_version("1.19.36"), "1.19.36");
+        assert_eq!(normalize_version("2.0.0-ea-1"), "2.0.0-ea-1");
+        assert_eq!(normalize_version("1.0.0-ea-1"), "1.0.0-ea-1");
+    }
+
+    #[test]
     fn find_binary_found_in_paths() {
         let dir = tempdir().unwrap();
         let bin = dir.path().join("mihomo");
@@ -495,7 +680,7 @@ mod tests {
         };
         let found = find_binary(&module);
         assert!(found.is_some());
-        assert_eq!(found.unwrap().0, bin);
+        assert_eq!(found.unwrap(), bin);
     }
 
     #[test]

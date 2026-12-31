@@ -11,7 +11,7 @@
       Проверка: `cargo test --locked -p nfqws2-strategy modules::` —
       валидность реестра (уникальные id, whitelist путей, источник),
       `allowed()` принимает `nfqws2-strategy-mihomo` и отвергает чужие.
-- [ ] 1.2 Детект статуса модуля: поиск бинаря в `paths`, `check_elf`,
+- [x] 1.2 Детект статуса модуля: поиск бинаря в `paths`, `check_elf`,
       проба версии через `nfqws2_mihomo::Version::parse_from_output`
       (`rust/mihomo/src/lib.rs:52`), версия пакета через opkg/apk, состояние
       `absent|ready|disabled|update_available|unknown|error`.

@@ -9,6 +9,7 @@
 
 - Новый модуль `rust/panel/src/modules/` (`Module`, `ModuleKind`, `REGISTRY` с `mihomo`, `registry_is_valid()`); подключён в `main.rs`.
 - `packages::allowed()` разрешает пакеты из `REGISTRY` (`nfqws2-strategy-mihomo`) и по-прежнему отвергает чужие; список `MODULES` и поведение `compact` не изменены.
+- Детект статуса модуля (`rust/panel/src/modules/state.rs`): поиск бинаря в `paths`/`PATH`, `check_elf` (`release_assets`), проба версии через `nfqws2_mihomo::Version::parse_from_output`, состояния `absent|ready|disabled|update_available|unknown|error`, сравнение с доступной версией из фида. Юнит-тесты всех переходов состояний в `modules::state::tests`.
 
 ### AWG: awgtun-cli распознаётся по own_public_key в UAPI
 

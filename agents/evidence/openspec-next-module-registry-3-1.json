@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-3-1",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-awg-profile --lib engine_for_reports_module_disabled_without_alternative 2>&1 | grep -q '1 passed'",
+  "base_rev": "9fdd673b7df6fdfe1609d9c11638f43d93d3a9c7",
+  "head_rev": "066c04bb8019d997cfbe8b72100248cdd23ff4cd",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "",
+  "weak": "логи красного и зелёного совпадают — тест не зависит от фикса",
+  "generated_at": "2026-12-31T11:18:31Z",
+  "self_review": "границы allowed_paths соблюдены, legacy Go и данные роутера не тронуты; тест падает на базе (0 совпадений → grep rc 1) и проходит на HEAD; новые поля статуса аддитивны (`sha256`, `disabled`); секретов и AI-атрибуций в коммите нет."
+}

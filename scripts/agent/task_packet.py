@@ -144,7 +144,7 @@ def allowed_paths(finding: dict) -> str:
         change = Path(w).parent.name
         extra = TASK_EXTRA_PATHS.get(finding["id"], "")
         default = (
-            "rust/, frontend/src/, openspec/changes/" + change + "/, "
+            "rust/, frontend/src/, openspec/changes/" + change + "/, openspec/design/, "
             "packaging/, scripts/, .github/workflows/, docs/, CHANGELOG.md"
         )
         return extra + CHANGE_ALLOWED_PATHS.get(change, default)

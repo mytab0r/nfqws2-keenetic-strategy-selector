@@ -1,4 +1,4 @@
-//! HTTP API модулей: `POST /api/modules/{id}/install`.
+//! HTTP API модулей: `POST /api/modules/{id}/install`, `POST /api/modules/{id}/enabled`.
 
 use axum::{
     extract::{Path, State},
@@ -7,16 +7,19 @@ use axum::{
     Json, Router,
 };
 use nfqws2_config::{Key, Resolver};
+use serde::{Deserialize};
 use serde_json::{json, Value};
 
-use crate::http::{ApiError, Shared};
+use crate::http::{ApiError, ApiJson, Shared};
 use crate::modules::install::lock_for;
 use crate::modules::registry::Module;
 use crate::modules::{state, storage, REGISTRY};
 use crate::packages;
 
 pub fn routes() -> Router<Shared> {
-    Router::new().route("/api/modules/{id}/install", post(install))
+    Router::new()
+        .route("/api/modules/{id}/install", post(install))
+        .route("/api/modules/{id}/enabled", post(enabled))
 }
 
 async fn detect(module: &'static Module, enabled: bool) -> Result<Value, ApiError> {
@@ -58,6 +61,26 @@ async fn install(State(s): State<Shared>, Path(id): Path<String>) -> Result<Json
         Ok(()) => Ok(Json(json!({"ok": true, "module": status, "error": ""}))),
         Err(error) => Ok(Json(json!({"ok": false, "module": status, "error": error}))),
     }
+}
+
+#[derive(Deserialize)]
+struct EnabledToggle {
+    enabled: bool,
+}
+
+async fn enabled(
+    State(s): State<Shared>,
+    Path(id): Path<String>,
+    ApiJson(toggle): ApiJson<EnabledToggle>,
+) -> Result<Json<Value>, ApiError> {
+    let module: &'static Module = REGISTRY
+        .iter()
+        .find(|m| m.id == id)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("неизвестный модуль `{id}`")))?;
+    storage::set_enabled(&s.store, module.id, toggle.enabled).map_err(ApiError::from)?;
+    let enabled_now = storage::enabled(&s.store, module.id).map_err(ApiError::from)?;
+    let status = state::detect(module, enabled_now, None).to_json();
+    Ok(Json(json!({"ok": true, "module": status})))
 }
 
 #[cfg(test)]
@@ -110,5 +133,81 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("установка уже запущена"));
+    }
+
+    fn enabled_request(id: &str, enabled: bool) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/modules/{id}/enabled"))
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::to_string(&json!({"enabled": enabled})).unwrap()))
+            .unwrap()
+    }
+
+    async fn module_status(app: &Router, id: &str) -> Value {
+        let req = Request::builder()
+            .uri(format!("/api/modules"))
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let body = to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        value["modules"]
+            .as_array()
+            .expect("modules array")
+            .iter()
+            .find(|m| m["id"] == id)
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    #[tokio::test]
+    async fn enabled_unknown_module_is_404() {
+        let root = tempfile::tempdir().unwrap();
+        let res = test_app(root.path())
+            .oneshot(enabled_request("nonexistent", false))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 404);
+    }
+
+    #[tokio::test]
+    async fn enabled_flag_persists_and_absent_without_binary() {
+        let root = tempfile::tempdir().unwrap();
+        let app = test_app(root.path());
+        // Нет бинаря → absent, флаг по умолчанию включён.
+        let before = module_status(&app, "mihomo").await;
+        assert_eq!(before["enabled"], true);
+        assert_eq!(before["state"], "absent");
+
+        // Выключаем модуль — без бинаря остаётся absent (бинар не найден).
+        let res = app
+            .clone()
+            .oneshot(enabled_request("mihomo", false))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200, "{res:?}");
+        let body = to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["module"]["enabled"], false);
+        assert_eq!(value["module"]["state"], "absent");
+
+        // Флаг сохранился.
+        let after = module_status(&app, "mihomo").await;
+        assert_eq!(after["enabled"], false);
+        assert_eq!(after["state"], "absent");
+
+        // Включаем без бинаря → absent.
+        let res = app
+            .clone()
+            .oneshot(enabled_request("mihomo", true))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200);
+        let body = to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["module"]["enabled"], true);
+        assert_eq!(value["module"]["state"], "absent");
     }
 }

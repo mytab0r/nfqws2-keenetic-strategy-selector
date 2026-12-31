@@ -30,7 +30,7 @@
       повторный детект.
       Проверка: юнит-тесты с фейковым менеджером пакетов (успех/ошибка/
       параллельный вызов → 409); `scripts/agent/check.sh --fast`.
-- [ ] 1.5 `POST /api/modules/{id}/enabled`: запись флага в `modules.json`,
+- [x] 1.5 `POST /api/modules/{id}/enabled`: запись флага в `modules.json`,
       отключение mihomo не запускает супервизор (`rust/panel/src/mihomo.rs`,
       `rust/mihomo/src/supervisor.rs`), `status` при `enabled=false`
       возвращает «модуль отключён», включение без бинаря → `state=absent`.

@@ -692,6 +692,7 @@ pub(super) async fn install_cli(config: &Config) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::is_newer_version;
     use super::*;
     use crate::constants::*;
     use std::os::unix::fs::PermissionsExt;

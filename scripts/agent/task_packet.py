@@ -184,8 +184,8 @@ def build(finding: dict) -> str:
             "- [ ] Тест воспроизводит проблему и **падает** на базе (без фикса)",
             "- [ ] Фикс минимальный, одна причина изменения",
             f"- [ ] `{gate_fast}` зелёный",
-            f"- [ ] `scripts/agent/red_green.sh --task {slug} --cmd '<тест>'` → `red_failed=true, green_passed=true`",
-            "- [ ] Полный гейт перед PR: `" + full + "`",
+            f"- [ ] Свой тест падает на базе и проходит с фиксом (red→green запускает раннер: `scripts/agent/red_green.sh --task {slug} --cmd '<тест>'`)",
+            "- [ ] Полный гейт запускает раннер после тебя (не дублируй: `" + full + "`)",
             "- [ ] `CHANGELOG.md`, если поведение видно пользователю",
             *([f"- [ ] Отметить `[x]` в `{finding['where'].split(':')[0]}` (иначе та же задача вернётся в очередь)"]
               if fid.startswith("openspec.next.") else []),

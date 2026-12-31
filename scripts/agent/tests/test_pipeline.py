@@ -38,6 +38,7 @@ status = load("status")
 audit = load("audit")
 runner = load("runner")
 eg = load("epic_guard")
+review = load("review")
 
 
 class QueueIssueTest(unittest.TestCase):
@@ -802,6 +803,15 @@ class EpicGuardTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 quiet(["--apply", "--repo", "o/r", "--issue", "5"])
 
+
+class ReviewAllowedListTest(unittest.TestCase):
+    def test_allowed_paths_comma_list(self):
+        files = ["rust/panel/src/modules/storage.rs", "openspec/changes/module-registry/tasks.md",
+                 "agents/evidence/x.json", "scripts/agent/autonomy.py"]
+        allowed = "rust/, openspec/changes/module-registry/, scripts/"
+        self.assertEqual(review.validate_files(ROOT, files, allowed), [])
+        err = review.validate_files(ROOT, ["docs/agent-autonomy.md"], allowed)
+        self.assertTrue(err and "вне allowed_paths" in err[0])
 
 class RunnerCacheTest(unittest.TestCase):
     def test_cargo_env_defaults_and_respects_set(self):

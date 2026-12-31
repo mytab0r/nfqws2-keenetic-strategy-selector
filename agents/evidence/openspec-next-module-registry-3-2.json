@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-3-2",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy package_module_ 2>&1 | grep -E '[1-9][0-9]* passed'",
+  "base_rev": "8ae55bca8f08789e5465d4fc802879191a8e6b19",
+  "head_rev": "ff6ab574d11cec4cb5a8f86fbc723ca3d88b0b6c",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 551 filtered out; finished in 0.03s\n",
+  "weak": null,
+  "generated_at": "2026-12-31T12:33:12Z",
+  "self_review": "allowed_paths соблюдены (legacy Go/роутер не тронуты); тест красный на базе (0 совпадений → grep rc=1) и зелёный (8 passed); packages/preflight/modules и fast-гейт зелёные; секретов и AI-атрибуций нет"
+}

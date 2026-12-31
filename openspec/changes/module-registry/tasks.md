@@ -77,7 +77,7 @@
       отсутствии альтернативы.
       Проверка: юнит-тесты детекта/состояний и `engine_for` с отключённым
       движком; `cargo test --locked -p nfqws2-awg-profile`.
-- [ ] 3.2 Модули опциональных пакетов (`nfqws2-strategy-trace|tgws|geo`
+- [x] 3.2 Модули опциональных пакетов (`nfqws2-strategy-trace|tgws|geo`
       и т.п.): kind `Package`, детект по `modules/<id>/nfqws2-<id>` (как
       `verify_module` в `rust/panel/src/packages.rs:52`), установка из фида,
       включение/отключение; `preflight` не дублирует их статус, а

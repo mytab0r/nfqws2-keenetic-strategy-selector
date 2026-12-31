@@ -1,15 +1,14 @@
 {
   "task": "openspec-next-module-registry-3-1",
-  "cmd": "cd rust && cargo test --locked -p nfqws2-awg-profile --lib engine_for_reports_module_disabled_without_alternative 2>&1 | grep -q '1 passed'",
-  "base_rev": "9fdd673b7df6fdfe1609d9c11638f43d93d3a9c7",
-  "head_rev": "066c04bb8019d997cfbe8b72100248cdd23ff4cd",
+  "cmd": "cd rust && cargo test --locked -p nfqws2-awg-profile --lib engine_for_reports_module_disabled_without_alternative 2>&1 | grep '1 passed'",
+  "base_rev": "2fd0c8e2b90dbcf2fd87a92a95c7baa19b41f6ba",
+  "head_rev": "b2f230ee04be67085bcb0f499bf8ea39535cfea5",
   "red_rc": 1,
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
   "red_log_tail": "",
-  "green_log_tail": "",
-  "weak": "логи красного и зелёного совпадают — тест не зависит от фикса",
-  "generated_at": "2026-12-31T11:18:31Z",
-  "self_review": "границы allowed_paths соблюдены, legacy Go и данные роутера не тронуты; тест падает на базе (0 совпадений → grep rc 1) и проходит на HEAD; новые поля статуса аддитивны (`sha256`, `disabled`); секретов и AI-атрибуций в коммите нет."
+  "green_log_tail": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.00s\n",
+  "weak": null,
+  "generated_at": "2026-12-31T11:42:04Z"
 }

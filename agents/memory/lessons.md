@@ -615,5 +615,5 @@
 ## L-051 `cargo test <фильтр>` с нулём совпадений возвращает rc=0 — red→green по новому тесту без проверки счётчика слабый
 - **Область:** gate, red_green
 - **Наблюдение:** `red_green.sh` гоняет `TEST_CMD` на базе, где нового теста ещё нет: фильтр cargo находит 0 тестов, печатает `running 0 tests` и завершается с кодом 0. Красный прогон формально «не упал», а зелёный с несколькими тест-бинами (`--lib` + integration) содержит `running 0 tests` в интеграционных бинах → гейт бракует доказательство как слабое.
-- **Правило:** `TEST_CMD` для нового cargo-теста должен и падать на базе, и не печатать пустых бинов: `cd rust && cargo test --locked -p <crate> --lib <filter> 2>&1 | grep -q '<N> passed'` (и так же для бинарей: `--bin <name>`).
-- **Проверка:** `scripts/agent/red_green.sh --task openspec-next-module-registry-3-1 --cmd "cd rust && cargo test --locked -p nfqws2-awg-profile --lib engine_for_reports_module_disabled_without_alternative 2>&1 | grep -q '1 passed'"` → RED→GREEN.
+- **Правило:** `TEST_CMD` для нового cargo-теста должен и падать на базе, и не печатать пустых бинов: `cd rust && cargo test --locked -p <crate> --lib <filter> 2>&1 | grep '<N> passed'` (и так же для бинарей: `--bin <name>`). `grep -q` подавляет вывод: оба лога пусты, `red_green.sh` бракует их как совпавшие.
+- **Проверка:** `scripts/agent/red_green.sh --task openspec-next-module-registry-3-1 --cmd "cd rust && cargo test --locked -p nfqws2-awg-profile --lib engine_for_reports_module_disabled_without_alternative 2>&1 | grep '1 passed'"` → RED→GREEN.

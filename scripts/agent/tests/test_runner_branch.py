@@ -189,5 +189,11 @@ class PushFailureTest(unittest.TestCase):
         self.assertIn('reason="push_failed"', src)
         self.assertIn("return 4", src)
 
+class FindingNotReadyTest(unittest.TestCase):
+    def test_missing_finding_defers_without_attempt(self):
+        src = RUNNER.read_text()
+        self.assertIn('reason="finding_not_ready"', src)
+        self.assertIn("не найдена в audit-report.json", src)
+
 if __name__ == "__main__":
     unittest.main()

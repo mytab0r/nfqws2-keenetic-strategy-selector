@@ -37,36 +37,43 @@ pub fn routes() -> Router<Shared> {
         .route("/api/modules", get(modules))
 }
 async fn modules(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
-    let registry = crate::modules::REGISTRY;
-    let enabled_all = crate::modules::storage::all_enabled(&s.store)
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut items = Vec::new();
-    for module in registry {
-        let enabled = enabled_all.get(module.id).copied().unwrap_or(true);
-        let status = crate::modules::state::detect(module, enabled, None);
-        items.push(json!({
-            "id": status.id,
-            "title": status.title,
-            "kind": match status.kind {
-                crate::modules::registry::ModuleKind::Binary => "binary",
-                crate::modules::registry::ModuleKind::Package => "package",
-            },
-            "installed": status.installed,
-            "version": status.version,
-            "available_version": status.available_version,
-            "source": status.source,
-            "enabled": status.enabled,
-            "state": match status.state {
-                crate::modules::state::ModuleState::Absent => "absent",
-                crate::modules::state::ModuleState::Ready => "ready",
-                crate::modules::state::ModuleState::Disabled => "disabled",
-                crate::modules::state::ModuleState::UpdateAvailable => "update_available",
-                crate::modules::state::ModuleState::Unknown => "unknown",
-                crate::modules::state::ModuleState::Error => "error",
-            },
-            "error": status.error,
-        }));
-    }
+    // detect() запускает внешние команды (opkg/apk) с таймаутом — не блокируем async-воркер.
+    let store = s.store.clone();
+    let items = tokio::task::spawn_blocking(move || -> io::Result<Vec<Value>> {
+        let enabled_all = crate::modules::storage::all_enabled(&store)?;
+        Ok(crate::modules::REGISTRY
+            .iter()
+            .map(|module| {
+                let enabled = enabled_all.get(module.id).copied().unwrap_or(true);
+                let status = crate::modules::state::detect(module, enabled, None);
+                json!({
+                    "id": status.id,
+                    "title": status.title,
+                    "kind": match status.kind {
+                        crate::modules::registry::ModuleKind::Binary => "binary",
+                        crate::modules::registry::ModuleKind::Package => "package",
+                    },
+                    "installed": status.installed,
+                    "version": status.version,
+                    "available_version": status.available_version,
+                    "source": status.source,
+                    "enabled": status.enabled,
+                    "state": match status.state {
+                        crate::modules::state::ModuleState::Absent => "absent",
+                        crate::modules::state::ModuleState::Ready => "ready",
+                        crate::modules::state::ModuleState::Disabled => "disabled",
+                        crate::modules::state::ModuleState::UpdateAvailable => "update_available",
+                        crate::modules::state::ModuleState::Unknown => "unknown",
+                        crate::modules::state::ModuleState::Error => "error",
+                    },
+                    "error": status.error,
+                })
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     // `packages` сохранён: читает frontend/src/components/ui/MissingModule.tsx.
     Ok(Json(json!({
         "modules": items,

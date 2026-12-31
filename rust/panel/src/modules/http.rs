@@ -65,6 +65,8 @@ async fn install(
         "info",
         &format!("install module {} from {source}", module.id),
     );
+    let dst = install::target_path(module).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
+    let module_dir = crate::assets::module_dir();
     let result: Result<(), String> = match source {
         "feed" => match packages::find_manager(true) {
             Ok((manager, apk)) => {
@@ -74,24 +76,34 @@ async fn install(
             }
             Err(error) => Err(error.to_string()),
         },
-        "build" => match install::target_path(module) {
-            Ok(dst) => match tokio::task::spawn_blocking(move || {
-                install::install_build(module, &module_dir, &dst)
-            })
+        "build" => {
+            install::install_binary(
+                module,
+                dst.clone(),
+                move |dst| install::install_build(module, &module_dir, dst).map(|_| ()),
+                enabled,
+                None,
+            )
             .await
-            {
-                Ok(Ok(_)) => Ok(()),
-                Ok(Err(error)) => Err(error),
-                Err(error) => Err(error.to_string()),
-            },
-            Err(error) => Err(error),
-        },
-        _ => match install::target_path(module) {
-            Ok(dst) => install::install_release(module, &s.config.repo, &dst)
-                .await
-                .map(|_| ()),
-            Err(error) => Err(error),
-        },
+        }
+        _ => {
+            let repo = s.config.repo.clone();
+            install::install_binary(
+                module,
+                dst,
+                move |dst| {
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    rt.block_on(install::install_release(module, &repo, dst))
+                        .map(|_| ())
+                },
+                enabled,
+                None,
+            )
+            .await
+        }
     };
     let status = detect(module, enabled).await?;
     match result {

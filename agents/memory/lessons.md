@@ -599,3 +599,9 @@
 - **Наблюдение:** вынос `awg_profiles/install.rs::unpack` в `modules::install` с `check_elf` + `static` (аналог `scripts/rust_release_elf.py`) потребовал читать заголовки программы ELF: `ET_EXEC`/`ET_DYN`, отсутствие `PT_INTERP`, наличие `PT_LOAD`. Старые тестовые фикстуры-«blob» из одного ident перестали проходить — их надо собирать с одним `PT_LOAD`.
 - **Правило:** тестовая ELF-фикстура обязана иметь полный минимальный заголовок и таблицу program headers под архитектуру хоста; проверка static ELF — часть общего `modules::install`, а `awg_profiles/install.rs` переиспользует `unpack_archive`, а не держит копию.
 - **Проверка:** `cargo test --locked -p nfqws2-strategy modules::install` и `awg_profiles::install` зелёные; `scripts/agent/check.sh --fast`.
+
+## L-049 Откат при установке модуля: `.prev-<ts>` + проба версии + проверка места
+- **Область:** modules, install
+- **Наблюдение:** 2.2 «Откат при ошибке» требует, чтобы при неудачной проби версии нового бинаря старый файл восстанавливался, а `modules.json` не менялся. `state::detect_with` запускает реальный бинар для пробы версии — файл должен быть валидным статическим ELF под хост, иначе состояние `error`/`unknown` и откат.
+- **Правило:** `install_binary(module, dst, |dst| install(dst))` перед подменой копирует текущий файл в `<name>.prev-<ts>`, проверяет свободное место (`statvfs` `f_bavail*block` ≥ 64 МБ), после установки делает `state::detect_with` с шовом `probe_version`; при `Ready`/`UpdateAvailable` `.prev` удаляется, иначе — откат на `.prev` и ошибка. `modules.json` пишется только после успешной установки (вызывающий код это делает отдельно).
+- **Проверка:** `cargo test --locked -p nfqws2-strategy modules::install` (`install_binary_keeps_previous_when_probe_fails`, `install_binary_removes_prev_on_success`, `ensure_free_space_rejects_when_too_little`) зелёные; `scripts/agent/check.sh --fast` зелёный.

@@ -151,8 +151,7 @@ fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Option<std::process
 
 /// Пробует версию бинаря: запускает `version_args` с таймаутом 2 с, парсит
 /// `version_parser`.
-#[allow(dead_code)]
-fn probe_version(module: &Module, path: &Path) -> Option<String> {
+pub(crate) fn probe_version(module: &Module, path: &Path) -> Option<String> {
     let args = module.version_args?;
     let mut cmd = Command::new(path);
     cmd.args(args);

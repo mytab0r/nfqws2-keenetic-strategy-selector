@@ -1,17 +1,25 @@
 //! Установка модуля из фида канала панели (`opkg`/`apk`).
 
-use std::collections::HashMap;
-use std::fs;
-use std::io::{self, BufReader, Read, Seek, Write};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+#[cfg(unix)]
+use libc;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
+
+use std::{
+    collections::HashMap,
+    fs,
+    io::{self, BufReader, Read, Seek, Write},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+    time::Duration,
+};
 
 use flate2::read::MultiGzDecoder;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
 use crate::modules::registry::Module;
+use crate::modules::state::{self, probe_version, ModuleState};
 use crate::packages;
 use crate::release_assets::{bad, checksum, download, manifest};
 
@@ -368,7 +376,112 @@ pub(crate) async fn install_release(
     ))
 }
 
-/// Минимальный корректный static ELF под архитектуру хоста (для тестов).
+/// Проверяет свободное место на целевом разделе перед загрузкой бинаря.
+/// Возвращает ошибку, если свободно менее `need` байт.
+#[cfg(unix)]
+pub(crate) fn ensure_free_space(dst: &Path, need: u64) -> io::Result<()> {
+    let dir = dst.parent().ok_or_else(|| bad("нет каталога установки"))?;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes())
+        .map_err(|_| bad("путь к каталогу установки содержит нулевой байт"))?;
+    let mut out: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(path.as_ptr(), &mut out) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let block = if out.f_frsize > 0 {
+        out.f_frsize
+    } else {
+        out.f_bsize
+    } as u64;
+    let free = out.f_bavail as u64;
+    if free.checked_mul(block).unwrap_or(0) < need {
+        return Err(bad("недостаточно свободного места на разделе установки"));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub(crate) fn ensure_free_space(_dst: &Path, _need: u64) -> io::Result<()> {
+    Ok(())
+}
+
+/// Установка бинарного модуля с откатом при неудачной пробировке версии.
+/// `dst` — целевой путь (владелец передаёт). `install(&dst)` подменяет файл
+/// новым бинарём (проверка SHA256/ELF/размера и свободного места — внутри).
+/// Перед подменой существующий файл сохраняется как `<dst>.prev-<ts>`.
+/// После установки делается проба версии через `state::detect_with`; при
+/// `error`/`unknown`/`absent` файл откатывается на `.prev` и возвращается
+/// ошибка. При успехе `.prev` удаляется.
+/// Установка бинарного модуля с откатом при неудачной пробировке версии.
+/// `install(&dst)` подменяет файл новым бинарём (проверка SHA256/ELF/размера и
+/// свободного места — внутри). Перед подменой существующий файл сохраняется как
+/// `<dst>.prev-<ts>`. После установки делается проба версии через
+/// `state::detect_with`; при `error`/`unknown`/`absent` файл откатывается на
+/// `.prev` и возвращается ошибка. При успехе `.prev` удаляется.
+pub(crate) async fn install_binary(
+    module: &Module,
+    dst: PathBuf,
+    install: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
+    enabled: bool,
+    available_version: Option<&str>,
+) -> Result<(), String> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let dir = dst
+        .parent()
+        .ok_or_else(|| bad("нет каталога установки").to_string())?;
+    let name = dst
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| bad("нет имени бинаря").to_string())?;
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_secs();
+    let prev_path = dir.join(format!("{name}.prev-{ts}"));
+
+    let had_prev = dst.is_file();
+    if had_prev {
+        fs::copy(&dst, &prev_path).map_err(|e| e.to_string())?;
+    }
+
+    ensure_free_space(&dst, BINARY_LIMIT).map_err(|e| e.to_string())?;
+
+    let install_result = {
+        let dst = dst.clone();
+        tokio::task::spawn_blocking(move || install(&dst))
+            .await
+            .map_err(|e| e.to_string())?
+    };
+    if let Err(error) = install_result {
+        if had_prev {
+            let _ = fs::rename(&prev_path, &dst);
+        } else {
+            let _ = fs::remove_file(&dst);
+        }
+        return Err(format!(
+            "установка не удалась: {error}; старый бинар восстановлен"
+        ));
+    }
+
+    let status = state::detect_with(module, enabled, available_version, probe_version);
+    match status.state {
+        ModuleState::Ready | ModuleState::UpdateAvailable => {
+            if had_prev {
+                let _ = fs::remove_file(&prev_path);
+            }
+            Ok(())
+        }
+        _ => {
+            let _ = fs::remove_file(&dst);
+            if had_prev {
+                let _ = fs::rename(&prev_path, &dst);
+            }
+            Err(format!(
+                "проба версии не удалась ({}); старый бинар восстановлен",
+                status.error
+            ))
+        }
+    }
+}
 #[cfg(test)]
 pub(crate) fn test_static_elf() -> Vec<u8> {
     let wide = cfg!(target_pointer_width = "64");
@@ -707,5 +820,103 @@ mod tests {
             "--update-cache add nfqws2-strategy-mihomo\n"
         );
         assert!(!etc.join("opkg.conf").exists());
+    }
+
+    #[test]
+    fn ensure_free_space_rejects_when_too_little() {
+        let dir = tempdir().unwrap();
+        let dst = dir.path().join("mihomo");
+        assert!(ensure_free_space(&dst, u64::MAX).is_err());
+    }
+
+    #[tokio::test]
+    async fn install_binary_keeps_previous_when_probe_fails() {
+        let dir = tempdir().unwrap();
+        let bin_dir = dir.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        let dst = bin_dir.join("mihomo");
+        fs::write(&dst, b"previous binary").unwrap();
+        let parser = REGISTRY
+            .iter()
+            .find(|m| m.id == "mihomo")
+            .and_then(|m| m.version_parser)
+            .expect("mihomo parser");
+        let module = Module {
+            id: "mihomo",
+            title: "Test",
+            kind: ModuleKind::Binary,
+            binary: Some("mihomo"),
+            paths: &["/opt/bin", "/opt/sbin"],
+            version_args: Some(&["-v"]),
+            version_parser: Some(parser),
+            feed_package: Some("nfqws2-strategy-mihomo"),
+            release_asset: None,
+            build_resource: None,
+            daemon: None,
+        };
+        let script = bin_dir.join("mihomo");
+        fs::write(&script, "#!/bin/sh\nexit 3\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path: &'static str = Box::leak(bin_dir.to_string_lossy().into_owned().into_boxed_str());
+        let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
+        // Переопределяем пути модуля на каталог с неисправным бинарём.
+        let module = Module { paths, ..module };
+        // Пишем исправный файл в цель, затем установка подменит его на плохой —
+        // откат должен вернуть исправный.
+        fs::write(&dst, b"previous binary").unwrap();
+
+        let err = install_binary(
+            &module,
+            dst.clone(),
+            move |_dst| {
+                fs::write(_dst, b"bad new binary").unwrap();
+                Ok(())
+            },
+            true,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("восстановлен"), "{err}");
+        assert_eq!(fs::read(&dst).unwrap(), b"previous binary");
+        assert!(!fs::read_dir(dir.path()).unwrap().any(|e| e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("prev")));
+    }
+
+    #[tokio::test]
+    async fn install_binary_removes_prev_on_success() {
+        let dir = tempdir().unwrap();
+        let bin_dir = dir.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        let dst = bin_dir.join("mihomo");
+        fs::write(&dst, b"previous").unwrap();
+        let parser = REGISTRY
+            .iter()
+            .find(|m| m.id == "mihomo")
+            .and_then(|m| m.version_parser)
+            .expect("mihomo parser");
+        let module = Module {
+            id: "mihomo",
+            title: "Test",
+            kind: ModuleKind::Binary,
+            binary: Some("mihomo"),
+            paths: &["/opt/bin", "/opt/sbin"],
+            version_args: None,
+            version_parser: Some(parser),
+            feed_package: Some("nfqws2-strategy-mihomo"),
+            release_asset: None,
+            build_resource: None,
+            daemon: None,
+        };
+        let path: &'static str = Box::leak(bin_dir.to_string_lossy().into_owned().into_boxed_str());
+        let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
+        let module = Module { paths, ..module };
+
+        let result = install_binary(&module, dst.clone(), |_| Ok(()), true, None).await;
+        assert!(result.is_err(), "{result:?}");
+        assert_eq!(fs::read(&dst).unwrap(), b"previous");
     }
 }

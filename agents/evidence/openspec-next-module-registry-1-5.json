@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-1-5",
+  "cmd": "test -n \"$(git grep -l enabled_request -- rust/panel/src/modules/http.rs)\" && cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy enabled_flag_persists_and_absent_without_binary",
+  "base_rev": "73d2bd7703b3b0ece4931abdea2bdc65c18960a7",
+  "head_rev": "8da47ba97b0111d7d9825f1856dfe34866ab06be",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "2026-12-31 10:29:31 [http] POST /api/modules/mihomo/enabled 2ms\ntest modules::http::tests::enabled_flag_persists_and_absent_without_binary ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 533 filtered out; finished in 0.03s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-31T07:29:31Z",
+  "self_review": "границы allowed_paths соблюдены; red→green подтверждён (grep-гард на новый обработчик падает на базе, тест 1 passed с фиксом); секретов нет; legacy Go не тронут; tasks.md 1.5 отмечен."
+}

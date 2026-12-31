@@ -218,7 +218,11 @@ async fn status(State(s): State<Shared>) -> Result<Json<MihomoStatus>, ApiError>
     let router_root = s.router_root.clone();
     let data_dir = s.config.data_dir.clone();
 
-    blocking(move || mihomo_status(&store_clone, &router_root, &data_dir).map(Json)).await
+    blocking(move || {
+        let enabled = crate::modules::storage::enabled(&store_clone, "mihomo").unwrap_or(true);
+        mihomo_status(&store_clone, &router_root, &data_dir, enabled).map(Json)
+    })
+    .await
 }
 
 async fn apply(
@@ -367,7 +371,18 @@ fn mihomo_status(
     _store: &nfqws2_store::Store,
     _router_root: &FsPath,
     data_dir: &str,
+    enabled: bool,
 ) -> io::Result<MihomoStatus> {
+    // Модуль отключён пользователем: супервизор не запускается, бинарь не трогаем.
+    if !enabled {
+        return Ok(MihomoStatus {
+            running: false,
+            version: None,
+            controller: None,
+            error: Some("модуль отключён".into()),
+        });
+    }
+
     // Try to discover mihomo binary
     let binary = match Binary::discover() {
         Ok(b) => b,
@@ -645,6 +660,32 @@ mod tests {
         // If mihomo is not in PATH, error is returned but version is from binary discovery
         // This test just ensures the endpoint responds correctly
         assert!(body["version"].is_null() || body["version"].is_string());
+    }
+
+    #[tokio::test]
+    async fn mihomo_status_disabled_when_module_turned_off() {
+        let _lock = ENV_LOCK.lock().await;
+        let tmp = tempdir().unwrap();
+        let state = crate::http::AppState::open(
+            Config {
+                data_dir: tmp.path().join("db").display().to_string(),
+                ..Default::default()
+            },
+            tmp.path(),
+            true,
+        )
+        .unwrap();
+        let app = crate::http::router(state.clone());
+
+        crate::modules::storage::set_enabled(&state.store, "mihomo", false).unwrap();
+
+        let (code, body) = get(&app, "/api/mihomo/status").await;
+        assert_eq!(code, 200);
+        assert_eq!(body["running"], false);
+        assert!(body["version"].is_null());
+        assert_eq!(body["controller"], Value::Null);
+        assert!(body["error"].is_string());
+        assert!(body["error"].as_str().unwrap().contains("отключён"));
     }
 
     #[tokio::test]

@@ -1,18 +1,18 @@
 Package: nfqws2-strategy-compact
-Version: 2.1.43
+Version: 2.1.44
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 18034834
 Description: Compact router panel
-Depends: nfqws2-strategy-runs (= 2.1.43), nfqws2-strategy-blockcheck (= 2.1.43), nfqws2-strategy-strategies (= 2.1.43), nfqws2-strategy-geo (= 2.1.43), nfqws2-strategy-trace (= 2.1.43), nfqws2-strategy-tgws (= 2.1.43), nfqws2-strategy-awgtun (= 2.1.43), nfqws2-strategy-mihomo (= 2.1.43), nfqws2-strategy-awg-engine (= 2.1.43)
-Filename: nfqws2-strategy-compact_2.1.43_mipsel-3.4_kn.ipk
-Size: 7809718
-SHA256sum: d3b31076df3215b82b502d893332b435037dad5075a2db2f3d665c584f5beecb
+Depends: nfqws2-strategy-runs (= 2.1.44), nfqws2-strategy-blockcheck (= 2.1.44), nfqws2-strategy-strategies (= 2.1.44), nfqws2-strategy-geo (= 2.1.44), nfqws2-strategy-trace (= 2.1.44), nfqws2-strategy-tgws (= 2.1.44), nfqws2-strategy-awgtun (= 2.1.44), nfqws2-strategy-mihomo (= 2.1.44), nfqws2-strategy-awg-engine (= 2.1.44)
+Filename: nfqws2-strategy-compact_2.1.44_mipsel-3.4_kn.ipk
+Size: 7809719
+SHA256sum: fb15b69aa19f3974b0b876d178c6ed633b4deb95855b5f6499b6852ecbfe8d18
 
 Package: nfqws2-strategy-runs
-Version: 2.1.43
+Version: 2.1.44
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
@@ -20,12 +20,12 @@ Priority: optional
 Installed-Size: 2846850
 Description: HTTPS checks through the current router configuration and saved run reports
 Depends: curl, ca-certificates
-Filename: nfqws2-strategy-runs_2.1.43_mipsel-3.4_kn.ipk
-Size: 1311392
-SHA256sum: 8e1616a1e3e93b3f19c6e7d5f91199a72b4065a93aa1089ceeae3cbdf885913f
+Filename: nfqws2-strategy-runs_2.1.44_mipsel-3.4_kn.ipk
+Size: 1311396
+SHA256sum: ff8c80e0148a9dd280a15078d6255fd0052381be05608b18d6a2028c4f89ab6b
 
 Package: nfqws2-strategy-blockcheck
-Version: 2.1.43
+Version: 2.1.44
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
@@ -33,24 +33,24 @@ Priority: optional
 Installed-Size: 699185
 Description: BlockCheck (requires firmware ip and iptables commands)
 Depends: curl
-Filename: nfqws2-strategy-blockcheck_2.1.43_mipsel-3.4_kn.ipk
-Size: 337904
-SHA256sum: 564ad6fff785ad19340725863f31aa57f3ddf657ea783a776c2c2af133175a22
+Filename: nfqws2-strategy-blockcheck_2.1.44_mipsel-3.4_kn.ipk
+Size: 337905
+SHA256sum: e4f38057719b135d94615869805b9cba3666ccf20e213372038d01e2d7cb8805
 
 Package: nfqws2-strategy-strategies
-Version: 2.1.43
+Version: 2.1.44
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 824943
 Description: Compact router panel strategies module
-Filename: nfqws2-strategy-strategies_2.1.43_mipsel-3.4_kn.ipk
-Size: 401706
-SHA256sum: 4428511c54cd14afcb508fe8f76da9221e704192216c86cf64c4fd137dab82c3
+Filename: nfqws2-strategy-strategies_2.1.44_mipsel-3.4_kn.ipk
+Size: 401707
+SHA256sum: be72f86503f56515f90de4784f60017f87b91cfef2ac60f0b6207d9a202b4988
 
 Package: nfqws2-strategy-geo
-Version: 2.1.43
+Version: 2.1.44
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
@@ -58,12 +58,12 @@ Priority: optional
 Installed-Size: 437778
 Description: Compact router panel geo module
 Depends: curl
-Filename: nfqws2-strategy-geo_2.1.43_mipsel-3.4_kn.ipk
-Size: 216923
-SHA256sum: b4fff396badeb7215fccede1fb9d91aa7f6d78a777f3b35c3db6c9b0ab4a9fbd
+Filename: nfqws2-strategy-geo_2.1.44_mipsel-3.4_kn.ipk
+Size: 216924
+SHA256sum: 61f043a12572d2198b2d919c010870de04d388559b0b150608a33c9c0e0249ca
 
 Package: nfqws2-strategy-trace
-Version: 2.1.43
+Version: 2.1.44
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
@@ -71,12 +71,12 @@ Priority: optional
 Installed-Size: 712688
 Description: Connection tracing and packet capture
 Depends: tcpdump
-Filename: nfqws2-strategy-trace_2.1.43_mipsel-3.4_kn.ipk
-Size: 347090
-SHA256sum: a8a5c2e318d9348afa5f2d7e86000cb9523f49cbb9e55da430f1c4d7d1183dee
+Filename: nfqws2-strategy-trace_2.1.44_mipsel-3.4_kn.ipk
+Size: 347089
+SHA256sum: eaa8fc049b7323ace8a2ae397886921d9fb39b15dc3349286152a6ec85189e3a
 
 Package: nfqws2-strategy-tgws
-Version: 2.1.43
+Version: 2.1.44
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
@@ -84,42 +84,42 @@ Priority: optional
 Installed-Size: 2569613
 Description: Telegram MTProto over TLS WebSocket
 Depends: ca-certificates
-Filename: nfqws2-strategy-tgws_2.1.43_mipsel-3.4_kn.ipk
+Filename: nfqws2-strategy-tgws_2.1.44_mipsel-3.4_kn.ipk
 Size: 1177790
-SHA256sum: f5ac9228ace203a71273d987fe2c245fade1ccd01003dec45c4da8651d0ec440
+SHA256sum: 7cb3a9dd59bd17416eccde84e3615cedf3030a006cf5ddb223c9e0fabf555316
 
 Package: nfqws2-strategy-awgtun
-Version: 2.1.43
+Version: 2.1.44
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 1796444
 Description: awgtun-cli userspace WireGuard engine
-Filename: nfqws2-strategy-awgtun_2.1.43_mipsel-3.4_kn.ipk
-Size: 793597
-SHA256sum: c9ba6ed371bd1e51728e5edd47b0d5ba9f4914883b735ee58646f7424aff795a
+Filename: nfqws2-strategy-awgtun_2.1.44_mipsel-3.4_kn.ipk
+Size: 793599
+SHA256sum: 77a1b1def2c24a750f28574edf049d47f2889b162f19c611acfafab608bde4a3
 
 Package: nfqws2-strategy-mihomo
-Version: 2.1.43
+Version: 2.1.44
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 70123677
 Description: Mihomo proxy binary (external, userspace)
-Filename: nfqws2-strategy-mihomo_2.1.43_mipsel-3.4_kn.ipk
-Size: 22145410
-SHA256sum: e13aa75d08132e1bd6f65466ca1335912e9af420a4698cbdf37c7ba465e716f8
+Filename: nfqws2-strategy-mihomo_2.1.44_mipsel-3.4_kn.ipk
+Size: 22145409
+SHA256sum: faf009e21d46154a75f588dce9500de3654253fa337c3b8099c9a34b620df744
 
 Package: nfqws2-strategy-awg-engine
-Version: 2.1.43
+Version: 2.1.44
 Architecture: mipsel-3.4_kn
 Maintainer: NFQWS2 Strategy
 Section: net
 Priority: optional
 Installed-Size: 392368
 Description: n2s-awg-engine userspace AmneziaWG engine
-Filename: nfqws2-strategy-awg-engine_2.1.43_mipsel-3.4_kn.ipk
-Size: 190657
-SHA256sum: 0b0bfa525c052e345dda0ed6eee0b2e53c6dc304f2fb2bc80a014aad72b42973
+Filename: nfqws2-strategy-awg-engine_2.1.44_mipsel-3.4_kn.ipk
+Size: 190659
+SHA256sum: e893e9c61a7e208b9b8fc704c50a04280913b9f83ea63a69710a6056772533a9

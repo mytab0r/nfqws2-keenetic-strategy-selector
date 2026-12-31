@@ -160,14 +160,23 @@ def priority_key(issue: dict) -> tuple[float, int]:
             issue["number"])
 
 
-def save_branch(branch: str, message: str) -> list[str]:
-    """Коммитит всё изменённое (если есть) и пушит ветку. Возвращает список файлов."""
+def push_branch(branch: str) -> bool:
+    """Пушит ветку с одним повтором; ошибку печатает (а не глотает)."""
+    for attempt in (1, 2):
+        r = sh(["git", "push", "-q", "-u", "origin", branch], timeout=300)
+        if r.returncode == 0:
+            return True
+        print(f"git push {branch}: попытка {attempt} не прошла: {(r.stderr or '').strip()[:300]}",
+              file=sys.stderr)
+    return False
+
+def save_branch(branch: str, message: str) -> tuple[list[str], bool]:
+    """Коммитит всё изменённое (если есть) и пушит ветку. Возвращает (файлы, push_ok)."""
     paths = [l[3:].strip() for l in sh(["git", "status", "--porcelain"]).stdout.splitlines() if l.strip()]
     if paths:
         sh(["git", "add", "--", *paths], check=True)
         sh(["git", *OWNER, "commit", "-q", "-m", message], check=True)
-    sh(["git", "push", "-q", "-u", "origin", branch], timeout=300, check=False)
-    return paths
+    return paths, push_branch(branch)
 
 
 def detach_worktree(branch: str) -> None:
@@ -233,7 +242,7 @@ def fail_task(issue_no: int, slug: str, branch: str, reason: str, why: list[str]
     rel = str(esc.relative_to(ROOT))
     sh(["git", "add", "--", rel])
     sh(["git", *OWNER, "commit", "-q", "-m", f"task: эскалация по {slug}"], check=False)
-    sh(["git", "push", "-q", "-u", "origin", branch], timeout=300, check=False)
+    push_branch(branch)
     detach_worktree(branch)
     sh(["gh", "issue", "comment", str(issue_no), "--body",
         "Раннер: PR не открыт. " + "; ".join(why)
@@ -504,7 +513,12 @@ def cmd_run(args: argparse.Namespace) -> int:
             pass
 
     # ветка и коммит — сохраняем работу в любом случае, чтобы её можно было доделать
-    paths = save_branch(branch, f"task: {issue['title']} (#{issue['number']})")
+    paths, pushed = save_branch(branch, f"task: {issue['title']} (#{issue['number']})")
+    if not pushed:
+        # инфра-сбой push: работа осталась в локальной ветке, попытку не жжём
+        print(f"push ветки {branch} не прошёл — откладываю (rc=4)", file=sys.stderr)
+        record_outcome(slug=slug, issue=issue["number"], ok=False, reason="push_failed", cost=cost)
+        return 4
 
     if not (red_green_ok and gate_full_ok):
         reason = []

@@ -168,5 +168,26 @@ class PrCreateRaceTest(unittest.TestCase):
         self.assertIn('existing = sh(["gh", "pr", "list", "--head", branch', src)
         self.assertIn('reason="pr_exists"', src)
 
+class PushFailureTest(unittest.TestCase):
+    """Сбой push — не повод жечь попытку: push_branch повторяет, cmd_run откладывает (rc=4)."""
+
+    def test_push_retries_once_and_reports_failure(self):
+        with mock.patch.object(runner, "sh") as m:
+            m.return_value = mock.Mock(returncode=1, stdout="", stderr="fatal: rejected")
+            self.assertFalse(runner.push_branch("task/x"))
+            self.assertEqual(m.call_count, 2)
+
+    def test_push_succeeds_first_time(self):
+        with mock.patch.object(runner, "sh") as m:
+            m.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            self.assertTrue(runner.push_branch("task/x"))
+            self.assertEqual(m.call_count, 1)
+
+    def test_cmd_run_defers_on_push_failure(self):
+        src = RUNNER.read_text()
+        self.assertIn("if not pushed:", src)
+        self.assertIn('reason="push_failed"', src)
+        self.assertIn("return 4", src)
+
 if __name__ == "__main__":
     unittest.main()

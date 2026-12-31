@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-1-4",
+  "cmd": "test -f rust/panel/src/modules/install.rs && cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::install && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy modules::http",
+  "base_rev": "566d5428c7b0c90c272ab32c0d357fb188afe658",
+  "head_rev": "d94f95b208bcc0aa17a394c8af6bdf6673e8294e",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "2026-12-31 09:24:41 [http] POST /api/modules/mihomo/install 0ms\ntest modules::http::tests::parallel_install_returns_409 ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 529 filtered out; finished in 0.05s\n\n",
+  "weak": null,
+  "generated_at": "2026-12-31T06:24:41Z",
+  "self_review": "allowed_paths соблюдены (agents/memory/lessons.md не тронут); legacy-Go/generated не затронуты; opkg.conf восстанавливается в тесте; секретов и AI-атрибуций нет; не проверено: живая установка из фида на стенде/роутере и apk-фид канала панели (для apk фид панели не настраивается, используется нативный)."
+}

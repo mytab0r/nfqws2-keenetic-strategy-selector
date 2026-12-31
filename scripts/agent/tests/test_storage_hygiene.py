@@ -117,7 +117,7 @@ class WorktreePruneTest(RepoCase):
             freed = aut.prune_caches(dry=False)
         self.assertIn(str(wt1 / "target"), freed)
         self.assertIn(str(wt2 / "target"), freed)
-        self.assertTrue(any(c[:2] == ["cargo", "clean"] for c in calls), calls)
+        self.assertFalse(any(c[:2] == ["cargo", "clean"] for c in calls), calls)
 
     def test_all_roots_merged_old_detached_dirty_live_slot(self):
         # влитая ветка в .claude/worktrees
@@ -273,7 +273,7 @@ class CacheTmpPruneTest(unittest.TestCase):
                  mock.patch.object(aut, "sh", fake_sh):
                 freed = aut.prune_caches(dry=False)
             self.assertIn(str(target), freed)
-            self.assertTrue(any(c[:2] == ["cargo", "clean"] for c in calls), calls)
+            self.assertFalse(any(c[:2] == ["cargo", "clean"] for c in calls), calls)
             self.assertFalse(old.exists())
             self.assertTrue(new.exists())
             self.assertFalse(accept.exists())
@@ -310,6 +310,109 @@ class UnifiedCargoPolicyTest(unittest.TestCase):
         self.assertIn("N2S_MIN_FREE_MB", chk)
         # rust-release не должен оставлять клон gh-pages в TMPDIR при падении
         self.assertIn("trap 'rm -rf \"$checkout\"' EXIT", rel)
+
+
+class SharedCacheAgePruneTest(unittest.TestCase):
+    def _mk_cache(self, tmp: Path) -> Path:
+        target = tmp / "target"
+        for prof in ("debug", "release"):
+            for name in ("deps", "build", ".fingerprint"):
+                (target / prof / name).mkdir(parents=True)
+            (target / prof / "incremental").mkdir(parents=True)
+        # старые файлы — старше CARGO_TARGET_AGE_DAYS (7 дн по умолчанию)
+        for p in [target / "debug" / "deps" / "old.dep",
+                  target / "debug" / ".fingerprint" / "old.fp",
+                  target / "release" / "build" / "old.o"]:
+
+            p.write_text("x")
+            os.utime(p, (time.time() - 30 * 86400,) * 2)
+        # свежие файлы — остаются
+        for p in [target / "debug" / "deps" / "new.dep",
+                  target / "debug" / ".fingerprint" / "new.fp",
+                  target / "release" / "incremental" / "keep"]:
+
+            p.write_text("y")
+        return target
+
+    def test_shared_cache_pruned_by_age_not_cargo_clean(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            target = self._mk_cache(tmp)
+            repo = tmp / "repo"
+            (repo / "rust" / "Cargo.toml").parent.mkdir(parents=True)
+            (repo / "rust" / "Cargo.toml").write_text("[workspace]\n")
+            calls = []
+
+            def fake_sh(cmd, **kw):
+                calls.append(cmd)
+                return aut.R(0, "", "")
+
+            with mock.patch.object(aut, "REPO", repo), \
+                 mock.patch.object(aut, "CARGO_TARGET_DIRS", [target]), \
+                 mock.patch.object(aut, "CARGO_TARGET_AGE_DAYS", 7), \
+                 mock.patch.object(aut, "_dir_size_gb", lambda p: 99.0), \
+                 mock.patch.object(aut, "sh", fake_sh):
+                freed = aut.prune_caches(dry=False)
+            self.assertIn(str(target), freed)
+            self.assertTrue(target.is_dir(), "общий кэш не обнулён")
+            self.assertFalse(any(c[:2] == ["cargo", "clean"] for c in calls), calls)
+            self.assertFalse((target / "debug" / "incremental").exists())
+            self.assertFalse((target / "release" / "incremental").exists())
+            self.assertFalse((target / "debug" / "deps" / "old.dep").exists())
+            self.assertFalse((target / "debug" / ".fingerprint" / "old.fp").exists())
+            self.assertFalse((target / "release" / "build" / "old.o").exists())
+            self.assertTrue((target / "debug" / "deps" / "new.dep").exists())
+            self.assertTrue((target / "debug" / ".fingerprint" / "new.fp").exists())
+
+    def test_worktree_target_removed_even_small(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            wt = tmp / "worktrees" / "slot-1"
+            wt.mkdir(parents=True)
+            (wt / "target").mkdir()
+            (wt / "target" / "x").write_text("x")
+            repo = tmp / "repo"
+            (repo / "rust" / "Cargo.toml").parent.mkdir(parents=True)
+            (repo / "rust" / "Cargo.toml").write_text("[workspace]\n")
+            calls = []
+
+            def fake_sh(cmd, **kw):
+                calls.append(cmd)
+                return aut.R(0, "", "")
+
+            with mock.patch.object(aut, "REPO", repo), \
+                 mock.patch.object(aut, "WORKTREES", tmp / "worktrees"), \
+                 mock.patch.object(aut, "CARGO_TARGET_DIRS", []), \
+                 mock.patch.object(aut, "_dir_size_gb", lambda p: 0.0), \
+                 mock.patch.object(aut, "sh", fake_sh):
+                freed = aut.prune_caches(dry=False)
+            self.assertIn(str(wt / "target"), freed)
+            self.assertFalse((wt / "target").exists(), "worktree target удалён целиком, хоть и маленький")
+            self.assertFalse(any(c[:2] == ["cargo", "clean"] for c in calls), calls)
+
+    def test_shared_cache_under_limit_untouched(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            target = self._mk_cache(tmp)
+            repo = tmp / "repo"
+            (repo / "rust" / "Cargo.toml").parent.mkdir(parents=True)
+            (repo / "rust" / "Cargo.toml").write_text("[workspace]\n")
+            calls = []
+
+            def fake_sh(cmd, **kw):
+                calls.append(cmd)
+                return aut.R(0, "", "")
+
+            with mock.patch.object(aut, "REPO", repo), \
+                 mock.patch.object(aut, "CARGO_TARGET_DIRS", [target]), \
+                 mock.patch.object(aut, "CARGO_TARGET_AGE_DAYS", 7), \
+                 mock.patch.object(aut, "_dir_size_gb", lambda p: 1.0), \
+                 mock.patch.object(aut, "sh", fake_sh):
+                freed = aut.prune_caches(dry=False)
+            self.assertNotIn(str(target), freed)
+            self.assertTrue((target / "debug" / "deps" / "old.dep").exists())
+            self.assertTrue((target / "debug" / "incremental").exists())
+            self.assertFalse(any(c[:2] == ["cargo", "clean"] for c in calls), calls)
 
 
 if __name__ == "__main__":

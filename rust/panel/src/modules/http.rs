@@ -7,7 +7,7 @@ use axum::{
     Json, Router,
 };
 use nfqws2_config::{Key, Resolver};
-use serde::{Deserialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::http::{ApiError, ApiJson, Shared};
@@ -140,13 +140,15 @@ mod tests {
             .method("POST")
             .uri(format!("/api/modules/{id}/enabled"))
             .header("content-type", "application/json")
-            .body(Body::from(serde_json::to_string(&json!({"enabled": enabled})).unwrap()))
+            .body(Body::from(
+                serde_json::to_string(&json!({"enabled": enabled})).unwrap(),
+            ))
             .unwrap()
     }
 
     async fn module_status(app: &Router, id: &str) -> Value {
         let req = Request::builder()
-            .uri(format!("/api/modules"))
+            .uri("/api/modules")
             .body(Body::empty())
             .unwrap();
         let res = app.clone().oneshot(req).await.unwrap();

@@ -219,10 +219,10 @@ async fn status(State(s): State<Shared>) -> Result<Json<MihomoStatus>, ApiError>
     let data_dir = s.config.data_dir.clone();
 
     blocking(move || {
-        let enabled = crate::modules::storage::enabled(&store_clone, "mihomo")
-            .unwrap_or(true);
+        let enabled = crate::modules::storage::enabled(&store_clone, "mihomo").unwrap_or(true);
         mihomo_status(&store_clone, &router_root, &data_dir, enabled).map(Json)
-    }).await
+    })
+    .await
 }
 
 async fn apply(

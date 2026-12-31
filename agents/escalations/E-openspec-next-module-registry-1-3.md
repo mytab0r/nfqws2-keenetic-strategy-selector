@@ -8,7 +8,7 @@
 
 ## Что не сошлось
 
-Факт: `scripts/agent/red_green.sh` не доказал red→green. Ветка `task/openspec-next-module-registry-1-3` запушена, PR не открыт.
+Факт: полный гейт `scripts/agent/check.sh` красный. Ветка `task/openspec-next-module-registry-1-3` запушена, PR не открыт.
 
 ## Почему это важно
 

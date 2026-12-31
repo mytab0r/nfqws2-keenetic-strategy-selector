@@ -623,3 +623,9 @@
 - **Наблюдение:** `verify_module` в `packages.rs` и детект модулей проверяли одно и то же двумя копиями; у `Package`-модуля нет `binary` и `paths`, поэтому общий путь `detect_full`/`install::target_path` для него неприменим (нужен только фид).
 - **Правило:** исполнитель пакетного модуля проверяется в одном месте (`state::verify_package_worker(root, id)`: исполняемый и непустой, `root = assets::module_dir()`), им пользуются и `packages::verify_module`, и `state::detect_package_in`; путь бинаря для установки запрашивается только для источников `build`/`release` (`http::install_target`).
 - **Проверка:** `cd rust && cargo test --locked -p nfqws2-strategy --bin nfqws2-strategy package_module_` (8 тестов: реестр, absent/ready/disabled/update_available/unknown/error, verify-исполнитель, установка из фида без бинаря, `/api/modules` + enabled) и `cargo test --locked -p nfqws2-strategy packages::` / `preflight::` зелёные.
+
+## L-053 Неподдерживаемая архитектура в фиде — явное множество, а не пустой пин SHA256
+- **Область:** modules, feed
+- **Наблюдение:** `MIHOMO_SHA256["armv7"] = ""` с комментарием не отличался для теста/кода от «забыли запинить»: ошибка предлагала задать пин вместо явного «архитектура не поддерживается». Согласованность реестра с фидом ничем не проверялась.
+- **Правило:** в `scripts/build-compact-feed.py` неподдерживаемые архитектуры перечисляются множеством (`MIHOMO_UNSUPPORTED`) и отсекаются отдельной веткой до проверки пина; тест `test_module_registry_*` в `scripts/test-compact-feed.py` сверяет каждый `feed_package` из `REGISTRY` с выхлопом сборки фида и требует непустой 64-hex пин для каждой поддерживаемой архитектуры.
+- **Проверка:** `python3 scripts/test-compact-feed.py CompactFeedTest.test_module_registry_feed_packages_are_built CompactFeedTest.test_module_registry_sha256_pins_cover_supported_arches` и весь `python3 scripts/test-compact-feed.py` зелёные.

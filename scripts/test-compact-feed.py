@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -559,6 +560,49 @@ class CompactFeedTest(unittest.TestCase):
             self.assertRegex(builder.MIHOMO_SHA256[key], r"^[0-9a-f]{64}$")
         for key in ("aarch64", "armv7", "mipsel"):
             self.assertIn(key, builder.MIHOMO_ASSET)
+
+    def _registry_feed_packages(self):
+        source = (builder.ROOT / "rust/panel/src/modules/registry.rs").read_text()
+        return sorted(set(re.findall(r'feed_package:\s*Some\("([^"]+)"\)', source)))
+
+    def test_module_registry_feed_packages_are_built(self):
+        self.args.native_rust = True
+        self.args.runs = self.args.blockcheck = self.args.trace = self.args.strategies = self.args.tgws = self.args.geo
+        mihomo = self._mihomo_binary(self.root / "mihomo")
+        awgtun = self._awgtun_binary(self.root / "awgtun-cli")
+        engine = self._awg_engine_binary(self.root / "n2s-awg-engine")
+        self.args.mihomo, self.args.awgtun, self.args.awg_engine = mihomo, awgtun, engine
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(builder, "license_files", return_value=[]))
+            stack.enter_context(mock.patch.dict(builder.MIHOMO_SHA256, {"aarch64": hashlib.sha256(mihomo.read_bytes()).hexdigest()}))
+            stack.enter_context(mock.patch.dict(builder.AWGTUN_SHA256, {"aarch64": hashlib.sha256(awgtun.read_bytes()).hexdigest()}))
+            stack.enter_context(mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": (hashlib.sha256(engine.read_bytes()).hexdigest(),)}))
+            self.build()
+        index = (self.args.out / "Packages").read_text()
+        packages = self._registry_feed_packages()
+        self.assertTrue(packages)
+        for package in packages:
+            self.assertIn(f"Package: {package}\n", index)
+
+    def test_module_registry_sha256_pins_cover_supported_arches(self):
+        registry = set(self._registry_feed_packages())
+        specs = [
+            (builder.MIHOMO, builder.MIHOMO_SHA256, builder.MIHOMO_UNSUPPORTED),
+            (builder.AWGTUN, builder.AWGTUN_SHA256, getattr(builder, "AWGTUN_UNSUPPORTED", set())),
+            (builder.AWG_ENGINE, builder.AWG_ENGINE_SHA256, getattr(builder, "AWG_ENGINE_UNSUPPORTED", set())),
+        ]
+        self.assertIn("armv7", builder.MIHOMO_UNSUPPORTED)
+        for package, pins, unsupported in specs:
+            with self.subTest(package=package):
+                self.assertIn(package, registry)
+                self.assertEqual(set(pins), {"aarch64", "armv7", "mipsel"})
+                for arch, pin in pins.items():
+                    if arch in unsupported:
+                        self.assertIn(pin, ("", (), None), f"{package} {arch} must be empty when unsupported")
+                        continue
+                    self.assertTrue(pin, f"{package} {arch} pin is empty")
+                    for digest in (pin if isinstance(pin, tuple) else (pin,)):
+                        self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
     def test_mihomo_openwrt_payload_path(self):
         binary = self.root / "mihomo"

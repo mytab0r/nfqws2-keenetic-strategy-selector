@@ -1,0 +1,15 @@
+{
+  "task": "openspec-next-module-registry-3-3",
+  "cmd": "python3 scripts/test-compact-feed.py CompactFeedTest.test_module_registry_feed_packages_are_built CompactFeedTest.test_module_registry_sha256_pins_cover_supported_arches",
+  "base_rev": "000a6f43f12c466fd90936b2b32bb13326569c86",
+  "head_rev": "5d7f47c4f8e305870725fa05bef5e487674e0294",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (errors=2)\n",
+  "green_log_tail": "..\n----------------------------------------------------------------------\nRan 2 tests in 0.026s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2026-12-31T13:06:21Z",
+  "self_review": "границы allowed_paths соблюдены (кроме lessons.md по DoD, как в 3.1), legacy-Go/dist не тронуты, секретов нет, тест красный на базе и зелёный с фиксом, существующие 35 тестов фида и fast-гейт зелёные."
+}

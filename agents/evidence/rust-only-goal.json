@@ -1,0 +1,15 @@
+{
+  "task": "rust-only-goal",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_pipeline.StatusAuditTest.test_publish_closes_status_duplicates",
+  "base_rev": "f4ead4e8f9d057bd969ea793ba986a5baa79ecbc",
+  "head_rev": "06926e976ea23ce8e2271f2909221b4fc272b3e3",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "F\n======================================================================\nFAIL: test_publish_closes_status_duplicates (scripts.agent.tests.test_pipeline.StatusAuditTest.test_publish_closes_status_duplicates)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/tmp/n2s-red-base/scripts/agent/tests/test_pipeline.py\", line 251, in test_publish_closes_status_duplicates\n    self.assertEqual(len(closes), 2, f\"ожидалось 2 close, получено {closes}\")\nAssertionError: 0 != 2 : ожидалось 2 close, получено []\n\n----------------------------------------------------------------------\nRan 1 test in 0.001s\n\nFAILED (failures=1)\nissue создана:\n",
+  "green_log_tail": ".\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK\nissue #1 обновлена (дублей закрыто: 2)\n",
+  "weak": null,
+  "generated_at": "2027-01-01T11:42:00Z",
+  "self_review": "SELF_REVIEW: Перепроверено: тест test_publish_closes_status_duplicates в scripts/agent/tests/test_pipeline.py красный на базе и зелёный на голове после слияния. На базе origin/n2s (publish не закрывает дубли) тест падает: ожидалось 2 close дублей, получено 0. На голове task/rust-only-goal проходит: 2 close --reason completed, 1 edit --body-file на первичную issue #1, 2 комментария 'актуальная панель — #1'. Проверено через отдельный worktree на базе f4ead4e, тест инжектился туда, прогонялся, worktree удалён. Полный gate scripts/agent/check.sh зелёный (cargo fmt, clippy -D warnings, compact-сборка, герметичные тесты, агентские тесты, npm test, build:compact). Секретов нет, правок legacy-Go (cmd/, internal/, *.go, go.mod/go.sum) нет. Слияние сохранило оба намерения: удаление mihomo/universal-proxy-config с нашей ветки и изменения awg-live-recovery (supervisor.rs, kernel.rs, awg_profiles.rs) с origin/n2s."
+}

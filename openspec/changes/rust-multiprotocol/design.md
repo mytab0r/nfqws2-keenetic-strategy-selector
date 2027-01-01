@@ -167,3 +167,47 @@ UUID/пароля/ключа, либо отдаётся `protocol/server/port/na
 
 UI: страница «Подключения» (`/connections`) — статус, список, добавление
 URI/подписки, активация, удаление, ошибки; навигация в SideNav.
+
+## 8. Решения по gate #1
+
+- **Крипто/зависимости:** только `ring` (как в остальных крейтах репозитория:
+  `rust/panel/Cargo.toml:41`, `rust/runs/Cargo.toml:29` — проект уже собирает
+  mipsel с ring/rustls); `shaped-rustls` — `default-features=false,
+  features=["ring","std","tls12","logging"]`; Hysteria2 реализуется на
+  `quinn`/`h3`/`h3-quinn` + `rustls` (ring), без вендоринга `hysteria2` и без
+  aws-lc/BoringSSL. Корневые сертификаты — из `nfqws2-tls-roots`, без
+  `webpki-roots`. Первая задача после каркаса — `cargo check -p
+  nfqws2-proxy --target mipsel-unknown-linux-musl` (build-std, toolchain
+  nightly-2026-07-11) до написания протоколов; красный mipsel = блокер
+  change, не тихий пропуск.
+- **Применение маршрутизации:** `Target::Proxy`/`PROXY_*` рендерят nft/ip
+  rule, а apply-слой `rust/awg-rules` обязан реально устанавливать/снимать
+  таблицу `inet n2s_proxy` и ip rule (не только план). Если apply-слой не
+  имеет хука для внешних таблиц — добавить его в этом change с тестами
+  (fake router/юнит на команды). Доктор проверяет наличие таблицы/правил
+  для зон с `route: "proxy"` и лечит через тот же apply.
+- **Реестр модулей:** в `REGISTRY` нет и не было дескриптора `mihomo`
+  (`rust/panel/src/modules/registry.rs:135` явно запрещает его); удаление
+  mihomo не трогает реестр, кроме добавления `proxy` и чистки тестовых
+  фикстур/строк `mihomo` на нейтральные (`proxy`).
+- **Конвертеры `rust/mihomo/src/convert/*`:** не переносятся; URI-парсеры
+  vless/trojan/ss/hysteria2 реализуются заново в `rust/proxy` под нужды
+  клиента. Вся папка `rust/mihomo` и `rust/panel/src/mihomo.rs` удаляются
+  вместе с их тестами; новые API-тесты `/api/proxy/*` заменяют покрытие.
+- **Bootstrap:** `bootstrap.rs` содержит `include_str!` legacy-скриптов из
+  `internal/`; legacy-файлы не редактируются (AGENTS §5). Изменяется только
+  Rust-код `bootstrap.rs` — пробы/запуск Go-вариантов убираются, используется
+  `awgtun-cli`.
+
+## 9. Потоки применения (параллельно, разные worktree)
+
+- **Поток A — `rust/proxy`:** каркас, inbound/TProxy, VLESS+TLS/REALITY,
+  Trojan, Shadowsocks, Hysteria2, тесты; правит только `rust/proxy/**` и
+  строку member в корневом `Cargo.toml` (+lock).
+- **Поток B — маршрутизация/доктор/Go-хвосты:** `rust/awg-rules/**`,
+  `rust/awg-profile/src/deploy/bootstrap.rs`, тесты; без панели/фронта.
+- **Поток C — панель/API/модуль:** `rust/panel/**`, удаление `rust/mihomo/**`,
+  `scripts/build-rust-compact.sh`, `scripts/build-compact-feed.py`; API по
+  §7, зависимость от `n2s-proxy` только через процесс/файлы.
+- **Поток D — UI:** `frontend/**` по API §7; зависимость только от JSON-
+  контракта, не от кода панели.

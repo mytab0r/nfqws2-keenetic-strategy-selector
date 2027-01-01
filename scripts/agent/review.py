@@ -107,6 +107,7 @@ def self_review_source(root: Path, slug: str, agent_log: str = "") -> str:
     return raw
 
 def changed_files(root: Path, base: str) -> list[str]:
+    # удалённые файлы (git status D) — не правки legacy-Go, исключаем из проверки
     r = subprocess.run(["git", "diff", "--name-only", "--diff-filter=d", f"{base}...HEAD"],
                        cwd=root, capture_output=True, text=True)
     if r.returncode != 0:

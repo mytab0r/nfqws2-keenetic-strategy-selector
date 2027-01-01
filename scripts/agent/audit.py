@@ -26,8 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hygiene import has_research_section  # noqa: E402
 
 def has_open_status(text: str) -> bool:
-    """Маркдаун-устойчиво: `STATUS: OPEN` и `- **STATUS:** OPEN` (шаблон E-*)."""
-    return bool(re.search(r"STATUS:\**\s*OPEN\b", text))
+    """Маркдаун-устойчиво: `STATUS: OPEN`, `Статус: OPEN` и `- **...:** OPEN` (шаблон E-*)."""
+    return bool(re.search(r"(?:STATUS|Статус):\**\s*OPEN\b", text))
 BASELINE = ROOT / "agents" / "baseline.json"
 REPORT = ROOT / "agents" / "audit-report.json"
 OWNER_ONLY_RE = re.compile(

@@ -27,8 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 def has_open_status(text: str) -> bool:
-    """Маркдаун-устойчиво: `STATUS: OPEN` и `- **STATUS:** OPEN` (шаблон E-*)."""
-    return bool(re.search(r"STATUS:\**\s*OPEN\b", text))
+    """Маркдаун-устойчиво: `STATUS: OPEN`, `Статус: OPEN` и `- **...:** OPEN` (шаблон E-*)."""
+    return bool(re.search(r"(?:STATUS|Статус):\**\s*OPEN\b", text))
 OUT = ROOT / "STATUS.md"
 
 

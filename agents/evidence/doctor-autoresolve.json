@@ -3,7 +3,7 @@
   "cmd": "CARGO_TARGET_DIR=/mnt/data/caches cargo test -p nfqws2-awg-rules dead_zone_warning",
   "base_rev": "e836fad84120fb4303b0854932f5b2fc1804bac4",
   "head_rev": "14b20cf3c47fd758b6156694ae53f2ddbe3afe21",
-  "red_rc": 0,
+  "red_rc": 101,
   "red_failed": true,
   "red_log_tail": "test kernel::tests::dead_zone_warning::empty_dynamic_zone_does_not_warn_about_dead_tunnel ... FAILED\n\nfailures:\n---- kernel::tests::dead_zone_warning::empty_dynamic_zone_does_not_warn_about_dead_tunnel stdout ----\n\nthread 'kernel::tests::dead_zone_warning::empty_dynamic_zone_does_not_warn_about_dead_tunnel' (2082076) panicked at rust/awg-rules/src/kernel/tests/dead_zone_warning.rs:128:5:\nassertion `left == right` failed\n  left: Some(\"пропущены зоны с недоступным туннелем: awg1\")\n right: None\n\nfailures:\n    kernel::tests::dead_zone_warning::empty_dynamic_zone_does_not_warn_about_dead_tunnel\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 453 filtered out; finished in 0.14s\nerror: test failed, to rerun pass `-p nfqws2-awg-rules --lib`",
   "green_rc": 0,

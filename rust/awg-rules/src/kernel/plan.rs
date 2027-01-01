@@ -2721,7 +2721,9 @@ pub(super) struct Resolution {
 fn unavailable_tunnel(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::NotConnected || {
         let message = error.to_string();
-        message.contains("не запущен") || message.contains("нет UAPI-сокета")
+        message.contains("не запущен")
+            || message.contains("нет UAPI-сокета")
+            || message.contains("нет свежего рукопожатия")
     }
 }
 
@@ -3413,7 +3415,7 @@ fn resolve_with_mtu_edit_mode(
             !prior.targets.contains_key(primary) || prior.effective(s, primary).is_none()
         });
         let dead = verified[primary].as_ref().is_err_and(unavailable_tunnel);
-        if skip_dead && plain_policy && dead && reserve.is_none() {
+        if skip_dead && plain_policy && !plan.has_protection() && dead && reserve.is_none() {
             let message = format!(
                 "{}: {}",
                 primary,
@@ -3715,6 +3717,46 @@ mod tests {
         assert!(resolved.skipped.is_empty());
         assert_eq!(resolved.plan.selected.len(), 1);
         assert_eq!(resolved.plan.selected[0].1.as_deref(), Some("awg2"));
+    }
+
+    #[test]
+    fn unavailable_tunnel_accepts_stale_handshake_only() {
+        assert!(unavailable_tunnel(&io::Error::other(
+            "у пира нет свежего рукопожатия"
+        )));
+        assert!(unavailable_tunnel(&io::Error::other(
+            "интерфейс awg1 не запущен (нет UAPI-сокета)"
+        )));
+        assert!(!unavailable_tunnel(&io::Error::other(
+            "публичный ключ UAPI отличается от профиля"
+        )));
+    }
+
+    #[test]
+    fn recover_skips_dead_zone_and_keeps_live_tunnel() {
+        let mut doc = skip_policy();
+        doc["servers"][1]["config"]["routing"]["zones"] = serde_json::json!([
+            {"enabled": true, "ips": ["198.18.0.0/24"]}
+        ]);
+        let policy = crate::policy::current(&doc).unwrap();
+        let plan = compile_effective(&doc, policy, None, false, &[], Layout::default()).unwrap();
+        let resolved = resolve_on_applying(&doc, plan, true, None, None, |_, iface| {
+            if iface == "awg1" {
+                Err(io::Error::other(
+                    "интерфейс awg1 не запущен (нет UAPI-сокета)",
+                ))
+            } else {
+                Ok(apply_peer(
+                    iface,
+                    "198.51.100.11:443",
+                    vec!["198.18.0.0/24"],
+                ))
+            }
+        })
+        .unwrap();
+        assert_eq!(resolved.skipped, ["awg1"]);
+        assert!(resolved.plan.targets.contains_key("awg2"));
+        assert!(!resolved.plan.targets.contains_key("awg1"));
     }
 
     #[test]

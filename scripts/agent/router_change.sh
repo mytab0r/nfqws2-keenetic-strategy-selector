@@ -37,10 +37,15 @@ cmd_snapshot() {
 
   rsh true 2>/dev/null || die "роутер недоступен по ssh ($HOST)"
   say "== снапшот: файлы → $dir/files.tgz"
+  local rc=0
   rsh 'tar -C / -czf - opt/etc/nfqws2-strategy opt/lib/nfqws2-strategy opt/lib/opkg opt/etc/init.d opt/etc/opkg opt/etc/opkg.conf opt/root opt/var/spool/cron/crontabs' \
-      > "$dir/files.tgz" || die "tar не отработал"
+      > "$dir/files.tgz" || rc=$?
+  # GNU tar возвращает 1, если живая панель дописала файл во время чтения;
+  # такой архив валиден, но 2+ — фатальная ошибка.
+  [ "$rc" -le 1 ] || die "tar не отработал (код $rc)"
   chmod 600 "$dir/files.tgz"
   [ -s "$dir/files.tgz" ] || die "снапшот пустой"
+  tar -tzf "$dir/files.tgz" >/dev/null 2>&1 || die "снапшот повреждён"
 
   say "== снапшот: состояние"
   rsh 'opkg list-installed'          > "$dir/installed.txt"           2>/dev/null

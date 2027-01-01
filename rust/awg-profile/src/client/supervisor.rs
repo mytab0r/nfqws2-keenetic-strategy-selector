@@ -1550,8 +1550,11 @@ impl Runtime {
                     };
                     if let Err(e) = result {
                         r.probe_sent = false;
-                        if e.kind() == io::ErrorKind::WouldBlock {
-                            // No UAPI set was sent. Give the refresh another tick.
+                        if e.kind() == io::ErrorKind::WouldBlock
+                            && now.saturating_sub(r.since) < timeout
+                        {
+                            // No UAPI set was sent. Give the refresh another tick,
+                            // but let a persistent block time out to Reconnect.
                             r.probe_at = 0;
                         }
                         r.error = e.to_string();
@@ -1629,6 +1632,9 @@ impl Runtime {
                         r.nested.launched(now, wanted_outer.is_some());
                         spec.outer = wanted_outer;
                         m.tunnel = Box::new(Stopped);
+                        // A full WARP sweep costs ~30s; only the first recovery
+                        // attempt may run it, retries keep the chosen endpoint.
+                        spec.warp_probe = spec.warp_probe && r.attempts == 0;
                         m.tunnel = self.start_local(spec, wan, db)?;
                         Ok(())
                     })();
@@ -2527,6 +2533,67 @@ mod tests {
         assert_eq!(stopped.load(Ordering::Relaxed), 1);
         let owned = runtime.clients.0.lock().unwrap();
         assert_eq!(owned.get("primary").unwrap().recovery.attempts, 2);
+    }
+
+    #[test]
+    fn persistent_probe_refresh_block_still_allows_reconnect_after_timeout() {
+        struct Device(Value);
+        impl Tunnel for Device {
+            fn alive(&mut self) -> bool {
+                true
+            }
+            fn stop(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn probe(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn snapshot(&self) -> io::Result<Value> {
+                Ok(self.0.clone())
+            }
+        }
+        let endpoint = "192.0.2.1:2408";
+        for (aged, expect_probe_wait) in [(false, false), (true, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let db = Store::open(dir.path()).unwrap();
+            let runtime = Runtime::new(dir.path(), dir.path().join("no-engine"));
+            let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+            cfg["endpoint"] = json!(endpoint);
+            cfg["client_iface"] = json!("awg0");
+            cfg["enabled"] = json!(true);
+            cfg["client"]["enabled"] = json!(true);
+            cfg["client"]["rust_managed"] = json!(true);
+            edit_document(&db, |doc| {
+                doc["servers"] = json!([{"id":"primary","config":cfg}]);
+                doc["active_id"] = json!("primary");
+                Ok(())
+            })
+            .unwrap();
+            let doc = read(&db).unwrap();
+            let spec = specification(&doc, find(&doc, "primary").unwrap()).unwrap();
+            let now = crate::now();
+            runtime.clients.0.lock().unwrap().insert(
+                "primary".into(),
+                Managed {
+                    iface: spec.iface,
+                    fingerprint: Sha256::digest(spec.conf.as_bytes()).into(),
+                    recovery: Recovery {
+                        since: if aged { now.saturating_sub(120) } else { now },
+                        ..Default::default()
+                    },
+                    tunnel: Box::new(Device(json!({
+                        "running": true, "endpoint": endpoint, "socket_mark": 0
+                    }))),
+                },
+            );
+            runtime
+                .recover_clients_with_transport(&db, &[], |_| Err(io::ErrorKind::WouldBlock.into()))
+                .unwrap();
+            let owned = runtime.clients.0.lock().unwrap();
+            let recovery = &owned.get("primary").unwrap().recovery;
+            assert!(!recovery.probe_sent);
+            assert_eq!(recovery.probe_at != 0, expect_probe_wait, "aged={aged}");
+        }
     }
 
     #[test]

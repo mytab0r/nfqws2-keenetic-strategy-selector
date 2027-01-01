@@ -8,14 +8,15 @@
 Зависимости: `tokio` (net, io, rt, signal), `rustls`+`tokio-rustls` ring,
 `shaped-rustls` (REALITY ClientHello), `quinn`/`h3`/`h3-quinn` (Hysteria2),
 `aes-gcm`, `chacha20poly1305`, `hkdf`, `sha1`, `sha2`, `md-5`, `rand`,
-`serde`, `serde_json`, `socket2`, `libc`, `webpki-roots`, `base64`, `hex`.
+`serde`, `serde_json`, `socket2`, `libc`, `nfqws2-tls-roots` (path `../tls-roots`,
+без `webpki-roots`), `base64`, `hex`.
 
 ### Модель конфигурации (`<data>/proxy.json`, 0600)
 
 ```json
 {
   "version": 1,
-  "inbound": { "socks5": "127.0.0.1:7890", "http": "127.0.0.1:7891", "tproxy": "127.0.0.1:7893" },
+  "inbound": { "socks5": "127.0.0.1:7890", "http": "127.0.0.1:7891", "tproxy": "0.0.0.0:7893" },
   "connections": [
     { "id": "uuid", "name": "…", "uri": "vless://…", "enabled": true }
   ],
@@ -28,7 +29,7 @@ URI поддерживаются: `vless://`, `trojan://`, `ss://` (SIP002), `hy
 wrapper). Резолв адреса сервера — системный `lookup_host`, для домена
 подключение по первому адресу.
 
-### Протоколы (CLI: `n2s-proxy run --config <path>`, `check`, `status`)
+### Протоколы (CLI: `n2s-proxy run --config <path>`, `check --config <path>`, `--version`)
 
 Общий интерфейс: `dial(conn, target host:port) -> AsyncRead+AsyncWrite`
 поверх TCP-потока до сервера; каждый outbound сам устанавливает транспорт
@@ -51,14 +52,17 @@ wrapper). Резолв адреса сервера — системный `looku
   `Hysteria-Auth`, `Hysteria-CC-RX`, `Hysteria-Padding`; POST
   `https://server:port/tcp` с body `[varint len][varint req_id][ATYP+addr+port]`,
   статус 200 → двусторонний поток. Порт-хопинг (`mport`) — перебор портов
-  из диапазона при ошибке. TLS: sni/insecure/CA. Реализация — в
-  `rust/proxy/src/hysteria2.rs` по референсу `hysteria2 0.1.6`, без
-  зависимости от aws-lc (или вендоренный патч с ring; проверить сборку).
+  из диапазона при ошибке. TLS: sni/insecure/CN + корни `nfqws2-tls-roots`.
+  `obfs=salamander` + `obfs-password` обязательны к поддержке; неизвестный
+  `obfs` — явная ошибка. Реализация — в `rust/proxy/src/hysteria2.rs` на
+  `quinn`/`h3`/`rustls` (ring), без вендоринга `hysteria2` и без aws-lc.
 
 Inbound:
-- SOCKS5 (без autф? нет — без auth, слушает loopback) + HTTP CONNECT на
-  loopback; `tproxy` на 127.0.0.1:7893 принимает прозрачные TCP-соединения
-  (`IP_TRANSPARENT`, `SO_ORIGINAL_DST`), выбирает активное подключение.
+- SOCKS5 (без auth, только loopback) + HTTP CONNECT на loopback; `tproxy`
+  на `0.0.0.0:7893` (не loopback) принимает прозрачные TCP-соединения
+  (`IP_TRANSPARENT`), оригинальный адрес — `getsockname()`
+  (`IP_ORIGDSTADDR`/`IPV6_ORIGDSTADDR`, не `SO_ORIGINAL_DST`), выбирает
+  активное подключение. Только TCP.
 - Все ошибки протокола возвращают явную ошибку в статус/лог без секретов.
 - `/tmp`/память: без буферизации всего потока; копирование tokio
   `copy_bidirectional` (или ручной цикл с ограничением буфера 16КиБ).
@@ -69,13 +73,17 @@ last_error) обновляется при старте/реконнекте; п�
 ## 2. Панель
 
 - `rust/panel/src/proxy.rs`: `GET/POST/PUT/DELETE /api/proxy/connections`,
-  `POST /api/proxy/connections/import` (URI/подписка base64/список),
-  `POST /api/proxy/active`, `GET /api/proxy/status`, `POST /api/proxy/apply`.
-  Конфиг — `<data>/proxy.json`, пишется атомарно 0600, перезапуск процесса
-  `n2s-proxy` при изменении. Подписки — `<data>/proxy-subscriptions.json`
-  (URL, интервал, кеш; обновление по кнопке/таймеру, без утечки секретов).
+  `POST /api/proxy/import` (URI/список/base64, контракт §7),
+  `POST /api/proxy/active`, `GET/POST/DELETE /api/proxy/subscriptions`,
+  `POST /api/proxy/subscriptions/{id}/refresh`, `GET /api/proxy/status`,
+  `POST /api/proxy/apply`. Конфиг — `<data>/proxy.json`, пишется атомарно
+  0600, перезапуск процесса `n2s-proxy` при изменении. Подписки —
+  `<data>/proxy-subscriptions.json` 0600 (URL, интервал, кеш; обновление по
+  кнопке/таймеру, без утечки секретов; лимиты §10).
 - `modules/registry.rs`: модуль `proxy`, `ModuleKind::Binary` (бинарь
-  `n2s-proxy`, фид-пакет `nfqws2-strategy-proxy` или build resource compact),
+  `n2s-proxy`, единственный источник — фид-пакет `nfqws2-strategy-proxy`,
+  `feed_package: Some("nfqws2-strategy-proxy")`, `version_args:
+  Some(&["--version"])`, `version_parser` разбирает `n2s-proxy <ver>`),
   `enabled` управляет запуском демона. `modules/install.rs` уже умеет
   install/update/build; добавить сборку в `build-rust-compact.sh` и
   `build-compact-feed.py`.
@@ -90,10 +98,12 @@ last_error) обновляется при старте/реконнекте; п�
 
 - `model.rs`: `route: "direct" | "tunnel" | "proxy"`, валидация.
 - `kernel/plan.rs`: `Target::Proxy { mode }` (tproxy/fwmark) на порту 7893,
-  mark `0x40000000`, table `17841`, pref `70`, dev `lo`; nft `n2s_proxy`.
-  Хуки/применение — те же, что для mihomo (`mihomo_hooks` переименовать в
-  `proxy_hooks`, константы `PROXY_*`). Убедиться, что apply реально вызывает
-  хуки и не зависит от внешнего бинаря.
+  mark `0x00080000` (свободен от масок `0x1ff00000`, `0x3ff00000`,
+  `0x20000000`, `0x40000000`, `0x8000d500/0x8000ff80`; закрепляется тестом),
+  table `17841`, pref `70`, dev `lo`; nft `n2s_proxy`. `Target::Proxy`/
+  `PROXY_*`/`proxy_hooks` вместо `Mihomo*`; apply/verify/rollback/inventory
+  реально создают/снимают таблицу, ip rule и local route и не зависят от
+  внешнего бинаря.
 - UI/routing: выбор цели `proxy` для домен/ip-правил; сохранённое состояние
   применяется автоматически при старте/изменении (doctor/apply).
 
@@ -101,9 +111,11 @@ last_error) обновляется при старте/реконнекте; п�
 
 - Удалить `rust/mihomo` из workspace и панели, `/api/mihomo/*`; обновить
   фронтенд (если остались вызовы) и доки.
-- `bootstrap.rs`: убрать проверку/установку `amneziawg-go`/`awg-quick`;
-  VPS-bootstrap использует `awgtun-cli` (Rust) и нативный AWG/`awgtun`.
-- Проверить фид (`build-compact-feed.py`) и `packaging` на Go-бинари.
+- VPS-bootstrap (`rust/awg-profile/src/deploy/bootstrap.rs` и legacy
+  `internal/services/awg/*`) в этом change **не меняется** — вынесен в
+  эскалацию `agents/escalations/E-vps-awgtun-bootstrap.md`.
+- Проверить фид (`build-compact-feed.py`) и `packaging` на Go-бинари
+  (mihomo и прочие non-Rust пакеты), кроме зафиксированного VPS-bootstrap.
 
 ## 5. Безопасность
 
@@ -165,8 +177,9 @@ UUID/пароля/ключа, либо отдаётся `protocol/server/port/na
   изменения CRUD применяются автоматически (без ручного apply).
 - `GET /api/modules` содержит модуль `id="proxy"`.
 
-UI: страница «Подключения» (`/connections`) — статус, список, добавление
-URI/подписки, активация, удаление, ошибки; навигация в SideNav.
+UI: страница `/proxy` «Прокси-подключения» (не `/connections`) — статус,
+список, добавление URI/подписки, активация, удаление, ошибки; навигация в
+SideNav.
 
 ## 8. Решения по gate #1
 
@@ -195,17 +208,19 @@ URI/подписки, активация, удаление, ошибки; нав
   клиента. Вся папка `rust/mihomo` и `rust/panel/src/mihomo.rs` удаляются
   вместе с их тестами; новые API-тесты `/api/proxy/*` заменяют покрытие.
 - **Bootstrap:** `bootstrap.rs` содержит `include_str!` legacy-скриптов из
-  `internal/`; legacy-файлы не редактируются (AGENTS §5). Изменяется только
-  Rust-код `bootstrap.rs` — пробы/запуск Go-вариантов убираются, используется
-  `awgtun-cli`.
+  `internal/`; legacy-файлы не редактируются (AGENTS §5). В этом change
+  `bootstrap.rs` не меняется — решение о серверной роли `awgtun-cli`
+  отслеживается эскалацией `E-vps-awgtun-bootstrap`; критерии change
+  ограничены поставкой панели (mihomo/фид).
 
 ## 9. Потоки применения (параллельно, разные worktree)
 
 - **Поток A — `rust/proxy`:** каркас, inbound/TProxy, VLESS+TLS/REALITY,
   Trojan, Shadowsocks, Hysteria2, тесты; правит только `rust/proxy/**` и
   строку member в корневом `Cargo.toml` (+lock).
-- **Поток B — маршрутизация/доктор/Go-хвосты:** `rust/awg-rules/**`,
-  `rust/awg-profile/src/deploy/bootstrap.rs`, тесты; без панели/фронта.
+- **Поток B — маршрутизация:** `rust/awg-rules/**` (модель, plan, apply/
+  inventory) и тесты; без панели/фронта. Доктор/автоприменение — поток E
+  после слияния B и C; `bootstrap.rs` не трогается.
 - **Поток C — панель/API/модуль:** `rust/panel/**`, удаление `rust/mihomo/**`,
   `scripts/build-rust-compact.sh`, `scripts/build-compact-feed.py`; API по
   §7, зависимость от `n2s-proxy` только через процесс/файлы.
@@ -219,9 +234,10 @@ URI/подписки, активация, удаление, ошибки; нав
   используется как `tunnel`. `Plan` получает синтетический `Target::Proxy`.
   Apply/verify/rollback/inventory в `rust/awg-rules/src/kernel` реально
   создают/снимают: nft table `inet n2s_proxy` (prerouting + output, только
-  `tcp`, set адресов/IP зон), `ip rule` pref 70 lookup 17841 с уникальным
-  mark (не 0x40000000 и не из занятых масок; выбрать и закрепить тестом
-  против `marked.rs`/`handoff.rs`), `ip route add local default dev lo table
+  `tcp`, set адресов/IP зон), `ip rule` pref 70 lookup 17841 с mark
+  `0x00080000` (не пересекается с `0x1ff00000`, `0x3ff00000`, `0x20000000`,
+  `0x40000000`, `0x8000d500/0x8000ff80`; тест против
+  `marked.rs`/`handoff.rs`), `ip route add local default dev lo table
   17841` (v4/v6). UDP в proxy-цель не попадает (вне scope). Тесты: юнит
   плана + fake-router на команды apply/rollback + проверка отсутствия
   конфликта марок; netns-прототип TPROXY в лаборатории.

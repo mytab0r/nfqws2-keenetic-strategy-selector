@@ -6,7 +6,7 @@
 Крейт `nfqws2-proxy` предоставляет бинарь `n2s-proxy`, реализованный на Rust
 без Go, BoringSSL и aws-lc. Он поддерживает подключения VLESS (TLS и
 REALITY), Trojan, Shadowsocks (AEAD) и Hysteria2, принимает входящие
-SOCKS5/HTTP CONNECT на loopback и прозрачный TCP TPROXY на 127.0.0.1:7893.
+SOCKS5/HTTP CONNECT на loopback и прозрачный TCP TPROXY на 0.0.0.0:7893.
 
 #### Scenario: подключение через активное подключение
 - **WHEN** SOCKS5-клиент подключается к `127.0.0.1:7890` и выбирает `target`
@@ -18,10 +18,13 @@ SOCKS5/HTTP CONNECT на loopback и прозрачный TCP TPROXY на 127.0.
 - **THEN** статус содержит понятную ошибку без UUID/пароля/ключа
 
 ### Requirement: панель управляет подключениями
-Панель предоставляет `/api/proxy/connections` (CRUD + импорт URI/подписки),
+Панель предоставляет `/api/proxy/connections` (CRUD), `/api/proxy/import`
+(список URI/base64), `/api/proxy/subscriptions` (CRUD + refresh),
 `/api/proxy/active`, `/api/proxy/status`, `/api/proxy/apply`, хранит конфиг в
-`<data>/proxy.json` (0600) и маскирует секреты в ответах. UI «Подключения»
-показывает список, добавление по URI/подписке, активное подключение и ошибки.
+`<data>/proxy.json` (0600) и маскирует секреты в ответах. Подписки: только
+http(s), лимит 2 MiB, таймаут 15 с, максимум 3 редиректа, URL маскируется. UI
+`/proxy` «Прокси-подключения» показывает список, добавление по URI/подписке,
+активное подключение и ошибки.
 
 #### Scenario: добавление подключения по URI
 - **WHEN** пользователь отправляет `vless://…`/`trojan://…`/`ss://…`/`hy2://…`
@@ -40,7 +43,7 @@ SOCKS5/HTTP CONNECT на loopback и прозрачный TCP TPROXY на 127.0.
 
 ### Requirement: маршрутизация в proxy
 `awg-rules` поддерживает цель `proxy`: домены/IP-правила направляют трафик в
-TPROXY 7893 через nft/ip rule (mark 0x40000000, table 17841, pref 70);
+TPROXY 7893 через nft/ip rule (mark 0x00080000, table 17841, pref 70);
 сохранённые правила применяются автоматически, доктор лечит расхождения.
 
 #### Scenario: зона с route proxy
@@ -48,6 +51,8 @@ TPROXY 7893 через nft/ip rule (mark 0x40000000, table 17841, pref 70);
 - **THEN** план и применение создают nft/ip rule на 7893 и не зависят от
   внешнего бинаря mihomo
 
-### Requirement: отсутствие non-Rust хвостов
-В поставке нет Go-бинарей (`mihomo`, `amneziawg-go`, `awg-quick`-зависимостей
-bootstrap); `/api/mihomo/*` и `rust/mihomo` удалены.
+### Requirement: отсутствие non-Rust хвостов в поставке панели
+В поставке панели и компакт-фиде нет Go-бинаря `mihomo` и non-Rust пакетов;
+`/api/mihomo/*` и `rust/mihomo` удалены. VPS-bootstrap AWG
+(`amneziawg-go`/`awg-quick`) в этом change не меняется и отслеживается
+эскалацией `E-vps-awgtun-bootstrap`.

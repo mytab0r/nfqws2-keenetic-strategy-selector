@@ -24,7 +24,7 @@ Shadowsocks, Hysteria2 и др.), модули ставятся из панел�
    входящие SOCKS5/HTTP и прозрачный TCP TPROXY на порту 7893. Без Go,
    BoringSSL и aws-lc (только `ring`/`rustls` и существующие Rust-крейты).
 2. Панель управляет подключениями и подписками через собственный API
-   `/api/proxy/*` и UI «Подключения»; модуль `proxy` в реестре модулей
+   `/api/proxy/*` и UI `/proxy` «Прокси-подключения»; модуль `proxy` в реестре модулей
    (детект/установка/обновление/включение как у остальных Rust-модулей).
 3. Маршрутизация: цель зоны `proxy` в `awg-rules` (nft TPROXY + ip rule на
    7893) реально применяется, сохранённые правила применяются автоматически
@@ -71,10 +71,8 @@ Shadowsocks, Hysteria2 и др.), модули ставятся из панел�
   chacha20-ietf-poly1305) сами на уже залоченных `aes-gcm`/`chacha20poly1305`
   + MD5/HKDF-SHA1; SS2022-методы и `plugin=` отвергаются явной ошибкой.
 - **hysteria2 crate 0.1.6** — компактный QUIC-клиент (quinn+h3), но
-  `rustls` с дефолтными фичами (aws-lc). Вендорим минимально пропатченную
-  копию под `rust/vendor/hysteria2` с `rustls` ring-фичами и лицензией
-  MulanPSL-2.0 (атрибуция в NOTICE), либо реализуем Hysteria2 на quinn/h3,
-  если патч не проходит сборку mipsel.
+  `rustls` с дефолтными фичами (aws-lc). Не берём и не вендорим: реализуем
+  Hysteria2 сами на `quinn`/`h3`/`h3-quinn` + `rustls` (ring).
 - **TUIC** — `tuic`/`tuic-client` 0.0.0 (заглушки), `wind-tuic 0.6.2` на
   `wind-quic`/`wind-rustls` (не проверен на mipsel/ring); выносим за
   границу этого change до отдельной проверки совместимости.
@@ -104,7 +102,7 @@ TrustTunnel из старого mihomo, VPS-bootstrap AWG (эскалация
    Go/CGO/aws-lc/BoringSSL; размер и RSS в бюджете 256MB.
 3. Панель: `/api/proxy/connections` CRUD/import/subscription/status,
    `/api/modules` содержит `proxy`; `/api/mihomo/*` и `rust/mihomo` удалены;
-   UI «Подключения» работает (loading/empty/error, 375/768/1280).
+   UI `/proxy` «Прокси-подключения» работает (loading/empty/error, 375/768/1280).
 4. `awg-rules`: зона с целью `proxy` даёт nft/ip rule на 7893 и применяется
    без ручных действий; doctor лечит/применяет сохранённое автоматически.
 5. `rg -n 'mihomo' rust scripts packaging` не находит живых зависимостей

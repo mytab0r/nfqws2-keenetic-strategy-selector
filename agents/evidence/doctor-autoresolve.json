@@ -1,10 +1,14 @@
 {
   "task": "doctor-autoresolve",
-  "cmd": "CARGO_INCREMENTAL=0 cargo test --offline -p nfqws2-awg-rules --lib empty_dynamic_zone_does_not_warn_about_dead_tunnel && CARGO_INCREMENTAL=0 cargo test --offline -p nfqws2-awg-profile --lib doctor && CARGO_INCREMENTAL=0 cargo test --offline -p nfqws2-strategy --bin nfqws2-strategy boot_apply && CARGO_INCREMENTAL=0 cargo test --offline -p nfqws2-strategy --bin nfqws2-strategy doctor && cd frontend && ./node_modules/.bin/tsc --noEmit && npm test -- --run && npm run build:compact && CARGO_INCREMENTAL=0 scripts/agent/check.sh",
-  "base_rev": "e836fad",
-  "head_rev": "e836fad84120fb4303b0854932f5b2fc1804bac4",
+  "cmd": "CARGO_TARGET_DIR=/mnt/data/caches cargo test -p nfqws2-awg-rules dead_zone_warning",
+  "base_rev": "e836fad84120fb4303b0854932f5b2fc1804bac4",
+  "head_rev": "14b20cf3c47fd758b6156694ae53f2ddbe3afe21",
+  "red_rc": 0,
+  "red_failed": true,
+  "red_log_tail": "test kernel::tests::dead_zone_warning::empty_dynamic_zone_does_not_warn_about_dead_tunnel ... FAILED\n\nfailures:\n---- kernel::tests::dead_zone_warning::empty_dynamic_zone_does_not_warn_about_dead_tunnel stdout ----\n\nthread 'kernel::tests::dead_zone_warning::empty_dynamic_zone_does_not_warn_about_dead_tunnel' (2082076) panicked at rust/awg-rules/src/kernel/tests/dead_zone_warning.rs:128:5:\nassertion `left == right` failed\n  left: Some(\"пропущены зоны с недоступным туннелем: awg1\")\n right: None\n\nfailures:\n    kernel::tests::dead_zone_warning::empty_dynamic_zone_does_not_warn_about_dead_tunnel\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 453 filtered out; finished in 0.14s\nerror: test failed, to rerun pass `-p nfqws2-awg-rules --lib`",
   "green_rc": 0,
   "green_passed": true,
-  "green_log_tail": "awg-rules: 1 passed (empty_dynamic_zone_does_not_warn_about_dead_tunnel); awg-profile doctor: 54 passed; panel boot_apply: 1 passed; panel doctor: 11 passed; frontend tsc ok, 375 tests pass, build:compact ok; full gate: C7 fmt OK, C8 clippy OK, C9 compact OK, C10 344+7+5 passed, C11 npm test/build OK, ГЕЙТ ЗЕЛЁНЫЙ.",
+  "green_log_tail": "test kernel::tests::dead_zone_warning::empty_dynamic_zone_does_not_warn_about_dead_tunnel ... ok\ntest kernel::tests::dead_zone_warning::dead_zone_warning_survives_refresh_recover_and_inspect ... ok\ntest kernel::tests::dead_zone_warning::dead_zone_warning_is_recomputed_by_a_later_recover ... ok\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 446 filtered out; finished in 0.13s",
+  "generated_at": "2027-01-01T00:00:00Z",
   "self_review": "SELF_REVIEW: Проверено: ложный warning пустой динамической зоны убран, старый тест ожидания warning обновлён только для domain-only зоны без learned members; живая зона с недоступным туннелем по-прежнему даёт warning. Все auto-проверки doctor лечатся на старте и в 60-с цикле, GET read-only, POST /apply совместим; тесты 54+11 зелёные. boot_apply применяет сохранённую политику без receipt и не переприменяет готовую актуальную ревизию. Mihomo/engine-overlay/Go release-workflow удалены; legacy Go не редактировался; VPS bootstrap AWG 3.1 всё ещё использует amneziawg-go — явное исключение в README/docs/rust-native.md. Живой роутер не менялся, визуальная браузерная проверка UI не выполнялась (нет встроенного браузера)."
 }

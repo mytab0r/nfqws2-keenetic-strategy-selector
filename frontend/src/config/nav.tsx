@@ -5,6 +5,7 @@ import Devices from "@/features/devices/Devices";
 import { Runs, BlockCheck, Strategies, Geo } from "@/config/optionalPages";
 import Blobs from "@/features/blobs/Blobs";
 import Lists from "@/features/lists/Lists";
+import Proxy from "@/features/proxy/Proxy";
 import Dns from "@/features/dns/Dns";
 import DnsServer from "@/features/dnsserver/DnsServer";
 import MtProto from "@/features/telegram/MtProto";
@@ -46,6 +47,7 @@ export const TABS: Record<string, Tab> = {
   dnsserver: { label: "DNS Server", Component: DnsServer, icon: I(<><rect x="3" y="3" width="18" height="7" rx="2" /><rect x="3" y="14" width="18" height="7" rx="2" /><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6M12 10v4" /></>) },
   awg2: { label: "AmneziaWG", Component: AWG2, icon: I(<><circle cx="7.5" cy="15.5" r="3.5" /><path d="M10 13 20 3M17 4l3 3M15 6l3 3" /></>) },
   portforward: { label: "Port Forwarding", Component: PortForwarding, icon: I(<><path d="M4 7h9a4 4 0 0 1 0 8H8" /><path d="m8 11-4 4 4 4" /><path d="M17 5l3 3-3 3" /></>) },
+  proxy: { label: "Прокси-подключения", Component: Proxy, icon: I(<path d="M5 12h14M12 5l7 7-7 7-7-7z" />) },
   arpspoof: { label: "ARP Spoofing", Component: ARPSpoofing, icon: I(<><path d="M4 8h7" /><path d="M13 5l3 3-3 3" /><path d="M20 16h-7" /><path d="M11 13l-3 3 3 3" /><rect x="3" y="14" width="4" height="4" rx="1" /><rect x="17" y="6" width="4" height="4" rx="1" /></>) },
   "arp-block": { label: "ARP Block", Component: ARPBlock, icon: I(<><path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6z" /><path d="m8 8 8 8M16 8l-8 8" /></>) },
   logs: { label: "Логи", Component: Logs, icon: I(<><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></>) },
@@ -59,7 +61,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   { title: "Статус", items: ["dashboard", "conns", "devices"] },
   { title: "Подбор", items: ["runs", "blockcheck", "strategies", "blobs"] },
   { title: "Списки и данные", items: ["lists", "geo", "dns"] },
-  { title: "Сервисы", items: [{ sub: "Telegram", tabs: ["mtproto", "socks5"] }, "nfqws2", "dnsserver", "awg2", "portforward", "arpspoof", "arp-block"] },
+  { title: "Сервисы", items: [{ sub: "Telegram", tabs: ["mtproto", "socks5"] }, "nfqws2", "dnsserver", "awg2", "portforward", "proxy", "arpspoof", "arp-block"] },
   { title: "Управление", items: ["logs", "system"] },
 ];
 

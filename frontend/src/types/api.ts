@@ -1281,6 +1281,40 @@ export interface PreflightCheck {
   detail: string;
   install: string | null;
 }
+export interface ProxyListen { socks5: string; http: string; tproxy: string }
+
+export interface ProxyConnection {
+  id: string;
+  name: string;
+  protocol: string;
+  server: string;
+  port: number;
+  active: boolean;
+  enabled: boolean;
+  status: string;
+  last_error?: string;
+}
+
+export interface ProxyStatus {
+  installed: boolean;
+  enabled: boolean;
+  running: boolean;
+  pid: number | null;
+  active_id: string | null;
+  listen: ProxyListen;
+  connections_count: number;
+  last_error?: string;
+}
+
+export interface ProxySubscription {
+  id: string;
+  name: string;
+  url_masked: string;
+  updated_at: number | null;
+  count: number;
+  error?: string;
+}
+
 export interface PreflightResponse {
   ok: boolean;
   checks: PreflightCheck[];

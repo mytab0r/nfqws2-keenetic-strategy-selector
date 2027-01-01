@@ -1,0 +1,10 @@
+{
+  "task": "doctor-autoresolve",
+  "cmd": "CARGO_INCREMENTAL=0 cargo test --offline -p nfqws2-awg-rules --lib empty_dynamic_zone_does_not_warn_about_dead_tunnel && CARGO_INCREMENTAL=0 cargo test --offline -p nfqws2-awg-profile --lib doctor && CARGO_INCREMENTAL=0 cargo test --offline -p nfqws2-strategy --bin nfqws2-strategy boot_apply && CARGO_INCREMENTAL=0 cargo test --offline -p nfqws2-strategy --bin nfqws2-strategy doctor && cd frontend && ./node_modules/.bin/tsc --noEmit && npm test -- --run && npm run build:compact && CARGO_INCREMENTAL=0 scripts/agent/check.sh",
+  "base_rev": "e836fad",
+  "head_rev": "e836fad84120fb4303b0854932f5b2fc1804bac4",
+  "green_rc": 0,
+  "green_passed": true,
+  "green_log_tail": "awg-rules: 1 passed (empty_dynamic_zone_does_not_warn_about_dead_tunnel); awg-profile doctor: 54 passed; panel boot_apply: 1 passed; panel doctor: 11 passed; frontend tsc ok, 375 tests pass, build:compact ok; full gate: C7 fmt OK, C8 clippy OK, C9 compact OK, C10 344+7+5 passed, C11 npm test/build OK, ГЕЙТ ЗЕЛЁНЫЙ.",
+  "self_review": "SELF_REVIEW: Проверено: ложный warning пустой динамической зоны убран, старый тест ожидания warning обновлён только для domain-only зоны без learned members; живая зона с недоступным туннелем по-прежнему даёт warning. Все auto-проверки doctor лечатся на старте и в 60-с цикле, GET read-only, POST /apply совместим; тесты 54+11 зелёные. boot_apply применяет сохранённую политику без receipt и не переприменяет готовую актуальную ревизию. Mihomo/engine-overlay/Go release-workflow удалены; legacy Go не редактировался; VPS bootstrap AWG 3.1 всё ещё использует amneziawg-go — явное исключение в README/docs/rust-native.md. Живой роутер не менялся, визуальная браузерная проверка UI не выполнялась (нет встроенного браузера)."
+}

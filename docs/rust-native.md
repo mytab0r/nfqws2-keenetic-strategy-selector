@@ -268,15 +268,15 @@ Watchdog пересобирает клиентские правила выбра
 Go-движок `amneziawg-go` больше не поддерживается. Управление туннелями AWG доверено:
 
 1. **Интерфейс прошивки/ядра** — Keenetic `nwg*`, OpenWrt `kmod-amneziawg`. Используется, когда прошивка/ядро принимают параметры профиля (проба по `EINVAL`/`EOPNOTSUPP` — следующий движок).
-2. **`awgtun` (Rust, UAPI-совместим)** — userspace-движок, бинарник `n2s-awg-engine` из ресурсов сборки. Движок по умолчанию для новых установок (`engine_order = ["firmware", "awgtun"]`).
-3. **`amneziawg-go`** — удалён из поставки и из кода панели. Остаётся только как read-only детектор `awg.engine.foreign_go` в `GET /api/system/doctor` для отчёта о чужом запущенном процессе (лечение — `Manual`, никаких `kill`/`ip link del`/удаления сокета).
+2. **`awgtun-cli` (Rust, UAPI-совместим)** — userspace-движок из пакета `nfqws2-strategy-awgtun`, бинарник `/opt/usr/bin/awgtun-cli`. Движок по умолчанию для новых установок (`engine_order = ["firmware", "awgtun"]`).
+3. **`amneziawg-go`** — удалён из поставки и из кода панели. Чужой запущенный процесс `amneziawg-go` доктор находит проверкой `awg.engine.foreign_go` и автоматически останавливает; устаревший модуль ядра переносит в карантин.
 
 Порядок миграции с работы на Go:
-- установочный скрипт `packaging/install.sh` не скачивает `amneziawg-go` напрямую и не содержит Go-хуков (сигнатуры `cleanup_go_hooks` в коде нет; загрузка AWG-движка делегирована `packaging/compact/deps.sh` — функция `ensure_awg_engine`);
+- установочный скрипт `packaging/install.sh` не скачивает `amneziawg-go` напрямую и не содержит Go-хуков (`cleanup_go_hooks` и `ensure_awg_engine` удалены); движок `awgtun-cli` ставится пакетом `nfqws2-strategy-awgtun`;
 - работающие зоны и активный полный туннель переносятся установщиком версии `2.0.0-ea-1` до остановки Go (проверка состояния Go в течение 91 с, подтверждение политики);
 - ветки запуска `amneziawg-go` убраны из `awg-profile/src/client/linux/launcher.rs`;
 - профиль, который прошивка не понимает, остаётся на `awgtun` (capability-проба → экспорт не выполняется);
-- чужой запущенный `amneziawg-go` отображается в `GET /api/system/doctor` как `awg.engine.foreign_go` (Manual).
+- чужой запущенный `amneziawg-go` отображается в `GET /api/system/doctor` как `awg.engine.foreign_go` и останавливается авто-лечением.
 
 Возврат к ранним версиям с Go — только через резервную копию данных соответствующей версии.
 

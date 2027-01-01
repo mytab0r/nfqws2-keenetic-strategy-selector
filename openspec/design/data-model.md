@@ -136,14 +136,14 @@ keys_hash, pid, started, executable(dev,ino), ifindex, socket, nested }`).
 `0600`. Отсутствие файла (или модуля в нём) = модуль включён.
 
 ```json
-{"modules": {"mihomo": true, "n2s-awg-engine": false}}
+{"modules": {"awgtun-cli": true, "trace": false}}
 ```
 
 | Поле | Тип | Смысл |
 |---|---|---|
 | `modules` | object | `{id модуля: bool}` — флаг включённости |
 
-`ENGINE_MODULES` (`n2s-awg-engine`, `awgtun-cli`): отключение любого исключает
+`ENGINE_MODULES` (`awgtun-cli`): отключение исключает
 userspace-движок AWG из выбора (`Runtime::engine_for`). API: `GET /api/modules`,
 `POST /api/modules/{id}/install`, `/update`, `/enabled` (`rust/panel/src/modules/http.rs`).
 `awg.json` этим файлом не меняется.

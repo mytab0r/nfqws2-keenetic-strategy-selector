@@ -46,7 +46,7 @@ class Recipe:
         native = []
         for path, source, mode in files:
             if not path.startswith(("opt/lib/nfqws2-strategy/", "opt/share/licenses/nfqws2-strategy/")):
-                if path not in ("opt/usr/bin/awgtun-cli", "opt/usr/bin/mihomo"):
+                if path not in ("opt/usr/bin/awgtun-cli",):
                     raise ValueError(f"unexpected compact payload path: {path}")
                 native.append((path.removeprefix("opt/"), source, mode))
                 continue

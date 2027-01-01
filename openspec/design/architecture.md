@@ -11,10 +11,10 @@ flowchart LR
   user["Браузер / API-клиент"] -->|HTTP, cookie/PAM| panel["Панель nfqws2-strategy<br/>rust/panel (axum)"]
   panel -->|файлы состояния в каталоге данных| data["Данные панели<br/>awg.json, store*.json, .store/runtime"]
   panel -->|команды через Runner| os["ОС роутера<br/>ip, nft/fw4, iptables, wg, awg, hooks"]
-  panel -->|foreground-процесс + UAPI-сокет| engine["userspace-движок AWG<br/>amneziawg-go"]
+  panel -->|foreground-процесс + UAPI-сокет| engine["userspace-движок AWG<br/>awgtun-cli (Rust)"]
   fw["Прошивка Keenetic<br/>nwg* туннели и политики"] --> os
   panel -. читает wg show dump .-> fw
-  ext["Внешние бинарники<br/>nfqws2, mihomo (проект)"] --> panel
+  ext["Внешние бинарники<br/>nfqws2, awgtun-cli"] --> panel
   panel -->|SSH| remote["Удалённый роутер<br/>деплой профилей"]
   ci["GitHub Actions + раннер на proxmox"] -->|сборка, тесты, релиз| panel
 ```
@@ -72,7 +72,6 @@ flowchart TB
 | `rust/blobs` | `nfqws2-blobs` | архивы и TLS-блоки для blobs |
 | `rust/tgws`, `rust/tgws-config`, `rust/tgws-transport` | `nfqws2-tgws*` | Telegram MTProto/SOCKS5 WS-транспорт, конфиг, пул |
 | `rust/tls-record`, `rust/tls-roots` | `nfqws2-tls-*` | валидация TLS-записей/сертификатов корней |
-| `rust/engine-overlay` | `nfqws2-engine-overlay` | генератор Go build overlay для движка (build-time) |
 | `rust/router-ssh` | `router-ssh` | клиент SSH для деплоя/диагностики |
 | `rust/tools` | `nfqws2-tools` | общий мультибинарник (symlink-диспетчер) |
 | `rust/trace` | `nfqws2-trace` | трассировка устройств, потоков, AWG-пакетов |
@@ -83,10 +82,9 @@ flowchart TB
 | Движок / слой | Статус в коде | Владелец интерфейсов | Как панель взаимодействует | Где код |
 |---|---|---|---|---|
 | **Нативный Keenetic (прошивка)** | реализован детект/чтение | прошивка владеет `nwg*` и политиками; по умолчанию `iface_source = firmware` | discovery `nwg*` через `wg show <iface> dump`, чтение peer/счётчиков; свой демон для `nwg*` не поднимает; политики прошивки не трогает | `rust/awg-profile/src/firmware.rs`, `rust/awg-profile/src/runtime.rs`, `rust/config/src/paths.rs` |
-| **userspace AWG (`amneziawg-go`)** | реализован | панель запускает foreground-процесс на `awg*` | UAPI-сокет, супервизор, receipt владения сокетом, проверки WAN/маршрута перед запуском | `rust/awg-profile/src/client.rs`, `client/linux.rs`, `client/linux/receipt.rs`, `client/supervisor.rs` |
+| **userspace AWG (`amneziawg-go`)** | удалён из поставки | — | чужой запущенный процесс находит и останавливает доктор (`awg.engine.foreign_go`) | `rust/awg-profile/src/doctor.rs` |
 | **Ядро `kmod-amneziawg`** | частично (фаза OpenWrt) | ядро держит `awg*`, инструмент `awg`/`amneziawg-tools` | выбор по `/sys/module/amneziawg`; совместимость — пробой `awg setconf` (`EINVAL`/`EOPNOTSUPP` → userspace или явная ошибка); версия только для диагностики | `rust/awg-profile/src/kernel.rs`, `rust/awg-profile/src/client/linux.rs`; решения — `openspec/changes/rust-awg-openwrt/design.md` |
-| **`awgtun-cli` (Rust)** | используется как userspace-движок (`engine = rust-userspace`) | панель запускает foreground-процесс на `awg*`; UAPI-сокет `/var/run/wireguard` через симлинк на `/var/run/amneziawg` | `client/linux.rs` + launcher + receipt; `WG_SUDO=true` отключает сброс привилегий | `rust/awg-profile/src/client/linux.rs`, `client/linux/launcher.rs`, `client/linux/receipt.rs` |
-| **mihomo** | только проект | внешний бинарник, config.yaml + control API | задуман как чёрный ящик: генератор конфига, валидация, супервизор, отдельный target правил | `openspec/changes/mihomo-rust/design.md`; отдельного крейта mihomo пока нет |
+| **`awgtun-cli` (Rust)** | движок по умолчанию (`engine = rust-userspace`) | панель запускает foreground-процесс на `awg*`; UAPI-сокет `/var/run/wireguard` через симлинк на `/var/run/amneziawg` | `client/linux.rs` + launcher + receipt; `WG_SUDO=true` отключает сброс привилегий | `rust/awg-profile/src/client/linux.rs`, `client/linux/launcher.rs`, `client/linux/receipt.rs` |
 | **NFQWS2** | внешний демон | предоставляется установкой роутера | панель генерирует конфиг/стратегии и управляет жизненным циклом | `rust/panel/src/engine/`, `rust/service-strategies/` |
 
 Правило границы: панель — единственный владелец своего состояния; внешние
@@ -113,8 +111,8 @@ flowchart TB
 (`Module`, `ModuleKind`, `REGISTRY`), подключены в `rust/panel/src/main.rs` и
 `http.rs`; change-план — `openspec/changes/module-registry/design.md`.
 
-- `ModuleKind` — `Binary` (внешний бинарный демон: `mihomo`, `n2s-awg-engine`,
-  `awgtun-cli`) и `Package` (опциональные пакеты фида: `trace`, `tgws`, `geo`).
+- `ModuleKind` — `Binary` (внешний бинарный демон: `awgtun-cli`) и `Package`
+  (опциональные пакеты фида: `trace`, `tgws`, `geo`).
   Поля дескриптора: `id`, `title`, `kind`, `binary`, `paths` (whitelist
   `TRUSTED_PATHS`), `version_args`/`version_parser`, `feed_package`,
   `release_asset`, `build_resource`, `daemon`; инварианты — `registry_is_valid`,
@@ -130,8 +128,7 @@ flowchart TB
   `modules/install.rs` (SHA256, static ELF, лимит 64 МБ, `.prev-<ts>` и откат,
   проверка свободного места); фидовая — через `packages::find_manager`.
 - Флаг включённости хранится в `<data>/modules.json` (`modules/storage.rs`);
-  отключение модуля движка исключает userspace-движок из `Runtime::engine_for`,
-  отключение `mihomo` не запускает супервизор. UI — секция «Модули» на вкладке
+  отключение модуля движка исключает userspace-движок из `Runtime::engine_for`. UI — секция «Модули» на вкладке
   «Система» (`frontend/src/features/modules/Modules.tsx`).
 
 ## 5. Потоки и границы отказоустойчивости

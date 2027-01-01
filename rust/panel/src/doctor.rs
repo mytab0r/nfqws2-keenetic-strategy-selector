@@ -110,16 +110,23 @@ async fn apply(
     })
 }
 
-/// Startup pass: log all findings, then apply `auto && Blocking` heals.
+/// Startup pass: log all findings, then apply ALL auto heals (not only Blocking).
 /// Called from `awg_profiles::restore` before tunnels are raised.
 pub(crate) fn startup(s: &Shared) {
-    use nfqws2_awg_profile::doctor::{detect, heal_auto_blocking};
+    use nfqws2_awg_profile::doctor::{detect, heal_checks};
     let mut seen = std::collections::HashSet::new();
     match detect(&s.router_root, &s.store, &System) {
         Ok(report) => log_findings(&s.logs, &report, &mut seen),
         Err(e) => s.logs.append("doctor", "warn", &format!("detect: {e}")),
     }
-    match heal_auto_blocking(&s.router_root, &s.store, &System) {
+    // Heal every auto check (not just Blocking) so the panel self-recovers without
+    // waiting for the user to click apply/heal.
+    let ids: Vec<String> = nfqws2_awg_profile::doctor::checks()
+        .iter()
+        .filter(|c| c.auto)
+        .map(|c| c.id.to_string())
+        .collect();
+    match heal_checks(&s.router_root, &s.store, &System, true, &ids) {
         Ok(report) => {
             for check in report.checks.iter().filter(|c| c.changed) {
                 s.logs.append(
@@ -131,8 +138,8 @@ pub(crate) fn startup(s: &Shared) {
         }
         Err(e) => s.logs.append("doctor", "warn", &format!("heal: {e}")),
     }
-    // 60 с, только чтение: détect所有 находки и пишем их в лог, никогда не мутируем ФС.
-    // Лечение выполняется только startup (auto && Blocking) или POST /api/system/doctor/apply с confirm.
+    // 60 с цикл: detect + auto-heal всех auto-проверок, логи дедуплицируются.
+    // GET-эндпоинты остаются read-only. POST /apply сохраняется для совместимости.
     *s.doctor_timer.lock().unwrap() = Some(start_timer(s, seen));
 }
 
@@ -143,9 +150,6 @@ pub(crate) fn shutdown(state: &Shared) {
     }
 }
 
-/// 60-с read-only цикл: detect(all) каждый такт, пишет находки в лог.
-/// Никогда не вызывает heal — только observe. Панель не блокируется (слабая ссылка
-/// на состояние, вывод при исчезновении процесса).
 fn severity_level(severity: nfqws2_awg_profile::doctor::Severity) -> &'static str {
     use nfqws2_awg_profile::doctor::Severity;
     match severity {
@@ -190,6 +194,8 @@ fn log_findings(
     seen.retain(|key| current.contains(key));
 }
 
+/// 60-с цикл: detect(all) и авто-лечение всех auto-проверок; слабая ссылка
+/// на состояние, цикл завершается при выключении панели.
 fn start_timer(
     state: &Shared,
     mut seen: std::collections::HashSet<String>,
@@ -199,11 +205,36 @@ fn start_timer(
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
             let Some(s) = weak.upgrade() else { break };
+            let ids: Vec<String> = nfqws2_awg_profile::doctor::checks()
+                .iter()
+                .filter(|c| c.auto)
+                .map(|c| c.id.to_string())
+                .collect();
             match nfqws2_awg_profile::doctor::detect(&s.router_root, &s.store, &System) {
                 Ok(report) => log_findings(&s.logs, &report, &mut seen),
                 Err(e) => s
                     .logs
                     .append("doctor", "warn", &format!("detect(timer): {e}")),
+            }
+            match nfqws2_awg_profile::doctor::heal_checks(
+                &s.router_root,
+                &s.store,
+                &System,
+                true,
+                &ids,
+            ) {
+                Ok(report) => {
+                    for check in report.checks.iter().filter(|c| c.changed) {
+                        s.logs.append(
+                            "doctor",
+                            "info",
+                            &format!("{}: {}", check.id, check.summary),
+                        );
+                    }
+                }
+                Err(e) => s
+                    .logs
+                    .append("doctor", "warn", &format!("heal(timer): {e}")),
             }
         }
     })

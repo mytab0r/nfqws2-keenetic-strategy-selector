@@ -48,7 +48,7 @@
 | `rust/blobs` | `nfqws2-blobs` | архивы и TLS-блоки | `rust/blobs/src/tests.rs` |
 | `rust/tgws`, `rust/tgws-config`, `rust/tgws-transport` | `nfqws2-tgws*` | MTProto/SOCKS5 WS-транспорт, конфиг, пул, inbound/relay, TLS-записи | `rust/tgws/src/tests.rs`, `rust/tgws/tests/trust_startup.rs`, `rust/tgws-transport/src/socks_tests.rs` |
 | `rust/tls-record`, `rust/tls-roots` | `nfqws2-tls-*` | валидация TLS-записей и корневых сертификатов | встроенные тесты |
-| `rust/engine-overlay` | `nfqws2-engine-overlay` | Go build overlay для движка (build-time) | `rust/engine-overlay/tests/cli.rs` |
+.rs` |
 | `rust/router-ssh` | `router-ssh` | SSH-клиент для деплоя/диагностики | `rust/router-ssh/tests/cli.rs` |
 | `rust/tools` | `nfqws2-tools` | общий мультибинарник-диспетчер | `rust/tools/tests/commands.rs` |
 | `rust/trace` | `nfqws2-trace` | трассировка устройств, потоков, AWG | `rust/trace/src/tests.rs` |

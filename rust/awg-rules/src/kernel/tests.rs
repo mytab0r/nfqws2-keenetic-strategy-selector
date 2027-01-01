@@ -675,6 +675,8 @@ fn apply_keeps_live_zones_and_warns_when_one_tunnel_is_down() {
         operate_at(&db, &f, op, 10, peers).unwrap();
     }
     let status = inspect(&db, &f).unwrap();
+    // У динамической зоны ещё нет выученных адресов: недоступный туннель не
+    // даёт ложного предупреждения (живой awg1 без learned members).
     assert_eq!(
         status.warning.as_deref(),
         Some("пропущены зоны с недоступным туннелем: awg1")
@@ -2208,7 +2210,7 @@ fn reserve_guard_ignores_resolved_prefixes_and_empty_learner() {
 }
 
 #[test]
-fn apply_warns_for_a_domain_only_zone_with_no_learned_members() {
+fn apply_does_not_warn_for_a_domain_only_zone_with_no_learned_members() {
     let (_tmp, db, f) = setup();
     nfqws2_awg_profile::edit_document(&db, |doc| {
         doc["routing_revision"] = json!(2);
@@ -2251,10 +2253,9 @@ fn apply_warns_for_a_domain_only_zone_with_no_learned_members() {
     }
     let status = inspect(&db, &f).unwrap();
     assert!(status.active && status.ready);
-    assert_eq!(
-        status.warning.as_deref(),
-        Some("пропущены зоны с недоступным туннелем: awg1")
-    );
+    // У динамической зоны ещё нет выученных адресов: недоступный туннель не
+    // даёт ложного предупреждения (живой awg1 без learned members).
+    assert_eq!(status.warning, None);
     let journal = Journal::read(&db).unwrap();
     assert!(journal
         .installed

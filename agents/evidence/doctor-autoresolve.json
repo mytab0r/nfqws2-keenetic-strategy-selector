@@ -7,7 +7,7 @@
   "green_rc": 0,
   "red_failed": true,
   "green_passed": true,
-  "red_log_tail": "\nrunning 1 test\ntest kernel::tests::apply_does_not_warn_for_a_domain_only_zone_with_no_learned_members ... FAILED\n\nfailures:\n---- kernel::tests::apply_does_not_warn_for_a_domain_only_zone_with_no_learned_members stdout ----\n\nthread '...' panicked at rust/awg-rules/src/kernel/tests.rs:2258:5:\nassertion \`left == right\` failed\n  left: Some(\"пропущены зоны с недоступным туннелем: awg1\")\n  right: None\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 455 filtered out; finished in 0.10s\n",
+  "red_log_tail": "\nrunning 1 test\ntest kernel::tests::apply_does_not_warn_for_a_domain_only_zone_with_no_learned_members ... FAILED\n\nfailures:\n---- kernel::tests::apply_does_not_warn_for_a_domain_only_zone_with_no_learned_members stdout ----\n\nthread '...' panicked at rust/awg-rules/src/kernel/tests.rs:2258:5:\nassertion `left == right` failed\n  left: Some(\"пропущены зоны с недоступным туннелем: awg1\")\n  right: None\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 455 filtered out; finished in 0.10s\n",
   "green_log_tail": "\nrunning 1 test\ntest kernel::tests::apply_does_not_warn_for_a_domain_only_zone_with_no_learned_members ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 455 filtered out; finished in 0.10s\n",
   "weak": null,
   "generated_at": "2027-01-01T17:50:30Z",

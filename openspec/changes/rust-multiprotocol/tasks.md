@@ -30,8 +30,9 @@
 - [ ] Поток C: модуль `proxy` в `modules/registry.rs`, install/update/enabled/daemon,
       сборка в `build-rust-compact.sh` и `build-compact-feed.py`, тест
       реестра/фида (blocked by: 0).
-- [ ] Поток D: UI «Подключения» (список/добавление/URI/подписка/активный/статус/
-      ошибки, loading/empty/error, 375/768/1280, тесты) (blocked by: API).
+- [ ] Поток D: UI `/proxy` «Прокси-подключения» (список/добавление/URI/
+      подписка/активный/статус/ошибки, loading/empty/error, 375/768/1280,
+      тесты) (blocked by: API).
 - [ ] Поток C: удалить `rust/mihomo/**`, `rust/panel/src/mihomo.rs`,
       `/api/mihomo/*`, зависимость панели и их тесты; конвертеры не
       переносить (design §8); фикстуры `mihomo` в тестах модулей заменить
@@ -48,12 +49,9 @@
 - [ ] UI/routing: цель `proxy` в правилах зон (blocked by: маршрутизация).
 
 ## 4. Чистка Go-хвостов
-- [ ] Поток B: VPS bootstrap AWG в `rust/awg-profile/src/deploy/bootstrap.rs`:
-      убрать пробы/запуск `amneziawg-go`/`awg-quick` (legacy `internal/**`
-      не редактировать), перевести на `awgtun-cli`/нативный AWG; тесты
-      (blocked by: 0).
-- [ ] `rg` аудит `amneziawg-go|awg-quick|mihomo` в rust/scripts/packaging,
-      удалить живые зависимости/non-Rust пакеты; тест/скрипт-инвариант.
+- [ ] `rg` аудит `mihomo` в rust/scripts/packaging, удалить живые
+      зависимости/non-Rust пакеты; тест/скрипт-инвариант; VPS bootstrap —
+      эскалация `agents/escalations/E-vps-awgtun-bootstrap.md`.
 
 ## 5. Проверка и релиз
 - [ ] Хост-сборка и mipsel-musl cross-build `n2s-proxy` (ring), проверка ELF
@@ -62,8 +60,9 @@
       0–4).
 - [ ] Доки: `openspec/design/*`, `CHANGELOG.md`, ADR, `PROJECT.md`,
       `docs/` (blocked by: 0–4).
-- [ ] Лаборатория/живой роутер: установка пакета, поднятие `n2s-proxy`,
-      проверка SOCKS/TPROXY и маршрутизации разных протоколов,
-      evidence `agents/evidence/rust-multiprotocol.json` (blocked by: 5).
+- [ ] Лаборатория: установка пакета, поднятие `n2s-proxy`, проверка
+      SOCKS/TPROXY и маршрутизации разных протоколов, evidence
+      `agents/evidence/rust-multiprotocol.json`; живой роутер — отдельная
+      owner-gated проверка после сборки пакета (blocked by: 5).
 - [ ] Gate #1 (`reviews/analyze-*.md`) до кода; Gate #2 (`reviews/review-*.md`)
       после кода; PR в `n2s` (blocked by: всё).

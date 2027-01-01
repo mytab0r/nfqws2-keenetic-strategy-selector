@@ -211,3 +211,72 @@ URI/подписки, активация, удаление, ошибки; нав
   §7, зависимость от `n2s-proxy` только через процесс/файлы.
 - **Поток D — UI:** `frontend/**` по API §7; зависимость только от JSON-
   контракта, не от кода панели.
+
+## 10. Уточнения по gate #1 (critic, 2027-01-01)
+
+- **Маршрутизация `proxy`:** `route: "proxy"` — самостоятельная цель без
+  привязки к AWG-строке (`tunnel_id` не требуется); `direction()` для неё не
+  используется как `tunnel`. `Plan` получает синтетический `Target::Proxy`.
+  Apply/verify/rollback/inventory в `rust/awg-rules/src/kernel` реально
+  создают/снимают: nft table `inet n2s_proxy` (prerouting + output, только
+  `tcp`, set адресов/IP зон), `ip rule` pref 70 lookup 17841 с уникальным
+  mark (не 0x40000000 и не из занятых масок; выбрать и закрепить тестом
+  против `marked.rs`/`handoff.rs`), `ip route add local default dev lo table
+  17841` (v4/v6). UDP в proxy-цель не попадает (вне scope). Тесты: юнит
+  плана + fake-router на команды apply/rollback + проверка отсутствия
+  конфликта марок; netns-прототип TPROXY в лаборатории.
+- **TPROXY inbound:** bind `0.0.0.0:7893` (не loopback) с `IP_TRANSPARENT`;
+  оригинальный адрес — `getsockname()` (`IP_ORIGDSTADDR`/`IPV6_ORIGDSTADDR`),
+  не `SO_ORIGINAL_DST`. Только TCP. Тесты: unit на разбор sockaddr +
+  интеграция на loopback/лабе.
+- **REALITY:** аутентификация сервера обязательна: leaf-сертификат
+  принимается, если его Ed25519 SPKI и поле `signature` равны
+  `HMAC-SHA512(auth_key, spki)`, где `auth_key = HKDF-SHA256(shared_secret,
+  salt=client_random[..20], info="REALITY")` (как Xray `VerifyPeerCertificate`,
+  проверено по XTLS/Xray-core `transport/internet/reality/reality.go`), иначе
+  — обычная WebPKI-проверка цепочки по SNI; самоподписанный чужой сертификат
+  отклоняется (негативный тест). Для REALITY используется `shaped-rustls`
+  (один адаптер `ShapedTlsStream`), для остального TLS — `tokio-rustls`;
+  два стека rustls допустимы, размер бинаря контролируется (лимит < 12 MiB
+  на mipsel, RSS idle < 24 MiB — замер в evidence).
+- **Hysteria2:** `hysteria2 0.1.6` не берём (нет ring-провайдера/нужен патч);
+  реализация на `quinn`/`h3`/`rustls` с ring. Семантика: случайный выбор
+  порта из `mport` (перевыбор при неудаче), `obfs=salamander` +
+  `obfs-password` в scope (иначе явная ошибка), параметры `up`/`down` → в
+  `Hysteria-CC-RX`, `sni`/`insecure`; `/auth` 200 + `Hysteria-Auth-Status`,
+  иначе ошибка без секретов.
+- **Mihomo decommission:** данные `<data>/mihomo/*` не удаляются — остаются
+  read-only архивом; импорт `vless/trojan/ss/hy2` из старого `config.yaml`
+  не обещается (в CHANGELOG явно). WireGuard/OVPN/Mieru/TrustTunnel из
+  `rust/mihomo/convert` в scope не входят и в UI не показываются. Удаление
+  выполняется после работы `/api/proxy/*` и UI.
+- **Подписки/безопасность:** `proxy.json` и `proxy-subscriptions.json` —
+  0600; fetch только `http(s)`, лимит тела 2 MiB, таймаут 15 с, максимум 3
+  редиректа; URL маскируется в API/логах; `plugin=` и SS2022-методы
+  отвергаются явной ошибкой. DNS-резолв — системный (утечка DNS допустима,
+  документировано).
+- **UI:** путь `/proxy`, название «Прокси-подключения» (не конфликтует с
+  существующим `/connections` «Соединения»).
+- **Модуль:** единственный источник — фид `nfqws2-strategy-proxy`
+  (`feed_package`), `binary: Some("n2s-proxy")`, `version_args:
+  Some(&["--version"])`, `version_parser` разбирает `n2s-proxy <ver>`;
+  сборка в `build-rust-compact.sh`/`build-compact-feed.py` с SHA-256 пином
+  как у awgtun.
+- **Не проверено (открытые вопросы):** сборка `shaped-rustls`/`quinn`/`h3`
+  под mipsel-soft-float; совместимость REALITY с публичным Xray-сервером
+  (нужен стенд); наличие серверной роли `awgtun-cli` для VPS.
+- **VPS bootstrap:** выносится в отдельный change/эскалацию
+  (`agents/escalations/E-vps-awgtun-bootstrap.md`), т.к. серверная роль
+  `awgtun-cli` на VPS не доказана; в этом change Go-скрипты `internal/**`
+  не трогаются, `bootstrap.rs` не меняется. Основная цель «нет Go-бинарей в
+  поставке панели» закрывается удалением mihomo; VPS-деплой отслеживается
+  эскалацией.
+- **Тесты протоколов:** обязательны known-answer/независимые векторы
+  (SS AEAD официальные, REALITY captured ClientHello + HMAC-сертификат,
+  VLESS/Trojan байтовые фикстуры), а не только симметричный mock; конформанс
+  против эталонных серверов — стенд/лаба вне CI.
+- **Границы/этапы:** change выполняется этапами с зелёным гейтом на каждом:
+  (1) `rust/proxy` core (VLESS TLS, Trojan, SS AEAD, SOCKS5/HTTP/TProxy) +
+  панель/API/UI/модуль; (2) REALITY; (3) Hysteria2; (4) `awg-rules`
+  proxy-цель + apply + доктор; (5) decommission mihomo. Живой роутер —
+  owner-gated проверка после сборки пакета, не блокирует мерж кода.

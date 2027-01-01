@@ -793,6 +793,7 @@ pub async fn restore(state: &Shared) {
         let mut last_status_error = String::new();
         let mut last_apply = std::time::Instant::now();
         let mut last_status = std::time::Instant::now();
+        let boot_running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             let Some(s) = weak.upgrade() else {
@@ -801,9 +802,16 @@ pub async fn restore(state: &Shared) {
             // A start that raced the WAN cannot install the saved policy, and
             // without its receipt every routed client stays refused. Retry the
             // install at a slower pace than the client loop.
-            if last_apply.elapsed() >= std::time::Duration::from_secs(30) {
+            if last_apply.elapsed() >= std::time::Duration::from_secs(30)
+                && !boot_running.swap(true, std::sync::atomic::Ordering::AcqRel)
+            {
                 last_apply = std::time::Instant::now();
-                crate::awg_rules::kernel::boot_apply(&s).await;
+                let boot_state = s.clone();
+                let boot_flag = boot_running.clone();
+                tokio::spawn(async move {
+                    crate::awg_rules::kernel::boot_apply(&boot_state).await;
+                    boot_flag.store(false, std::sync::atomic::Ordering::Release);
+                });
             }
             // Логируем ошибку routing_state без открытой страницы панели:
             // profile_status сам дедуплицирует текст через routing_error_logged.
@@ -830,7 +838,7 @@ pub async fn restore(state: &Shared) {
                 };
 
                 let pass = |input| {
-                    routes_kernel::retry_profiles(&s, || {
+                    routes_kernel::retry_profiles(&s, std::time::Duration::from_secs(60), || {
                         s.awg_runtime.recover_clients_with_named_reconnect_policy(
                             &s.store,
                             s.config.awg_wan_ifaces(),

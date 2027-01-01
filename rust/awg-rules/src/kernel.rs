@@ -1477,11 +1477,11 @@ fn operate_with_inputs(
             let preflight = kernel(run);
             candidate = Some(if let Some((retry, _)) = static_retry {
                 let intent = dns::recheck_static_dns_retry(db, &doc, &j, retry)?;
-                let resolved = plan::resolve_on(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
+                let resolved = plan::resolve_on_applying(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
                 (resolved.plan, resolved.endpoints, Vec::new())
             } else if let Some((proposal, _)) = managed {
                 let intent = proposal.intent(db, &doc, &j)?;
-                let resolved = plan::resolve_on(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
+                let resolved = plan::resolve_on_applying(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
                 (resolved.plan, resolved.endpoints, Vec::new())
             } else if reload {
                 let config = crate::sources::current(db, &doc)?;
@@ -1686,7 +1686,7 @@ fn operate_with_inputs(
                     let edit = proof.as_ref().map_or(idle, |proof| {
                         plan::EditContext::Applying(proof, &mut no_peer_proof)
                     });
-                    let topology = plan::resolve_with_mtu_edit(&doc, fallback.clone(),
+                    let topology = plan::resolve_with_mtu_edit_skipping_dead(&doc, fallback.clone(),
                         true, None, Some(plan::Verification::Read(&k)), edit, &mut peer)?;
                     if checkpoint.committed.full_endpoints != topology.plan.full_endpoints {
                         checkpoint.committed.full_endpoints.clone_from(&topology.plan.full_endpoints);
@@ -2003,7 +2003,7 @@ fn operate_with_inputs(
                             _ => result,
                         }
                     };
-                    match plan::resolve_with_mtu_edit(&doc, resolving, true, previous, Some(plan::Verification::Refresh(&k)), verifiers, route_peer).and_then(|mut v| {
+                    match plan::resolve_with_mtu_edit_skipping_dead(&doc, resolving, true, previous, Some(plan::Verification::Refresh(&k)), verifiers, route_peer).and_then(|mut v| {
                         old_attested = v.predecessor_verified;
                         if snapshot.is_some() && predecessor.is_some() && !old_attested {
                             return Err(io::ErrorKind::WouldBlock.into());

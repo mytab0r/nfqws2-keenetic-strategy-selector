@@ -102,9 +102,12 @@ fn refresh_transport(
     let helper = dir.join(HELPER);
     // AWG recovery already holds its operation lock. The engine can be
     // applying lists while it waits for a snapshot from that same manager.
-    let _engine = OPERATIONS
-        .try_lock()
-        .map_err(|_| io::ErrorKind::WouldBlock)?;
+    let _engine = OPERATIONS.try_lock().map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "движок занят обновлением транспорта NFQWS2",
+        )
+    })?;
     if Instant::now() >= proof.deadline {
         return Err(io::ErrorKind::TimedOut.into());
     }
@@ -164,21 +167,40 @@ fn refresh_transport(
         },
         runner,
         || {
-            s.store.try_transaction(|_| {
-                if Instant::now() >= proof.deadline {
-                    return Err(io::ErrorKind::TimedOut.into());
-                }
-                if manual_off(&s.store)? != off
-                    || nfqws2_awg_profile::read(&s.store)? != profiles
-                    || files::read(&manifest, TRANSPORT_MANIFEST_LIMIT)? != old
-                {
-                    return Err(io::ErrorKind::WouldBlock.into());
-                }
-                if old.as_deref().unwrap_or_default() != next {
-                    files::write(&manifest, &next, 0o600, old.as_deref())?;
-                }
-                Ok(())
-            })
+            s.store
+                .try_transaction(|_| {
+                    if Instant::now() >= proof.deadline {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    if manual_off(&s.store)? != off {
+                        return Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            "ручной режим изменился во время обновления транспорта",
+                        ));
+                    }
+                    if nfqws2_awg_profile::read(&s.store)? != profiles {
+                        return Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            "профиль изменился во время обновления транспорта",
+                        ));
+                    }
+                    if files::read(&manifest, TRANSPORT_MANIFEST_LIMIT)? != old {
+                        return Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            "манифест транспорта изменился во время обновления",
+                        ));
+                    }
+                    if old.as_deref().unwrap_or_default() != next {
+                        files::write(&manifest, &next, 0o600, old.as_deref())?;
+                    }
+                    Ok(())
+                })
+                .map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("публикация транспорта NFQWS2: {error}"),
+                    )
+                })
         },
     )
 }

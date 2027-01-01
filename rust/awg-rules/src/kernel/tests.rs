@@ -61,6 +61,10 @@ struct Firmware {
     renamed_zone: bool,
     changes: usize,
     fail_after: Option<usize>,
+    proxy_rule: BTreeMap<Family, bool>,
+    proxy_routes: BTreeMap<Family, bool>,
+    proxy_nft: bool,
+    proxy_nft_script: String,
 }
 impl Default for Fake {
     fn default() -> Self {
@@ -401,6 +405,36 @@ impl Runner for Fake {
                     assert_eq!(f.scoped_routes.remove(&key).as_deref(), Some(*iface));
                 }
             }
+            ("ip", ["-4", "rule", op, "pref", "70", "fwmark", mark, "table", "17841"])
+                if mark == &format!("{:#x}/{:#x}", plan::PROXY_MARK, 0xff000000u32) =>
+            {
+                let family = Family::V4;
+                assert_ne!(
+                    f.proxy_rule.get(&family).copied().unwrap_or(false),
+                    *op == "add"
+                );
+                f.proxy_rule.insert(family, *op == "add");
+            }
+            ("ip", ["-6", "rule", op, "pref", "70", "fwmark", mark, "table", "17841"])
+                if mark == &format!("{:#x}/{:#x}", plan::PROXY_MARK, 0xff000000u32) =>
+            {
+                let family = Family::V6;
+                assert_ne!(
+                    f.proxy_rule.get(&family).copied().unwrap_or(false),
+                    *op == "add"
+                );
+                f.proxy_rule.insert(family, *op == "add");
+            }
+            ("ip", ["-4", "route", op, "local", "default", "dev", "lo", "table", "17841", ..]) => {
+                let family = Family::V4;
+                assert_ne!(f.proxy_routes.get(&family).copied().unwrap_or(false), *op == "add");
+                f.proxy_routes.insert(family, *op == "add");
+            }
+            ("ip", ["-6", "route", op, "local", "default", "dev", "lo", "table", "17841", ..]) => {
+                let family = Family::V6;
+                assert_ne!(f.proxy_routes.get(&family).copied().unwrap_or(false), *op == "add");
+                f.proxy_routes.insert(family, *op == "add");
+            }
             ("iptables", ["-w", "-t", table, op, chain, tail @ ..]) => {
                 let set = f.firewall.entry(table.to_string()).or_default();
                 let tail = if *op == "-I" {
@@ -440,7 +474,134 @@ impl Runner for Fake {
         }
         Ok(String::new())
     }
+    fn run_input(
+        &self,
+        program: &str,
+        args: &[&str],
+        input: &[u8],
+        _: Instant,
+    ) -> io::Result<String> {
+        let mut f = self.0.lock().unwrap();
+        match (program, args) {
+            ("nft", ["-f", "-"]) => {
+                assert!(!f.proxy_nft);
+                f.proxy_nft = true;
+                f.proxy_nft_script = String::from_utf8_lossy(input).to_string();
+                Ok(String::new())
+            }
+            ("nft", ["delete", "table", "inet", table])
+                if *table == crate::kernel::plan::PROXY_NFT_TABLE =>
+            {
+                assert!(f.proxy_nft);
+                f.proxy_nft = false;
+                f.proxy_nft_script.clear();
+                Ok(String::new())
+            }
+            _ => Err(io::ErrorKind::Unsupported.into()),
+        }
+    }
 }
+
+#[cfg(test)]
+mod proxy_apply_tests {
+    use super::*;
+    use super::super::plan::{ProxyMode, Target};
+
+    #[test]
+    fn proxy_apply_and_rollback_commands() {
+        let f = Fake::default();
+        let k = kernel(&f);
+
+        let mut plan = Plan {
+            revision: 1,
+            targets: BTreeMap::from([(
+                "proxy".to_string(),
+                Target::Proxy { mode: ProxyMode::Tproxy },
+            )]),
+            ..Default::default()
+        };
+        plan.prefixes.insert("198.51.100.0/24".parse().unwrap(), "proxy".to_string());
+        plan.prefixes.insert("2001:db8:1::/48".parse().unwrap(), "proxy".to_string());
+        assert!(plan.validate().is_ok());
+
+        let objects = super::super::inventory::objects(&plan);
+        assert!(objects.iter().any(|o| matches!(o, super::super::inventory::Object::ProxyRule(..))));
+        assert!(objects.iter().any(|o| matches!(o, super::super::inventory::Object::ProxyRoute(..))));
+        assert!(objects.iter().any(|o| matches!(o, super::super::inventory::Object::ProxyNft(_))));
+
+        // Apply: nft table created, ip rule + ip route added for both families.
+        for o in &objects {
+            k.mutate(o, true).unwrap();
+        }
+        assert!(f.0.lock().unwrap().proxy_nft);
+        assert!(f.0.lock().unwrap().proxy_nft_script.contains("table inet n2s_proxy"));
+        assert!(f
+            .0
+            .lock()
+            .unwrap()
+            .proxy_nft_script
+            .contains("chain prerouting"));
+        assert!(f.0.lock().unwrap().proxy_nft_script.contains("chain output"));
+        assert!(f
+            .0
+            .lock()
+            .unwrap()
+            .proxy_nft_script
+            .contains("meta l4proto tcp"));
+        assert!(f
+            .0
+            .lock()
+            .unwrap()
+            .proxy_nft_script
+            .contains("tproxy to :7893"));
+        assert!(!f
+            .0
+            .lock()
+            .unwrap()
+            .proxy_nft_script
+            .contains("udp"), "TCP only");
+        assert_eq!(
+            f.0.lock().unwrap().proxy_rule.get(&plan::Family::V4).copied(),
+            Some(true)
+        );
+        assert_eq!(
+            f.0.lock().unwrap().proxy_rule.get(&plan::Family::V6).copied(),
+            Some(true)
+        );
+        assert_eq!(
+            f.0.lock().unwrap().proxy_routes.get(&plan::Family::V4).copied(),
+            Some(true)
+        );
+        assert_eq!(
+            f.0.lock().unwrap().proxy_routes.get(&plan::Family::V6).copied(),
+            Some(true)
+        );
+
+        // Rollback: nft table deleted (never recreated), rule and route removed.
+        for o in objects.iter().rev() {
+            k.mutate(o, false).unwrap();
+        }
+        assert!(!f.0.lock().unwrap().proxy_nft);
+        assert!(f.0.lock().unwrap().proxy_nft_script.is_empty());
+        assert_eq!(
+            f.0.lock().unwrap().proxy_rule.get(&plan::Family::V4).copied(),
+            Some(false)
+        );
+        assert_eq!(
+            f.0.lock().unwrap().proxy_rule.get(&plan::Family::V6).copied(),
+            Some(false)
+        );
+        assert_eq!(
+            f.0.lock().unwrap().proxy_routes.get(&plan::Family::V4).copied(),
+            Some(false)
+        );
+        assert_eq!(
+            f.0.lock().unwrap().proxy_routes.get(&plan::Family::V6).copied(),
+            Some(false)
+        );
+    }
+}
+
 impl Firmware {
     fn forward(&self, src: &str, dst: &str) -> &str {
         let src = src.parse().unwrap();

@@ -1,6 +1,6 @@
 use super::{
     err,
-    plan::{Backend, Family, Plan, Prefix, Selector},
+    plan::{Backend, Family, Plan, Prefix, Selector, PROXY_MARK, PROXY_NFT_TABLE, PROXY_TABLE, Target},
 };
 use nfqws2_router_command::Runner;
 use std::{
@@ -153,6 +153,15 @@ pub(super) enum Object {
     /// Independent terminal RPDB rule. It survives removal of the TUN device.
     Stop(Selector, bool),
     Redirect(Family, String, &'static str),
+    /// Proxy TPROXY RPDB rule: `ip rule add pref 70 fwmark <mark>/<mask>
+    /// lookup 17841` per family.
+    ProxyRule(Family),
+    /// Proxy local default route: `ip route add local default dev lo table
+    /// 17841` per family.
+    ProxyRoute(Family),
+    /// nft table `inet n2s_proxy` with prerouting + output chains (TCP tproxy
+    /// 7893). Installed once per apply, removed on rollback/disable.
+    ProxyNft(String),
 }
 impl Object {
     pub(super) fn fixed_mss(&self) -> bool {
@@ -292,6 +301,8 @@ impl Object {
             | Self::Scoped(s, ..)
             | Self::Stop(s, _) => s.dest.family(),
             Self::Route(p, ..) => p.family(),
+            Self::ProxyRule(f) | Self::ProxyRoute(f) => *f,
+            Self::ProxyNft(_) => Family::V4,
         }
     }
     pub fn is_rule(&self) -> bool {
@@ -315,6 +326,7 @@ impl Object {
             Self::Scoped(_, t, _) | Self::Route(_, _, t) => Some(*t),
             Self::ProbeLookup(_) => Some(PROBE_TABLE),
             Self::MarkLookup(_, s) | Self::MarkFence(_, s) => Some(super::marked::table(*s)),
+            Self::ProxyRule(_) | Self::ProxyRoute(_) => Some(PROXY_TABLE),
             _ => None,
         }
     }
@@ -397,7 +409,7 @@ pub(super) fn objects(plan: &Plan) -> BTreeSet<Object> {
     }
     for (sel, i) in plan.flows() {
         // Mihomo zones own their hooks in MIHOMO_TABLE; never route them via AWG.
-        if plan.targets.get(i).is_some_and(|t| t.is_mihomo()) {
+        if plan.targets.get(i).is_some_and(|t| t.is_proxy()) {
             continue;
         }
         if !plan.marks.is_empty() {
@@ -469,6 +481,14 @@ pub(super) fn objects(plan: &Plan) -> BTreeSet<Object> {
     }
     if let Some(scope) = &plan.legacy_scope {
         scope.objects(plan, &mut out);
+    }
+    // Proxy zones own their own table/mark/nft hooks — independent of AWG.
+    if plan.targets.values().any(|t| matches!(t, Target::Proxy { .. })) {
+        for f in [Family::V4, Family::V6] {
+            out.insert(Object::ProxyRule(f));
+            out.insert(Object::ProxyRoute(f));
+        }
+        out.insert(Object::ProxyNft(plan.proxy_hooks().nft.clone()));
     }
     out
 }
@@ -1229,6 +1249,50 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                     PROTO,
                 ],
             )?,
+            Object::ProxyRule(f) => self.call(
+                "ip",
+                &[
+                    f.flag(),
+                    "rule",
+                    if add { "add" } else { "del" },
+                    "pref",
+                    crate::kernel::plan::PROXY_PREF,
+                    "fwmark",
+                    &format!("{:#x}/{:#x}", crate::kernel::plan::PROXY_MARK, 0xff000000u32),
+                    "table",
+                    &PROXY_TABLE.to_string(),
+                ],
+            )?,
+            Object::ProxyRoute(f) => self.call(
+                "ip",
+                &[
+                    f.flag(),
+                    "route",
+                    if add { "add" } else { "del" },
+                    "local",
+                    "default",
+                    "dev",
+                    "lo",
+                    "table",
+                    &PROXY_TABLE.to_string(),
+                    "proto",
+                    PROTO,
+                ],
+            )?,
+            Object::ProxyNft(script) => {
+                if add {
+                    self.run
+                        .run_input("nft", &["-f", "-"], script.as_bytes(), self.deadline)?;
+                } else {
+                    self.run.run_input(
+                        "nft",
+                        &["delete", "table", "inet", PROXY_NFT_TABLE],
+                        &[],
+                        self.deadline,
+                    )?;
+                }
+                String::new()
+            }
             Object::LegacyClassifier(..)
             | Object::Native(..)
             | Object::Set(..)
@@ -1489,6 +1553,12 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                     }
                     ["68:", "from", "all", "fwmark", "0/0x20000000" | "0x0/0x20000000", "lookup", TABLE] => {
                         Some(Object::PackedLookup(family))
+                    }
+                    ["68:", "from", "all", "fwmark", mark, "lookup", tab]
+                        if tab == &PROXY_TABLE.to_string()
+                            && mark == &format!("{:#x}/{:#x}", PROXY_MARK, 0xff000000u32) =>
+                    {
+                        Some(Object::ProxyRule(family))
                     }
                     ["68:", "from", src, "fwmark", "0/0x20000000" | "0x0/0x20000000", "lookup", TABLE] => {
                         src.parse::<Prefix>()

@@ -121,7 +121,7 @@ pub(super) fn objects(plan: &Plan, out: &mut BTreeSet<Object>) {
     let mut groups = BTreeMap::<(Prefix, Option<&str>, u8), Vec<Prefix>>::new();
     for (s, primary) in plan.flows() {
         // Mihomo zones use their own table/mark hooks, not AWG's classifier.
-        if plan.targets.get(primary).is_some_and(|t| t.is_mihomo()) {
+        if plan.targets.get(primary).is_some_and(|t| t.is_proxy()) {
             continue;
         }
         let iface = plan.effective(s, primary);

@@ -1,7 +1,11 @@
 //! `n2s-proxy` CLI: `check --config <path>`, `run --config <path>`, `--version`.
+//!
+//! `dead_code` is allowed here because this bin only wires `config::Config`
+//! deserialization; the rest of `nfqws2-proxy`'s pub API is stubbed for a
+//! follow-up change and intentionally unused by the CLI.
+#![allow(dead_code)]
 
 use std::env;
-use std::io;
 use std::path::PathBuf;
 use std::process::exit;
 use std::sync::Arc;
@@ -28,19 +32,19 @@ async fn run_cli(args: &[String]) -> Result<i32, i32> {
     match args.get(1) {
         Some(v) if v == "--version" => {
             println!("n2s-proxy {VERSION}");
-            return Ok(0);
+            Ok(0)
         }
         Some(cmd) if cmd == "check" => {
             let path = config_arg(args, 2)?;
-            return check(&path);
+            check(&path)
         }
         Some(cmd) if cmd == "run" => {
             let path = config_arg(args, 2)?;
-            return run(path).await;
+            run(path).await
         }
         _ => {
             eprintln!("usage: n2s-proxy --version | check --config <path> | run --config <path>");
-            return Err(2);
+            Err(2)
         }
     }
 }
@@ -84,10 +88,7 @@ fn check(path: &PathBuf) -> Result<i32, i32> {
 }
 
 async fn run(path: PathBuf) -> Result<i32, i32> {
-    let data_dir = path
-        .parent()
-        .map(PathBuf::from)
-        .unwrap_or_else(PathBuf::new);
+    let data_dir = path.parent().map(PathBuf::from).unwrap_or_default();
     let state_path = data_dir.join("proxy-state.json");
 
     let text = std::fs::read_to_string(&path).map_err(|e| {

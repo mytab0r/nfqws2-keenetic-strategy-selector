@@ -36,7 +36,7 @@ pub struct ConnectionState {
 impl State {
     pub fn write(path: &Path, state: &State) -> io::Result<()> {
         let content = serde_json::to_string_pretty(state)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("serialize state: {e}")))?;
+            .map_err(|e| io::Error::other(format!("serialize state: {e}")))?;
         crate::config::write_private(path, &content)?;
         Ok(())
     }

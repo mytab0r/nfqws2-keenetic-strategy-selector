@@ -209,7 +209,11 @@ enum Reply {
 async fn send_reply(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
     match reply {
         Reply::None => Ok(()),
-        Reply::Socks5 => stream.write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0]).await,
+        Reply::Socks5 => {
+            stream
+                .write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                .await
+        }
         Reply::Http => {
             stream
                 .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
@@ -221,12 +225,12 @@ async fn send_reply(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
 async fn send_reply_error(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
     match reply {
         Reply::None => Ok(()),
-        Reply::Socks5 => stream.write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0]).await,
-        Reply::Http => {
+        Reply::Socks5 => {
             stream
-                .write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+                .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
                 .await
         }
+        Reply::Http => stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await,
     }
 }
 
@@ -243,7 +247,7 @@ async fn read_socks5_target(stream: &mut TcpStream) -> io::Result<(Target, Reply
     let nmethods = header[1] as usize;
     let mut methods = vec![0u8; nmethods];
     stream.read_exact(&mut methods).await?;
-    if !methods.iter().any(|m| *m == 0x00) {
+    if !methods.contains(&0x00) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "no no-auth method",
@@ -338,9 +342,12 @@ async fn read_http_connect_target(stream: &mut TcpStream) -> io::Result<(Target,
     let (host, port) = hostport
         .rsplit_once(':')
         .and_then(|(h, p)| {
-            p.parse::<u16>()
-                .ok()
-                .map(|p| (h.trim_start_matches('[').trim_end_matches(']').to_string(), p))
+            p.parse::<u16>().ok().map(|p| {
+                (
+                    h.trim_start_matches('[').trim_end_matches(']').to_string(),
+                    p,
+                )
+            })
         })
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "bad connect target"))?;
     let target = match host.parse::<std::net::IpAddr>() {
@@ -375,7 +382,7 @@ fn bind_tproxy(addr: SocketAddr) -> io::Result<TcpListener> {
     let sockaddr = socket2::SockAddr::from(addr);
     socket.bind(&sockaddr)?;
     socket.listen(128)?;
-    Ok(TcpListener::from_std(socket.into())?)
+    TcpListener::from_std(socket.into())
 }
 
 /// Read original destination from a TPROXY-accepted stream via getsockname
@@ -433,8 +440,8 @@ mod tests {
             assert_eq!(m, [0x05, 0x00]);
             // CONNECT to domain example.org:443.
             let req = [
-                0x05, 0x01, 0x00, 0x03, 11, b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.',
-                b'o', b'r', b'g', 0x01, 0xbb,
+                0x05, 0x01, 0x00, 0x03, 11, b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o',
+                b'r', b'g', 0x01, 0xbb,
             ];
             s.write_all(&req).await.unwrap();
         });

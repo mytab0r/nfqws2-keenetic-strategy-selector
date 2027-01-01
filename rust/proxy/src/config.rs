@@ -37,9 +37,8 @@ pub struct Connection {
 
 impl Config {
     pub fn load(path: &Path) -> io::Result<Self> {
-        let text = std::fs::read_to_string(path).map_err(|e| {
-            io::Error::other(format!("read config {path:?}: {e}"))
-        })?;
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| io::Error::other(format!("read config {path:?}: {e}")))?;
         let config: Config = serde_json::from_str(&text).map_err(|e| {
             io::Error::new(io::ErrorKind::InvalidData, format!("parse config: {e}"))
         })?;
@@ -161,7 +160,6 @@ pub fn write_private(path: &Path, content: &str) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     fn sample() -> Config {
         Config {

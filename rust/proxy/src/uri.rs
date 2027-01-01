@@ -182,7 +182,7 @@ fn parse_query_pairs(query: &str) -> Vec<(String, String)> {
 
 fn percent_decode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    let mut bytes = s.as_bytes();
+    let bytes = s.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
@@ -270,8 +270,7 @@ pub fn parse(uri: &str) -> UriResult<UriParts> {
 
     match protocol {
         Protocol::Vless => {
-            let uuid =
-                require_nonempty(userinfo.ok_or_else(|| UriError::Missing("uuid"))?, "uuid")?;
+            let uuid = require_nonempty(userinfo.ok_or(UriError::Missing("uuid"))?, "uuid")?;
             validate_uuid(uuid)?;
             parts.secret = Some(Secret::Raw(uuid.to_string()));
             let security = get("security").unwrap_or_default();
@@ -288,19 +287,14 @@ pub fn parse(uri: &str) -> UriResult<UriParts> {
             Ok(parts)
         }
         Protocol::Trojan => {
-            let password = require_nonempty(
-                userinfo.ok_or_else(|| UriError::Missing("password"))?,
-                "password",
-            )?;
+            let password =
+                require_nonempty(userinfo.ok_or(UriError::Missing("password"))?, "password")?;
             parts.secret = Some(Secret::Raw(password.to_string()));
             Ok(parts)
         }
         Protocol::Shadowsocks => {
             // SIP002: ss://base64(method:password)@host:port or ss://base64#name
-            let b64 = require_nonempty(
-                userinfo.ok_or_else(|| UriError::Missing("userinfo"))?,
-                "userinfo",
-            )?;
+            let b64 = require_nonempty(userinfo.ok_or(UriError::Missing("userinfo"))?, "userinfo")?;
             let decoded = STANDARD
                 .decode(b64)
                 .map_err(|e| UriError::Invalid(format!("ss base64: {e}")))?;
@@ -327,8 +321,7 @@ pub fn parse(uri: &str) -> UriResult<UriParts> {
             Ok(parts)
         }
         Protocol::Hysteria2 => {
-            let auth =
-                require_nonempty(userinfo.ok_or_else(|| UriError::Missing("auth"))?, "auth")?;
+            let auth = require_nonempty(userinfo.ok_or(UriError::Missing("auth"))?, "auth")?;
             parts.secret = Some(Secret::Raw(auth.to_string()));
             if parts.obfs.as_deref() == Some("salamander") {
                 require_nonempty(
@@ -360,10 +353,7 @@ fn validate_uuid(s: &str) -> UriResult<()> {
     if hex.len() != 32 {
         return Err(UriError::InvalidUuid(format!("uuid length {}", hex.len())));
     }
-    if hex
-        .chars()
-        .all(|c| matches!(c, '0'..='9' | 'a'..='f' | 'A'..='F'))
-    {
+    if hex.chars().all(|c: char| c.is_ascii_hexdigit()) {
         Ok(())
     } else {
         Err(UriError::InvalidUuid(s.to_string()))
@@ -385,10 +375,6 @@ impl Protocol {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn roundtrip(uri: &str) -> UriResult<UriParts> {
-        parse(uri)
-    }
 
     #[test]
     fn vless_tls_full() {

@@ -68,7 +68,7 @@ pub fn addr_to_socket(host: &str, port: u16) -> io::Result<SocketAddr> {
     }
     let mut addrs = (host, port)
         .to_socket_addrs()
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("lookup {host}:{port}: {e}")))?;
+        .map_err(|e| io::Error::other(format!("lookup {host}:{port}: {e}")))?;
     addrs
         .next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no address for {host}")))

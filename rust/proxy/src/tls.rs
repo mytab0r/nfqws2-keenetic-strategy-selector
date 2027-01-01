@@ -9,8 +9,7 @@ use nfqws2_tls_roots::load as load_roots_inner;
 
 /// Build a `rustls` client config with roots from `nfqws2-tls-roots`.
 pub fn client_config() -> std::io::Result<Arc<rustls::ClientConfig>> {
-    let roots = load_roots_inner()
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("TLS roots: {e}")))?;
+    let roots = load_roots_inner().map_err(|e| std::io::Error::other(format!("TLS roots: {e}")))?;
     let config = rustls::ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();
@@ -44,8 +43,8 @@ pub async fn connect_tls(
 /// Load roots from `nfqws2-tls-roots` (re-exported for REALITY config).
 pub fn load_roots() -> std::io::Result<Arc<rustls::RootCertStore>> {
     load_roots_inner()
-        .map(|r| Arc::new(r))
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("TLS roots: {e}")))
+        .map(Arc::new)
+        .map_err(|e| std::io::Error::other(format!("TLS roots: {e}")))
 }
 
 /// Dangerous verifier that accepts any certificate. Only used when the user

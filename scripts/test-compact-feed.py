@@ -525,11 +525,11 @@ class CompactFeedTest(unittest.TestCase):
         self.assertIn(builder.AWGTUN, registry)
         pins = builder.AWGTUN_SHA256
         self.assertEqual(set(pins), {"aarch64", "armv7", "mipsel"})
-        self.assertNotIn(builder.MIHOMO, registry)
-        self.assertNotIn(builder.AWG_ENGINE, registry)
+        self.assertFalse([p for p in registry if "mihomo" in p])
+        self.assertFalse([p for p in registry if "awg-engine" in p])
         for arch, pin in pins.items():
             self.assertTrue(pin, f"{builder.AWGTUN} {arch} pin is empty")
-            for digest in pin:
+            for digest in (pin if isinstance(pin, tuple) else (pin,)):
                 self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
 

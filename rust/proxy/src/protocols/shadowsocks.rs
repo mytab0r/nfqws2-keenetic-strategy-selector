@@ -6,6 +6,7 @@
 //! Chunks: [len u16 BE][tag][payload][tag], nonce = 12-byte LE counter.
 //! First payload: ATYP + address + port.
 
+use crate::protocols::Target;
 use crate::uri::UriParts;
 #[allow(dead_code)]
 use hkdf::Hkdf;
@@ -43,7 +44,7 @@ impl Shadowsocks {
 
     pub async fn connect(
         &self,
-        _addr: std::net::SocketAddr,
+        _target: Target,
     ) -> io::Result<crate::protocols::Stream> {
         Err(io::Error::other(
             "shadowsocks stream wrapper stub (key derivation unit-tested)",

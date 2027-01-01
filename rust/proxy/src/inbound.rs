@@ -3,11 +3,11 @@
 //! IP_ORIGDSTADDR for the original destination.
 
 use crate::config::Config;
-use crate::protocols::{Dial, Hysteria2, Shadowsocks, Stream, Trojan, Vless};
+use crate::protocols::{Dial, Hysteria2, Shadowsocks, Stream, Target, Trojan, Vless};
 use crate::state::State;
 use crate::uri::UriParts;
 use std::io;
-use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -53,10 +53,10 @@ macro_rules! impl_dial_clone {
         impl Dial for $ty {
             fn connect(
                 &self,
-                addr: SocketAddr,
+                target: Target,
             ) -> Pin<Box<dyn std::future::Future<Output = io::Result<Stream>> + Send>> {
                 let me = self.clone();
-                Box::pin(async move { me.connect(addr).await })
+                Box::pin(async move { me.connect(target).await })
             }
         }
     };
@@ -170,34 +170,67 @@ async fn handle_connection(
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "active outbound not found"))?
     };
 
-    // Determine target address: for TPROXY use getsockname ORIGDST; for
-    // SOCKS5/HTTP read the CONNECT request.
-    let target = match kind {
-        "tproxy" => original_destination(&stream)?,
-        _ => read_connect_target(&mut stream, kind).await?,
+    // Determine target: for TPROXY use getsockname ORIGDST; for
+    // SOCKS5/HTTP read the CONNECT request. Success reply is sent only after
+    // the upstream connection and protocol handshake have succeeded.
+    let (target, reply) = match kind {
+        "tproxy" => (Target::Socket(original_destination(&stream)?), Reply::None),
+        "socks5" => read_socks5_target(&mut stream).await?,
+        "http" => read_http_connect_target(&mut stream).await?,
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "unknown inbound kind",
+            ))
+        }
     };
 
-    let mut remote = outbound.connect(target).await?;
+    let mut remote = match outbound.connect(target).await {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = send_reply_error(&mut stream, reply).await;
+            return Err(e);
+        }
+    };
+    send_reply(&mut stream, reply).await?;
     tokio::io::copy_bidirectional(&mut stream, &mut remote)
         .await
         .ok();
     Ok(())
 }
 
-/// Read SOCKS5 greeting + CONNECT request, or HTTP CONNECT request, returning
-/// target SocketAddr (resolved via system DNS).
-async fn read_connect_target(stream: &mut TcpStream, kind: &'static str) -> io::Result<SocketAddr> {
-    match kind {
-        "socks5" => read_socks5_target(stream).await,
-        "http" => read_http_connect_target(stream).await,
-        _ => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "unknown inbound kind",
-        )),
+#[derive(Clone, Copy)]
+enum Reply {
+    None,
+    Socks5,
+    Http,
+}
+
+async fn send_reply(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
+    match reply {
+        Reply::None => Ok(()),
+        Reply::Socks5 => stream.write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0]).await,
+        Reply::Http => {
+            stream
+                .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                .await
+        }
     }
 }
 
-async fn read_socks5_target(stream: &mut TcpStream) -> io::Result<SocketAddr> {
+async fn send_reply_error(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
+    match reply {
+        Reply::None => Ok(()),
+        Reply::Socks5 => stream.write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0]).await,
+        Reply::Http => {
+            stream
+                .write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+                .await
+        }
+    }
+}
+
+async fn read_socks5_target(stream: &mut TcpStream) -> io::Result<(Target, Reply)> {
     // Greeting: ver(1) nmethods(1) methods(n). We support no-auth (0x00).
     let mut header = [0u8; 2];
     stream.read_exact(&mut header).await?;
@@ -228,26 +261,22 @@ async fn read_socks5_target(stream: &mut TcpStream) -> io::Result<SocketAddr> {
         ));
     }
     let atyp = req[3];
-    let (host, port) = read_socks5_addr(stream, atyp).await?;
-    let addr = resolve_host(&host, port).await?;
-
-    // Success reply: ver rep rsv atyp addr port (bind to 0.0.0.0:0)
-    let reply = [0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0];
-    stream.write_all(&reply).await?;
-    Ok(addr)
+    let target = read_socks5_addr(stream, atyp).await?;
+    Ok((target, Reply::Socks5))
 }
 
-async fn read_socks5_addr(stream: &mut TcpStream, atyp: u8) -> io::Result<(String, u16)> {
+async fn read_socks5_addr(stream: &mut TcpStream, atyp: u8) -> io::Result<Target> {
     match atyp {
         0x01 => {
             let mut ip = [0u8; 4];
             stream.read_exact(&mut ip).await?;
             let mut port = [0u8; 2];
             stream.read_exact(&mut port).await?;
-            Ok((
-                format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]),
+            let addr = SocketAddr::new(
+                std::net::IpAddr::V4(std::net::Ipv4Addr::from(ip)),
                 u16::from_be_bytes(port),
-            ))
+            );
+            Ok(Target::Socket(addr))
         }
         0x03 => {
             let mut len = [0u8; 1];
@@ -256,7 +285,7 @@ async fn read_socks5_addr(stream: &mut TcpStream, atyp: u8) -> io::Result<(Strin
             stream.read_exact(&mut host).await?;
             let mut port = [0u8; 2];
             stream.read_exact(&mut port).await?;
-            Ok((
+            Ok(Target::Domain(
                 String::from_utf8_lossy(&host).to_string(),
                 u16::from_be_bytes(port),
             ))
@@ -266,10 +295,11 @@ async fn read_socks5_addr(stream: &mut TcpStream, atyp: u8) -> io::Result<(Strin
             stream.read_exact(&mut ip).await?;
             let mut port = [0u8; 2];
             stream.read_exact(&mut port).await?;
-            Ok((
-                format!("{}", std::net::Ipv6Addr::from(ip)),
+            let addr = SocketAddr::new(
+                std::net::IpAddr::V6(std::net::Ipv6Addr::from(ip)),
                 u16::from_be_bytes(port),
-            ))
+            );
+            Ok(Target::Socket(addr))
         }
         other => Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -278,7 +308,7 @@ async fn read_socks5_addr(stream: &mut TcpStream, atyp: u8) -> io::Result<(Strin
     }
 }
 
-async fn read_http_connect_target(stream: &mut TcpStream) -> io::Result<SocketAddr> {
+async fn read_http_connect_target(stream: &mut TcpStream) -> io::Result<(Target, Reply)> {
     // Read until \r\n\r\n
     let mut buf = Vec::new();
     let mut tmp = [0u8; 1];
@@ -307,26 +337,17 @@ async fn read_http_connect_target(stream: &mut TcpStream) -> io::Result<SocketAd
     let hostport = parts[1];
     let (host, port) = hostport
         .rsplit_once(':')
-        .and_then(|(h, p)| p.parse::<u16>().ok().map(|p| (h.to_string(), p)))
+        .and_then(|(h, p)| {
+            p.parse::<u16>()
+                .ok()
+                .map(|p| (h.trim_start_matches('[').trim_end_matches(']').to_string(), p))
+        })
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "bad connect target"))?;
-    // 200 OK
-    stream
-        .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
-        .await?;
-    let addr = resolve_host(&host, port).await?;
-    Ok(addr)
-}
-
-async fn resolve_host(host: &str, port: u16) -> io::Result<SocketAddr> {
-    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-        return Ok(SocketAddr::new(ip, port));
-    }
-    let mut addrs = (host, port)
-        .to_socket_addrs()
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("lookup {host}:{port}: {e}")))?;
-    addrs
-        .next()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no address for {host}")))
+    let target = match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => Target::Socket(SocketAddr::new(ip, port)),
+        Err(_) => Target::Domain(host, port),
+    };
+    Ok((target, Reply::Http))
 }
 
 /// TPROXY: bind 0.0.0.0:7893 with IP_TRANSPARENT + SO_REUSEADDR. Original
@@ -397,16 +418,29 @@ async fn log_error(state: &Arc<Mutex<State>>, msg: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::net::TcpListener;
 
-    #[test]
-    fn socks5_addr_ipv4() {
-        // Not directly unit-testable without IO; placeholder for parse logic.
-        assert!(true);
-    }
-
-    #[test]
-    fn resolve_host_ip_literal() {
-        // This is sync-ish; test via futures executor would need tokio. Skip.
-        assert!(true);
+    #[tokio::test]
+    async fn socks5_domain_target_is_forwarded_unresolved() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            // Client greeting -> server method reply.
+            s.write_all(&[0x05, 0x01, 0x00]).await.unwrap();
+            let mut m = [0u8; 2];
+            s.read_exact(&mut m).await.unwrap();
+            assert_eq!(m, [0x05, 0x00]);
+            // CONNECT to domain example.org:443.
+            let req = [
+                0x05, 0x01, 0x00, 0x03, 11, b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.',
+                b'o', b'r', b'g', 0x01, 0xbb,
+            ];
+            s.write_all(&req).await.unwrap();
+        });
+        let mut inbound = TcpStream::connect(addr).await.unwrap();
+        let (target, _) = read_socks5_target(&mut inbound).await.unwrap();
+        assert_eq!(target, Target::Domain("example.org".into(), 443));
+        server.abort();
     }
 }

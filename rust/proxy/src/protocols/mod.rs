@@ -14,11 +14,41 @@ pub use vless::Vless;
 /// Outbound stream: a connected, protocol-ready bidirectional byte stream.
 pub type Stream = Box<dyn AsyncReadWrite + Send + Sync + 'static>;
 
-/// Dial a target host:port and perform the protocol handshake.
+/// Destination requested by an inbound client. Domains are forwarded to the
+/// proxy server unresolved so DNS happens at the remote end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Domain(String, u16),
+    Socket(SocketAddr),
+}
+
+impl Target {
+    pub fn port(&self) -> u16 {
+        match self {
+            Target::Domain(_, p) => *p,
+            Target::Socket(a) => a.port(),
+        }
+    }
+    /// Host string plus port for text-based protocols (Trojan, Hysteria2, SS).
+    pub fn host_port(&self) -> (String, u16) {
+        match self {
+            Target::Domain(h, p) => (h.clone(), *p),
+            Target::Socket(a) => (a.ip().to_string(), a.port()),
+        }
+    }
+    pub fn to_socket(&self) -> io::Result<SocketAddr> {
+        match self {
+            Target::Socket(a) => Ok(*a),
+            Target::Domain(h, p) => addr_to_socket(h, *p),
+        }
+    }
+}
+
+/// Dial the configured proxy server and open a stream to `target`.
 pub trait Dial: fmt::Debug + Send + Sync {
     fn connect(
         &self,
-        addr: SocketAddr,
+        target: Target,
     ) -> Pin<Box<dyn std::future::Future<Output = io::Result<Stream>> + Send>>;
 }
 

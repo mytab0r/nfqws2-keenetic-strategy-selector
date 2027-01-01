@@ -1,6 +1,6 @@
 //! Trojan outbound: TLS + SHA224(password) hex + CRLF + cmd 1 + ATYP+addr+port + CRLF.
 
-use crate::protocols::Stream;
+use crate::protocols::{Stream, Target};
 use crate::uri::UriParts;
 use sha2::{Digest, Sha224};
 use std::io;
@@ -27,7 +27,7 @@ impl Trojan {
         })
     }
 
-    pub async fn connect(&self, _addr: SocketAddr) -> io::Result<Stream> {
+    pub async fn connect(&self, _target: Target) -> io::Result<Stream> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "trojan TLS stream wrapper not fully implemented yet (SHA224 handshake unit-tested)",

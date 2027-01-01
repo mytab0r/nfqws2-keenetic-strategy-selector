@@ -5,7 +5,7 @@
 //! QUIC/h3 handshake is not yet implemented; `connect` returns a clear error
 //! rather than silent garbage, per design §10.
 
-use crate::protocols::Stream;
+use crate::protocols::{Stream, Target};
 use crate::uri::UriParts;
 use base64::engine::{general_purpose::STANDARD, Engine as _};
 use std::io;
@@ -65,7 +65,7 @@ impl Hysteria2 {
         })
     }
 
-    pub async fn connect(&self, _addr: SocketAddr) -> io::Result<Stream> {
+    pub async fn connect(&self, _target: Target) -> io::Result<Stream> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "hysteria2 QUIC/h3 handshake not implemented yet (obfs gate + varint codec unit-tested)",

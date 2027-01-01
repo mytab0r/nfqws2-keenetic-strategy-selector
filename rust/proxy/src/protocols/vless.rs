@@ -8,7 +8,7 @@
 //! shaped-rustls ClientHello-shaping path is deferred because shaped-rustls
 //! names its lib `rustls`, colliding with tokio-rustls's `rustls`.
 
-use crate::protocols::Stream;
+use crate::protocols::{Stream, Target};
 use crate::uri::UriParts;
 use std::io;
 use std::net::SocketAddr;
@@ -45,10 +45,11 @@ impl Vless {
         })
     }
 
-    pub async fn connect(&self, addr: SocketAddr) -> io::Result<Stream> {
+    pub async fn connect(&self, target: Target) -> io::Result<Stream> {
+        let addr = crate::protocols::addr_to_socket(&self.parts.server, self.parts.port)?;
         match self.parts.security().unwrap_or("tls") {
-            "reality" => self.connect_reality(addr).await,
-            "tls" | "none" | "" => self.connect_tls(addr).await,
+            "reality" => self.connect_reality(addr, target).await,
+            "tls" | "none" | "" => self.connect_tls(addr, target).await,
             other => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("unsupported vless security: {other}"),
@@ -56,7 +57,7 @@ impl Vless {
         }
     }
 
-    async fn connect_tls(&self, addr: SocketAddr) -> io::Result<Stream> {
+    async fn connect_tls(&self, addr: SocketAddr, target: Target) -> io::Result<Stream> {
         let sni = self.sni.clone();
         let stream = TcpStream::connect(addr).await?;
         let config = crate::tls::client_config()?;
@@ -64,10 +65,10 @@ impl Vless {
         let domain = rustls::pki_types::ServerName::try_from(sni.clone())
             .map_err(|e| io::Error::other(format!("SNI: {e}")))?;
         let tls = connector.connect(domain, stream).await?;
-        self.send_request(tls, addr).await
+        self.send_request(tls, target).await
     }
 
-    async fn connect_reality(&self, addr: SocketAddr) -> io::Result<Stream> {
+    async fn connect_reality(&self, addr: SocketAddr, target: Target) -> io::Result<Stream> {
         let sni = self.sni.clone();
         let insecure = self.insecure;
         let stream = TcpStream::connect(addr).await?;
@@ -82,7 +83,7 @@ impl Vless {
         let domain = rustls::pki_types::ServerName::try_from(sni.clone())
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("SNI: {e}")))?;
         let tls = connector.connect(domain, stream).await?;
-        self.send_request(tls, addr).await
+        self.send_request(tls, target).await
     }
 
     async fn send_request<
@@ -90,11 +91,23 @@ impl Vless {
     >(
         &self,
         mut tls: S,
-        addr: SocketAddr,
+        target: Target,
     ) -> io::Result<Stream> {
         let uuid = uuid_bytes(self.parts.secret_raw())?;
-        let port = addr.port();
-        let (atyp, addr_bytes) = atyp_of(addr)?;
+        let port = target.port();
+        let (atyp, addr_bytes) = match &target {
+            Target::Socket(a) => atyp_of(*a)?,
+            Target::Domain(h, _) => {
+                let b = h.as_bytes();
+                if b.is_empty() || b.len() > 255 {
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad domain"));
+                }
+                let mut v = Vec::with_capacity(1 + b.len());
+                v.push(b.len() as u8);
+                v.extend_from_slice(b);
+                (ATYP_DOMAIN, v)
+            }
+        };
         let mut req = Vec::new();
         req.push(0x00); // version
         req.extend_from_slice(&uuid);

@@ -109,6 +109,29 @@ class ParserTests(unittest.TestCase):
             self.assertNotIn("2.2.1", by_key["demo/2.1"].title)
             self.assertEqual(by_key["demo/2.3"].title, "[task] Следующая")
 
+    def test_story_and_epic_done_only_when_all_tasks_done(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_spec(root)
+            by_key = {e.key: e for e in se.parse_change(root, "demo")}
+            self.assertFalse(by_key["demo"].done)
+            self.assertFalse(by_key["demo/1"].done)
+            self.assertFalse(by_key["demo/2"].done)
+            (root / "openspec/changes/demo/tasks.md").write_text(
+                "# Tasks\n\n## 1. Один\n\n- [x] 1.1 Готово\n\n## 2. Два\n\n- [ ] 2.1 Осталось\n\n"
+                "## Зависимости\n\nпросто заметка\n", encoding="utf-8")
+            by_key = {e.key: e for e in se.parse_change(root, "demo")}
+            self.assertTrue(by_key["demo/1"].done)
+            self.assertFalse(by_key["demo/2"].done)
+            self.assertFalse(by_key["demo"].done)
+            self.assertNotIn("demo/3", by_key)
+            (root / "openspec/changes/demo/tasks.md").write_text(
+                "# Tasks\n\n## 1. Один\n\n- [x] 1.1 Готово\n", encoding="utf-8")
+            by_key = {e.key: e for e in se.parse_change(root, "demo")}
+            self.assertTrue(by_key["demo/1"].done)
+            self.assertTrue(by_key["demo"].done)
+
     def test_title_clipped_to_github_limit(self):
         import tempfile
         with tempfile.TemporaryDirectory() as td:
@@ -224,6 +247,21 @@ class SyncTests(unittest.TestCase):
             ops2, _ = se.plan_ops([task], closed_gh.issues)
             self.assertEqual([o["op"] for o in ops2], ["close"])
             self.assertEqual(ops2[0]["number"], 4)
+
+    def test_pipeline_labels_do_not_cause_repeated_label_ops(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_spec(root)
+            ents = se.all_entities(root)
+            gh = FakeGh()
+            se.apply_ops(se.plan_ops(ents, gh.issues)[0], gh, apply=True)
+            se.apply_ops(se.plan_ops(ents, gh.issues)[0], gh, apply=True)
+            for i in gh.issues:
+                if "key=demo/1.1" in i["body"]:
+                    i["labels"].append({"name": "agent:waiting-review"})
+            ops, _ = se.plan_ops(ents, gh.issues)
+            self.assertEqual(ops, [])
 
     def test_dry_run_no_mutations(self):
         import tempfile

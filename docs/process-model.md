@@ -9,15 +9,17 @@ Projects v2) — отражение; править план нужно в spec,
 |---|---|---|
 | Milestone (релиз) | `release: X.Y.Z` в `openspec/changes/<slug>/proposal.md` | Milestone `X.Y.Z` |
 | Epic | `openspec/changes/<slug>/` | issue `[epic] <slug>`, `type:epic` |
-| Story | раздел `## ...` в `tasks.md` | issue `[story] ...`, `type:story`, Epic: #N |
+| Story | раздел `## ...` с задачами в `tasks.md` | issue `[story] ...`, `type:story`, Epic: #N |
 | Task | пункт `- [ ] N.M ...` в `tasks.md` | issue `[task] ...`, `type:task`, Story: #N |
 | Bug | report/находка (см. ниже) | issue `type:bug`, `severity:*`, `priority:*` |
 
 - Машинная привязка — скрытый маркер `<!-- n2s:entity kind=... slug=... key=... -->`
   внутри управляемого блока `<!-- n2s:managed:start -->...<!-- n2s:managed:end -->`.
   Текст вне блока (ручные заметки) sync сохраняет.
-- Task-issue закрывается sync только при `[x]` в spec. PR пишут `Refs #N`, не
-  `Closes #N`. Ручное закрытие — не выполнение задачи.
+- Task-issue закрывается sync только при `[x]` в spec. Story закрывается, когда
+  `[x]` у всех её задач, epic — когда `[x]` у всех задач change. Разделы `## ...`
+  без задач сущностями не считаются. PR пишут `Refs #N`, не `Closes #N`. Ручное
+  закрытие — не выполнение задачи.
 - Аннотации планирования в строке task: `{priority:P1, area:rust}` (опции:
   priority P0–P3, area rust/awg/ui/ci/process/geo/dns/other). По умолчанию
   `priority:P2`. Менять план — PR в tasks.md.

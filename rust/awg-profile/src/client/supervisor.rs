@@ -292,7 +292,10 @@ impl InheritedTransports {
         let mut deadline = now + REFRESH_TIMEOUT;
         if !self.addresses.is_empty() {
             if now >= self.expires {
-                return Err(io::Error::from(io::ErrorKind::WouldBlock));
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "срок подтверждения inherited transport истёк",
+                ));
             }
             deadline = deadline.min(self.expires);
         }
@@ -347,7 +350,10 @@ pub(super) fn prepare_transport(
 
 pub(super) fn check_recovery_row(db: &Store, row: &Value) -> io::Result<()> {
     if find(&read(db)?, s(row, "id"))? != row {
-        return Err(io::Error::from(io::ErrorKind::WouldBlock));
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            format!("профиль {} изменился во время восстановления", s(row, "id")),
+        ));
     }
     Ok(())
 }
@@ -452,6 +458,7 @@ pub(super) struct Recovery {
     healthy_at: u64,
     tried: u16,
     exhausted: bool,
+    deferred_at: u64,
     error: String,
     named_ticket: Option<std::sync::Arc<()>>,
     named_hint: Option<named_reconnect::NamedLookupHint>,
@@ -769,6 +776,7 @@ impl Recovery {
             &mut self.since,
             &mut self.attempt,
             &mut self.probe_at,
+            &mut self.deferred_at,
             &mut self.demand_since,
             &mut self.last_tx,
         ] {
@@ -847,6 +855,7 @@ impl Recovery {
             self.error.clear();
             self.tried = 0;
             self.exhausted = false;
+            self.deferred_at = 0;
             self.named_ticket = None;
             return Action::Wait;
         }
@@ -975,6 +984,7 @@ impl Recovery {
     }
     fn attempted(&mut self, now: u64, result: &io::Result<()>) {
         self.named_ticket = None;
+        self.deferred_at = 0;
         self.attempt = now;
         self.attempts = self.attempts.saturating_add(1);
         self.verification = result.is_ok();
@@ -1549,6 +1559,11 @@ impl Runtime {
                 }
                 Action::Reconnect => {
                     let (tried, exhausted) = (r.tried, r.exhausted);
+                    // A persistent WouldBlock from the bypass refresh must not
+                    // defer the restart forever; after one handshake timeout
+                    // keep the endpoint and restart without the refresh.
+                    let skip_refresh =
+                        r.deferred_at != 0 && now.saturating_sub(r.deferred_at) >= timeout;
                     let mut deferred = false;
                     let result = (|| {
                         let mut spec = specification(&doc, row)?;
@@ -1582,20 +1597,22 @@ impl Runtime {
                             }
                             deferred = false;
                         }
-                        if transport.is_some() {
-                            let endpoint = match resolve_endpoint(&selected) {
-                                Ok(endpoint) => endpoint,
-                                Err(e) => {
-                                    r.candidate = selected;
-                                    return Err(e);
-                                }
-                            };
-                            // Refresh while the previous engine still owns the
-                            // interface, then pin the exact address we refreshed.
-                            deferred = true;
-                            prepare(endpoint)?;
-                            check_recovery_row(db, row)?;
-                            deferred = false;
+                        if let Some(endpoint) = transport
+                            .is_some()
+                            .then(|| resolve_endpoint(&selected))
+                            .transpose()
+                            .inspect_err(|_e| {
+                                r.candidate = selected.clone();
+                            })?
+                        {
+                            if !skip_refresh {
+                                // Refresh while the previous engine still owns the
+                                // interface, then pin the exact address we refreshed.
+                                deferred = true;
+                                prepare(endpoint)?;
+                                check_recovery_row(db, row)?;
+                                deferred = false;
+                            }
                             spec.endpoint = endpoint.to_string();
                         }
                         // A failed launch still advances an expressly selected
@@ -1619,10 +1636,18 @@ impl Runtime {
                         r.tried = tried;
                         r.exhausted = exhausted;
                         if let Err(error) = result {
-                            r.error = error.to_string();
+                            if error.kind() == io::ErrorKind::WouldBlock && !skip_refresh {
+                                if r.deferred_at == 0 {
+                                    r.deferred_at = now;
+                                }
+                                r.error = error.to_string();
+                            } else {
+                                r.attempted(now, &Err(error));
+                            }
                         }
                         continue;
                     }
+                    r.deferred_at = 0;
                     r.attempted(now, &result);
                     if let Err(e) = &result {
                         if r.nested.wants_outer() {
@@ -2428,6 +2453,80 @@ mod tests {
         assert!(read(&db).unwrap()["servers"][0]
             .get(PENDING_ENDPOINT_RESTART)
             .is_none());
+    }
+
+    #[test]
+    fn persistent_refresh_block_stops_deferring_reconnect_after_timeout() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        struct Device {
+            stopped: Arc<AtomicUsize>,
+            live: Value,
+        }
+        impl Tunnel for Device {
+            fn alive(&mut self) -> bool {
+                true
+            }
+            fn stop(&mut self) -> io::Result<()> {
+                self.stopped.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            }
+            fn probe(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn snapshot(&self) -> io::Result<Value> {
+                Ok(self.live.clone())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let db = Store::open(dir.path()).unwrap();
+        let runtime = Runtime::new(dir.path(), dir.path().join("no-engine"));
+        let endpoint = "192.0.2.1:2408";
+        let mut cfg = conf::parse(&crate::tests::input(), 0).unwrap();
+        cfg["endpoint"] = json!(endpoint);
+        cfg["client_iface"] = json!("awg0");
+        cfg["enabled"] = json!(true);
+        cfg["client"]["enabled"] = json!(true);
+        cfg["client"]["rust_managed"] = json!(true);
+        edit_document(&db, |doc| {
+            doc["servers"] = json!([{"id":"primary","config":cfg}]);
+            doc["active_id"] = json!("primary");
+            Ok(())
+        })
+        .unwrap();
+        let doc = read(&db).unwrap();
+        let spec = specification(&doc, find(&doc, "primary").unwrap()).unwrap();
+        let stopped = Arc::new(AtomicUsize::new(0));
+        runtime.clients.0.lock().unwrap().insert(
+            "primary".into(),
+            Managed {
+                iface: spec.iface,
+                fingerprint: Sha256::digest(spec.conf.as_bytes()).into(),
+                recovery: Recovery {
+                    attempts: 1,
+                    since: 1,
+                    deferred_at: crate::now().saturating_sub(120),
+                    ..Default::default()
+                },
+                tunnel: Box::new(Device {
+                    stopped: Arc::clone(&stopped),
+                    live: json!({"running":true,"endpoint":endpoint,"socket_mark":0}),
+                }),
+            },
+        );
+        let refresh = std::sync::atomic::AtomicUsize::new(0);
+        runtime
+            .recover_clients_with_transport(&db, &[], |_| {
+                refresh.fetch_add(1, Ordering::Relaxed);
+                Err(io::ErrorKind::WouldBlock.into())
+            })
+            .unwrap();
+        assert_eq!(refresh.load(Ordering::Relaxed), 0);
+        assert_eq!(stopped.load(Ordering::Relaxed), 1);
+        let owned = runtime.clients.0.lock().unwrap();
+        assert_eq!(owned.get("primary").unwrap().recovery.attempts, 2);
     }
 
     #[test]

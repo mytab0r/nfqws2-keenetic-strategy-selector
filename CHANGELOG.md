@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Rust-only чистка поставки: убраны Mihomo и n2s-awg-engine
+
+- Убран Mihomo (Go-бинарь) из реестра модулей, фида (`scripts/build-compact-feed.py`), сборки (`scripts/build-rust-compact.sh`, `rust-release.yml`/`compact.yml`), packaging (`packaging/compact/deps.sh`) и UI (`frontend/src/config/nav.tsx`, удалена страница `frontend/src/features/mihomo`). Бинарь mihomo не попадает в фид, релиз и установку.
+- Убран мёртвый стаб-движок `n2s-awg-engine` из реестра (`rust/panel/src/modules/registry.rs`), из сборки и фида. Единственный Rust-движок AWG — `awgtun-cli` (пакет `nfqws2-strategy-awgtun`); в UI подписан как «Движок AmneziaWG (Rust, awgtun-cli)».
+- `deps.sh` больше не ставит `amneziawg-go`; AWG-движок выбирается только из нативного пути прошивки или `awgtun-cli`.
+
 ### Основная цель зафиксирована: Rust-only панель для роутеров от 256 МБ ОЗУ
 
 - `PROJECT.md`, `docs/goal.md`, `openspec/project.md`, ADR 0013: только Rust-бинари и пакеты (кроме `nfqws2` как есть); AWG — нативный путь прошивки при поддержке амнезийных параметров, иначе Rust-движок; управление пакетами/модулями, протоколами и маршрутизацией по `.dat`-спискам.

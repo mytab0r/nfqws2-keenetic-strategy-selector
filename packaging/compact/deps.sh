@@ -106,47 +106,8 @@ ko_vermagic() {
     -e 's/^\([0-9][0-9A-Za-z._-]*\) .*mod_unload.*/\1/p' | head -n1
 }
 
-ensure_awg_engine() {
-  ko=${N2S_AWG_KO:-/opt/etc/awg-manager/modules/amneziawg.ko}
-  release=${N2S_UNAME_R:-$(uname -r 2>/dev/null || true)}
-  if [ ! -d /sys/module/amneziawg ] && [ -f "$ko" ] && [ -n "$release" ]; then
-    vermagic=$(ko_vermagic "$ko" || true)
-    if [ -n "$vermagic" ] && [ "$vermagic" != "$release" ]; then
-      log "warning: amneziawg.ko vermagic $vermagic != kernel $release; нативный AWG недоступен, используется amneziawg-go; нужна пересборка модуля под текущее ядро (packaging/build-amneziawg-module.sh)"
-    fi
-  fi
-  [ -d /sys/module/amneziawg ] && return 0
-  [ -x "$AWG_DIR/amneziawg-go" ] && return 0
-  [ -x "$AWG_DIR/awgtun-cli" ] && return 0
-  case "$(uname -m)" in
-    x86_64) arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
-    armv7*) arch=arm ;;
-    mipsel*|mipsle*) arch=mipsle ;;
-    mips*) arch=mips ;;
-    *) log "warning: unsupported architecture $(uname -m) for AWG engine"; return 1 ;;
-  esac
-  name="awg-engine-linux-$arch.tar.gz"
-  base="https://github.com/$REPO/releases/latest/download"
-  tmp=$(mktemp -d /tmp/n2s-deps.XXXXXX) || return 1
-  fetch_to "$base/SHA256SUMS" "$tmp/SHA256SUMS" || { log "warning: cannot download $name checksums"; rm -rf "$tmp"; return 1; }
-  fetch_to "$base/$name" "$tmp/$name" || { log "warning: cannot download $name"; rm -rf "$tmp"; return 1; }
-  want=$(awk -v n="$name" '$2 == n {print $1}' "$tmp/SHA256SUMS")
-  [ -n "$want" ] || { log "warning: no checksum for $name"; rm -rf "$tmp"; return 1; }
-  have=$(sha256sum "$tmp/$name" | awk '{print $1}')
-  [ "$want" = "$have" ] || { log "warning: checksum mismatch for $name"; rm -rf "$tmp"; return 1; }
-  mkdir -p "$AWG_DIR"
-  tar -xzf "$tmp/$name" -C "$tmp" amneziawg-go || { rm -rf "$tmp"; return 1; }
-  mv "$tmp/amneziawg-go" "$AWG_DIR/amneziawg-go"
-  chmod 755 "$AWG_DIR/amneziawg-go"
-  rm -rf "$tmp"
-  log "installed amneziawg-go ($arch)"
-  return 0
-}
-
 if [ "${N2S_DEPS_LIB_ONLY:-0}" != 1 ]; then
   ensure_dns || true
   ensure_nfqws2 || true
-  ensure_awg_engine || true
   exit 0
 fi

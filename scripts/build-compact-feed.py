@@ -38,41 +38,6 @@ AWGTUN_SHA256 = {
     "mipsel": "03f7986db238138b3466e2cab0590d8733be0494171fca0b29091cd9afc448ba",
 }
 
-# n2s-awg-engine userspace AmneziaWG engine, built from rust/awg-engine.
-# SHA256 pins are keyed by the normalized router arch (aarch64/armv7/mipsel).
-# Any change to rust/awg-engine must rebuild the engine and update these pins in
-# the same PR (guarded by hygiene C21); see docs/release-policy.md.
-AWG_ENGINE = "nfqws2-strategy-awg-engine"
-AWG_ENGINE_COMMIT = "b5928efb6ca19f0153958460c3d141f04abc5c2e"
-AWG_ENGINE_SHA256 = {
-    "aarch64": ("71959c2dd79d802ab6a1067c1297410f27f5194dabd58fff88802ec0e21041e0",),
-    "armv7": ("2c9a9806cad1b8b62ee4d151febd5809d65d6bfd08dd2260289d6c4c7f5b3627",),
-    # Hosted CI builds with zig cc (compact.yml), the self-hosted release
-    # runner with muslsf-gcc. build-rust-compact.sh remaps the rust-src path so
-    # -Zbuild-std binaries do not depend on RUSTUP_HOME.
-    "mipsel": (
-        "beec69221484d94540311d300662886942647316546e5c7adfd8ba5b4cf909d8",
-        "d6ffc0c079462f4f412ddb4ce787c6cd4ee79e878b11c056c34a63786188c6f9",
-    ),
-}
-
-# Mihomo external binary (MetaCubeX/mihomo), pinned to an official release.
-# SHA256 pins are of the decompressed binary, keyed by the normalized router arch.
-MIHOMO = "nfqws2-strategy-mihomo"
-MIHOMO_VERSION = "v1.19.36"
-MIHOMO_ASSET = {
-    "aarch64": "mihomo-linux-arm64",
-    "armv7": "mihomo-linux-armv7",
-    "mipsel": "mihomo-linux-mipsle-softfloat",
-}
-MIHOMO_SHA256 = {
-    "aarch64": "12cbf5bb870769a50ca876c75220569ccb415e2aac1c2a0c23c289a1a5c778f5",
-    # Upstream armv7 is a static Go EABI5 binary without EF_ARM_ABI_FLOAT_HARD;
-    # check_elf(static=True) rejects it, so armv7 is unsupported and unpinned.
-    "armv7": "",
-    "mipsel": "263da66adc5fba943d82f98db3c4636d4192bb44680808a7935e16cd1dfbee0d",
-}
-MIHOMO_UNSUPPORTED = {"armv7"}
 
 
 def awgtun_arch(arch):
@@ -237,12 +202,6 @@ def build(args):
             base_modules += ["nfqws2-strategy-trace", "nfqws2-strategy-tgws"]
         if awgtun:
             base_modules.append(AWGTUN)
-        mihomo = getattr(args, "mihomo", None)
-        if mihomo:
-            base_modules.append(MIHOMO)
-        awg_engine = getattr(args, "awg_engine", None)
-        if awg_engine:
-            base_modules.append(AWG_ENGINE)
         records = [package(stage, BASE, args.version, args.arch, "Compact router panel",
                                 base, hooks=base_hooks, pinned=base_modules)]
         if shared:
@@ -301,42 +260,6 @@ def build(args):
             records.append(package(stage, AWGTUN, args.version, args.arch,
                                         "awgtun-cli userspace WireGuard engine",
                                         [("opt/usr/bin/awgtun-cli", awgtun, 0o755)]))
-        mihomo = getattr(args, "mihomo", None)
-        if mihomo:
-            mihomo_key = awgtun_arch(args.arch)
-            if mihomo_key is None:
-                raise ValueError(f"unsupported mihomo architecture {args.arch}")
-            if mihomo_key in MIHOMO_UNSUPPORTED:
-                raise ValueError(f"unsupported mihomo architecture {args.arch} ({mihomo_key})")
-            want = MIHOMO_SHA256[mihomo_key]
-            if not want:
-                raise ValueError(
-                    f"mihomo SHA256 not pinned for arch {mihomo_key}; set MIHOMO_SHA256[{mihomo_key!r}]")
-            have = hashlib.sha256(mihomo.read_bytes()).hexdigest()
-            if have != want:
-                raise ValueError(
-                    f"mihomo SHA256 {have} != expected {want} for arch {mihomo_key}")
-            check_elf(mihomo, args.arch, static=True)
-            records.append(package(stage, MIHOMO, args.version, args.arch,
-                                        "Mihomo proxy binary (external, userspace)",
-                                        [("opt/usr/bin/mihomo", mihomo, 0o755)]))
-        awg_engine = getattr(args, "awg_engine", None)
-        if awg_engine:
-            awg_engine_key = awgtun_arch(args.arch)
-            if awg_engine_key is None:
-                raise ValueError(f"unsupported awg-engine architecture {args.arch}")
-            want = AWG_ENGINE_SHA256[awg_engine_key]
-            if not want:
-                raise ValueError(
-                    f"awg-engine SHA256 not pinned for arch {awg_engine_key}; set AWG_ENGINE_SHA256[{awg_engine_key!r}]")
-            have = hashlib.sha256(awg_engine.read_bytes()).hexdigest()
-            if have not in want:
-                raise ValueError(
-                    f"awg-engine SHA256 {have} != expected {'/'.join(want)} for arch {awg_engine_key}")
-            check_elf(awg_engine, args.arch, static=True)
-            records.append(package(stage, AWG_ENGINE, args.version, args.arch,
-                                        "n2s-awg-engine userspace AmneziaWG engine",
-                                        [("opt/usr/bin/n2s-awg-engine", awg_engine, 0o755)]))
         if sdk_arch:
             recipe.finish(stage)
         else:
@@ -371,8 +294,6 @@ if __name__ == "__main__":
     parser.add_argument("--tgws", type=Path, help="native Rust Telegram WebSocket proxy")
     parser.add_argument("--geo", type=Path, help="include the Geo package with this target's nfqws2-geo")
     parser.add_argument("--awgtun", type=Path, help="awgtun-cli binary (pinned commit) to package as nfqws2-strategy-awgtun")
-    parser.add_argument("--mihomo", type=Path, help="mihomo binary to package as nfqws2-strategy-mihomo")
-    parser.add_argument("--awg-engine", type=Path, help="n2s-awg-engine binary to package as nfqws2-strategy-awg-engine")
     parser.add_argument("--ui", type=Path, default=ROOT / "dist/compact-ui/modules")
     parser.add_argument("--out", type=Path, required=True, help="new or empty feed directory")
     try:

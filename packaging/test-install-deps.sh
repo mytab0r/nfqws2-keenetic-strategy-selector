@@ -69,12 +69,8 @@ out=$(ensure_awg_engine 2>&1)
 case "$out" in
   *warning*) echo "unexpected warning for matching vermagic: $out" >&2; exit 1 ;;
 esac
-# awgtun-cli is an accepted userspace AWG engine.
-rm -f "$test_dir/awgbin/amneziawg-go"
-printf '#!/bin/sh\n' > "$test_dir/awgbin/awgtun-cli"
-chmod +x "$test_dir/awgbin/awgtun-cli"
-N2S_UNAME_R=4.9-ndm-6
-unset N2S_AWG_KO
-out=$(ensure_awg_engine 2>&1)
-[ -z "$out" ] || { echo "awgtun-cli should not warn: $out" >&2; exit 1; }
-printf 'awgtun-cli engine accepted: passed\n'
+# deps.sh больше не устанавливает amneziawg-go: единственный userspace AWG-движок
+# — awgtun-cli, доставляемый фидом nfqws2-strategy-awgtun. ensure_awg_engine
+# удалена; проверяем, что её нет в скрипте (иначе тест ниже молча пропустит удаление).
+! grep -q 'ensure_awg_engine' "$deps_sh" || { echo "ensure_awg_engine still present in deps.sh" >&2; exit 1; }
+printf 'amneziawg-go not installed by deps.sh: passed\n'

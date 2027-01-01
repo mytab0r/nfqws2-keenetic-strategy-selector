@@ -229,6 +229,33 @@ class StatusAuditTest(unittest.TestCase):
         self.assertIn("--max-budget-usd", cmd)
         self.assertIn("2.50", cmd)
 
+    def test_publish_closes_status_duplicates(self):
+        calls = []
+        counter = {"i": 0}
+
+        def fake_sh(cmd, timeout=40):
+            calls.append(cmd)
+            if cmd[:3] == ["gh", "issue", "list"]:
+                counter["i"] += 1
+                if counter["i"] == 1:
+                    return json.dumps([{"number": 1}, {"number": 2}, {"number": 3}])
+                return ""
+            return ""
+
+        with mock.patch.object(status, "sh", fake_sh):
+            status.publish("# STATUS\n")
+        closes = [c for c in calls if c[:3] == ["gh", "issue", "close"]]
+        removes = [c for c in calls if c[:3] == ["gh", "issue", "edit"] and "--remove-label" in c]
+        comments = [c for c in calls if c[:3] == ["gh", "issue", "comment"]]
+        edits = [c for c in calls if c[:3] == ["gh", "issue", "edit"] and "--body-file" in c]
+        self.assertEqual(len(closes), 2, f"ожидалось 2 close, получено {closes}")
+        self.assertIn(["gh", "issue", "close", "2", "--reason", "completed"], closes)
+        self.assertIn(["gh", "issue", "close", "3", "--reason", "completed"], closes)
+        self.assertEqual(len(comments), 2)
+        self.assertTrue(any("актуальная панель — #1" in c[-1] for c in comments))
+        self.assertEqual(len(edits), 1)
+        self.assertEqual(edits[0][3], "1")
+
     def test_has_agent_changes_detects_committed_work(self):
         def fake_sh(cmd, **k):
             out = "" if cmd[:2] == ["git", "status"] else "newsha\n"

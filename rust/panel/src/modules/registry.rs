@@ -25,10 +25,6 @@ pub struct Module {
     pub daemon: Option<&'static str>,
 }
 
-pub fn parse_mihomo_version(output: &str) -> Option<String> {
-    nfqws2_mihomo::Version::parse_from_output(output).map(|v| v.version)
-}
-
 const TRUSTED_PATHS: &[&str] = &[
     "/opt/bin",
     "/opt/sbin",
@@ -40,36 +36,8 @@ const TRUSTED_PATHS: &[&str] = &[
 /// Начальный реестр. Инварианты — в [`registry_is_valid`].
 pub static REGISTRY: &[Module] = &[
     Module {
-        id: "mihomo",
-        title: "Mihomo",
-        kind: ModuleKind::Binary,
-        binary: Some("mihomo"),
-        paths: TRUSTED_PATHS,
-        version_args: Some(&["-v"]),
-        version_parser: Some(parse_mihomo_version),
-        feed_package: Some("nfqws2-strategy-mihomo"),
-        release_asset: None,
-        build_resource: None,
-        daemon: Some("mihomo"),
-    },
-    Module {
-        id: "n2s-awg-engine",
-        title: "Движок AmneziaWG (n2s-awg-engine)",
-        kind: ModuleKind::Binary,
-        binary: Some("n2s-awg-engine"),
-        paths: TRUSTED_PATHS,
-        // У бинаря нет `--version` (`rust/awg-engine/src/main.rs`): версия
-        // берётся из пакета фида, иначе state=unknown + sha256 файла.
-        version_args: None,
-        version_parser: None,
-        feed_package: Some("nfqws2-strategy-awg-engine"),
-        release_asset: Some("awg-engine-linux-{arch}.tar.gz"),
-        build_resource: Some("n2s-awg-engine"),
-        daemon: None,
-    },
-    Module {
         id: "awgtun-cli",
-        title: "awgtun-cli",
+        title: "Движок AmneziaWG (Rust, awgtun-cli)",
         kind: ModuleKind::Binary,
         binary: Some("awgtun-cli"),
         paths: TRUSTED_PATHS,
@@ -162,28 +130,16 @@ mod tests {
     }
 
     #[test]
-    fn registry_contains_mihomo() {
-        let m = REGISTRY.iter().find(|m| m.id == "mihomo").expect("mihomo");
-        assert_eq!(m.kind, ModuleKind::Binary);
-        assert_eq!(m.binary, Some("mihomo"));
-        assert_eq!(m.feed_package, Some("nfqws2-strategy-mihomo"));
-    }
-
-    #[test]
-    fn registry_contains_engine_modules() {
-        let engine = REGISTRY
-            .iter()
-            .find(|m| m.id == "n2s-awg-engine")
-            .expect("n2s-awg-engine");
-        assert_eq!(engine.kind, ModuleKind::Binary);
-        assert_eq!(engine.binary, Some("n2s-awg-engine"));
-        assert_eq!(engine.feed_package, Some("nfqws2-strategy-awg-engine"));
-        assert_eq!(engine.build_resource, Some("n2s-awg-engine"));
-        assert!(engine.version_args.is_none());
+    fn registry_contains_only_awgtun_as_engine() {
+        let engine_ids: Vec<&str> = REGISTRY.iter().map(|m| m.id).collect();
+        assert!(!engine_ids.contains(&"mihomo"));
+        assert!(!engine_ids.contains(&"n2s-awg-engine"));
+        assert!(engine_ids.contains(&"awgtun-cli"));
         let awgtun = REGISTRY
             .iter()
             .find(|m| m.id == "awgtun-cli")
             .expect("awgtun-cli");
+        assert_eq!(awgtun.title, "Движок AmneziaWG (Rust, awgtun-cli)");
         assert_eq!(awgtun.binary, Some("awgtun-cli"));
         assert_eq!(awgtun.feed_package, Some("nfqws2-strategy-awgtun"));
         assert!(awgtun.version_args.is_none());
@@ -207,12 +163,12 @@ mod tests {
     }
 
     #[test]
-    fn mihomo_version_parser_parses_v_output() {
-        let parser = REGISTRY[0].version_parser.expect("parser");
-        assert_eq!(
-            parser("Mihomo Meta v1.19.36 linux mipsle with go1.24\n").as_deref(),
-            Some("1.19.36")
-        );
-        assert_eq!(parser("garbage"), None);
+    fn awgtun_cli_has_no_version_probe() {
+        let awgtun = REGISTRY
+            .iter()
+            .find(|m| m.id == "awgtun-cli")
+            .expect("awgtun-cli");
+        assert!(awgtun.version_args.is_none());
+        assert!(awgtun.version_parser.is_none());
     }
 }

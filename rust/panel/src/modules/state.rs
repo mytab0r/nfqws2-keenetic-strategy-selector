@@ -172,7 +172,7 @@ pub(crate) fn probe_version(module: &Module, path: &Path) -> Option<String> {
 #[allow(dead_code)] // шов для юнит-теста package_version
 fn package_version_cmd(manager: &Path, apk: bool, pkg: &str) -> Option<String> {
     let args = if apk {
-        // `apk info -v <pkg>` → "nfqws2-strategy-mihomo-1.19.36-r0"
+        // `apk info -v <pkg>` → "nfqws2-strategy-awgtun-1.19.36-r0"
         &["info", "-v", pkg][..]
     } else {
         &["status", pkg][..]
@@ -496,16 +496,11 @@ pub(crate) fn detect_package_in(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::registry::{parse_mihomo_version, REGISTRY};
+    use crate::modules::registry::REGISTRY;
     use std::{fs, os::unix::fs::PermissionsExt, path::Path};
     use tempfile::tempdir;
 
     fn test_module(id: &'static str) -> Module {
-        let parser = REGISTRY
-            .iter()
-            .find(|m| m.id == "mihomo")
-            .and_then(|m| m.version_parser)
-            .expect("mihomo parser");
         Module {
             id,
             title: "Test",
@@ -513,8 +508,13 @@ mod tests {
             binary: Some(id),
             paths: &["/opt/bin", "/opt/sbin"],
             version_args: Some(&["-v"]),
-            version_parser: Some(parser),
-            feed_package: Some("nfqws2-strategy-mihomo"),
+            version_parser: Some(|output| {
+                output
+                    .trim()
+                    .strip_prefix("Mihomo Meta ")
+                    .map(|v| v.to_string())
+            }),
+            feed_package: Some("nfqws2-strategy-awgtun"),
             release_asset: None,
             build_resource: None,
             daemon: Some(id),
@@ -568,10 +568,10 @@ mod tests {
     #[test]
     fn detect_disabled_when_enabled_false() {
         let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
+        let bin = dir.path().join("awgtun-cli");
         fs::write(&bin, "#!/bin/sh\necho Mihomo Meta v1.19.0\n").unwrap();
         set_exec(&bin);
-        let mut module = test_module("mihomo");
+        let mut module = test_module("awgtun-cli");
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
@@ -587,10 +587,10 @@ mod tests {
     #[test]
     fn detect_error_when_not_elf() {
         let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
+        let bin = dir.path().join("awgtun-cli");
         fs::write(&bin, "#!/bin/sh\necho Mihomo Meta v1.19.0\n").unwrap();
         set_exec(&bin);
-        let mut module = test_module("mihomo");
+        let mut module = test_module("awgtun-cli");
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
@@ -604,10 +604,10 @@ mod tests {
     #[test]
     fn detect_unknown_when_elf_but_version_none() {
         let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
+        let bin = dir.path().join("awgtun-cli");
         write_elf_ident_for_host(&bin);
         set_exec(&bin);
-        let mut module = test_module("mihomo");
+        let mut module = test_module("awgtun-cli");
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
@@ -623,10 +623,10 @@ mod tests {
     #[test]
     fn detect_ready_when_version_matches_available() {
         let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
+        let bin = dir.path().join("awgtun-cli");
         write_elf_ident_for_host(&bin);
         set_exec(&bin);
-        let mut module = test_module("mihomo");
+        let mut module = test_module("awgtun-cli");
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
@@ -644,10 +644,10 @@ mod tests {
     #[test]
     fn detect_update_available_when_feed_newer() {
         let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
+        let bin = dir.path().join("awgtun-cli");
         write_elf_ident_for_host(&bin);
         set_exec(&bin);
-        let mut module = test_module("mihomo");
+        let mut module = test_module("awgtun-cli");
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
@@ -665,10 +665,10 @@ mod tests {
         // Установленная 1.19.36-r0 и доступная 1.19.36 — одинаковая upstream,
         // ревизия пакета не должна давать ложный update_available.
         let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
+        let bin = dir.path().join("awgtun-cli");
         write_elf_ident_for_host(&bin);
         set_exec(&bin);
-        let mut module = test_module("mihomo");
+        let mut module = test_module("awgtun-cli");
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
@@ -685,10 +685,10 @@ mod tests {
         // Более новая upstream-версия даёт update_available даже если обе
         // версии имеют ревизию пакета.
         let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
+        let bin = dir.path().join("awgtun-cli");
         write_elf_ident_for_host(&bin);
         set_exec(&bin);
-        let mut module = test_module("mihomo");
+        let mut module = test_module("awgtun-cli");
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
@@ -769,10 +769,10 @@ mod tests {
     fn package_version_cmd_apk_parses_installed_version_with_revision() {
         let dir = tempdir().unwrap();
         let pm = dir.path().join("apk");
-        fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-mihomo-1.19.36-r0'\n").unwrap();
+        fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-awgtun-1.19.36-r0'\n").unwrap();
         set_exec(&pm);
         assert_eq!(
-            package_version_cmd(&pm, true, "nfqws2-strategy-mihomo").as_deref(),
+            package_version_cmd(&pm, true, "nfqws2-strategy-awgtun").as_deref(),
             Some("1.19.36-r0")
         );
     }
@@ -781,10 +781,10 @@ mod tests {
     fn package_version_cmd_apk_parses_installed_version_no_revision() {
         let dir = tempdir().unwrap();
         let pm = dir.path().join("apk");
-        fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-mihomo-1.19.36'\n").unwrap();
+        fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-awgtun-1.19.36'\n").unwrap();
         set_exec(&pm);
         assert_eq!(
-            package_version_cmd(&pm, true, "nfqws2-strategy-mihomo").as_deref(),
+            package_version_cmd(&pm, true, "nfqws2-strategy-awgtun").as_deref(),
             Some("1.19.36")
         );
     }
@@ -795,12 +795,12 @@ mod tests {
         let pm = dir.path().join("opkg");
         fs::write(
             &pm,
-            "#!/bin/sh\necho 'Package: nfqws2-strategy-mihomo\nVersion: 1.19.36-1\n'\n",
+            "#!/bin/sh\necho 'Package: nfqws2-strategy-awgtun\nVersion: 1.19.36-1\n'\n",
         )
         .unwrap();
         set_exec(&pm);
         assert_eq!(
-            package_version_cmd(&pm, false, "nfqws2-strategy-mihomo").as_deref(),
+            package_version_cmd(&pm, false, "nfqws2-strategy-awgtun").as_deref(),
             Some("1.19.36-1")
         );
     }
@@ -821,7 +821,7 @@ mod tests {
         let script = dir.path().join("sleeper");
         fs::write(&script, "#!/bin/sh\nsleep 5\necho Mihomo Meta v1.19.0\n").unwrap();
         set_exec(&script);
-        let module = test_module("mihomo");
+        let module = test_module("awgtun-cli");
         assert!(probe_version(&module, &script).is_none());
     }
 
@@ -838,24 +838,29 @@ mod tests {
     #[test]
     fn find_binary_found_in_paths() {
         let dir = tempdir().unwrap();
-        let bin = dir.path().join("mihomo");
+        let bin = dir.path().join("awgtun-cli");
         fs::write(&bin, "#!/bin/sh\n").unwrap();
         set_exec(&bin);
         let path: &'static str =
             Box::leak(dir.path().to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
         let module = Module {
-            id: "mihomo",
+            id: "awgtun-cli",
             title: "Test",
             kind: ModuleKind::Binary,
-            binary: Some("mihomo"),
+            binary: Some("awgtun-cli"),
             paths,
             version_args: Some(&["-v"]),
-            version_parser: Some(parse_mihomo_version),
-            feed_package: Some("nfqws2-strategy-mihomo"),
+            version_parser: Some(|output| {
+                output
+                    .trim()
+                    .strip_prefix("Mihomo Meta ")
+                    .map(|v| v.to_string())
+            }),
+            feed_package: Some("nfqws2-strategy-awgtun"),
             release_asset: None,
             build_resource: None,
-            daemon: Some("mihomo"),
+            daemon: Some("awgtun-cli"),
         };
         let found = find_binary(&module);
         assert!(found.is_some());
@@ -865,17 +870,22 @@ mod tests {
     #[test]
     fn find_binary_none_when_missing() {
         let module = Module {
-            id: "mihomo",
+            id: "awgtun-cli",
             title: "Test",
             kind: ModuleKind::Binary,
             binary: None,
             paths: &["/opt/nonexistent-bin", "/opt/nonexistent-sbin"],
             version_args: Some(&["-v"]),
-            version_parser: Some(parse_mihomo_version),
-            feed_package: Some("nfqws2-strategy-mihomo"),
+            version_parser: Some(|output| {
+                output
+                    .trim()
+                    .strip_prefix("Mihomo Meta ")
+                    .map(|v| v.to_string())
+            }),
+            feed_package: Some("nfqws2-strategy-awgtun"),
             release_asset: None,
             build_resource: None,
-            daemon: Some("mihomo"),
+            daemon: Some("awgtun-cli"),
         };
         assert!(find_binary(&module).is_none());
     }
@@ -883,20 +893,20 @@ mod tests {
     #[test]
     fn find_binary_ignores_global_path() {
         // Бинарь есть только в PATH (через текущий каталог), но не в module.paths — не найден.
-        let module = test_module("mihomo");
+        let module = test_module("awgtun-cli");
         assert!(find_binary(&module).is_none());
     }
 
     fn engine_in(dir: &Path) -> Module {
-        let bin = dir.join("n2s-awg-engine");
+        let bin = dir.join("awgtun-cli");
         write_elf_ident_for_host(&bin);
         set_exec(&bin);
         let path: &'static str = Box::leak(dir.to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
         let mut module = REGISTRY
             .iter()
-            .find(|m| m.id == "n2s-awg-engine")
-            .expect("n2s-awg-engine")
+            .find(|m| m.id == "awgtun-cli")
+            .expect("awgtun-cli")
             .clone();
         module.paths = paths;
         module
@@ -904,7 +914,7 @@ mod tests {
 
     #[test]
     fn engine_detect_falls_back_to_package_version_without_version_flag() {
-        // У n2s-awg-engine нет `--version`: проба возвращает None, версия
+        // У awgtun-cli нет `--version`: проба возвращает None, версия
         // берётся из установленного пакета фида.
         let dir = tempdir().unwrap();
         let module = engine_in(dir.path());
@@ -929,7 +939,7 @@ mod tests {
         assert_eq!(status.state, ModuleState::Unknown);
         assert_eq!(status.version, "");
         assert_eq!(status.sha256.len(), 64);
-        let bytes = fs::read(dir.path().join("n2s-awg-engine")).unwrap();
+        let bytes = fs::read(dir.path().join("awgtun-cli")).unwrap();
         use sha2::Digest;
         let expected: String = sha2::Sha256::digest(&bytes)
             .iter()
@@ -944,8 +954,8 @@ mod tests {
             paths: &["/opt/nonexistent-awg-bin"],
             ..REGISTRY
                 .iter()
-                .find(|m| m.id == "n2s-awg-engine")
-                .expect("n2s-awg-engine")
+                .find(|m| m.id == "awgtun-cli")
+                .expect("awgtun-cli")
                 .clone()
         };
         let status = detect_full(&module, true, None, |_, _| None, |_| None);

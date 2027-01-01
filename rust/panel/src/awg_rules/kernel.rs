@@ -669,6 +669,7 @@ pub(crate) fn reorder_active_failover(
     Ok(staged)
 }
 
+#[cfg(test)]
 pub(crate) fn retry_profiles<T: Default>(
     s: &Shared,
     apply: impl FnOnce() -> io::Result<T>,
@@ -678,6 +679,29 @@ pub(crate) fn retry_profiles<T: Default>(
         Err(std::sync::TryLockError::WouldBlock) => return Ok(T::default()),
         Err(std::sync::TryLockError::Poisoned(_)) => {
             return Err(io::Error::other("менеджер маршрутов недоступен"))
+        }
+    };
+    apply_profile(s, apply)
+}
+
+/// Watchdog entry: wait for a long route transaction instead of dropping the
+/// whole client recovery tick when the route worker currently owns the lock.
+pub(crate) fn retry_profiles_wait<T: Default>(
+    s: &Shared,
+    wait: Duration,
+    apply: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    let deadline = Instant::now() + wait;
+    let _guard = loop {
+        match s.route_kernel.operations.try_lock() {
+            Ok(guard) => break guard,
+            Err(std::sync::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(T::default()),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(io::Error::other("менеджер маршрутов недоступен"))
+            }
         }
     };
     apply_profile(s, apply)

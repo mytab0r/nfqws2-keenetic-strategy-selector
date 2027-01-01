@@ -292,7 +292,8 @@ mod tests {
         let body: Value =
             serde_json::from_slice(&to_bytes(res.into_body(), 1 << 20).await.unwrap()).unwrap();
         let modules = body["modules"].as_array().expect("modules array");
-        assert!(modules.iter().any(|m| m["id"] == "mihomo"));
+        assert!(!modules.iter().any(|m| m["id"] == "mihomo"));
+        assert!(modules.iter().any(|m| m["id"] == "awgtun-cli"));
         assert!(body["packages"].is_array());
     }
 
@@ -371,7 +372,8 @@ mod tests {
         }
         assert_eq!(allowed(MODULES[0]), cfg!(feature = "compact"));
         assert!(allowed("tcpdump"));
-        assert!(allowed("nfqws2-strategy-mihomo"));
+        assert!(allowed("nfqws2-strategy-awgtun"));
+        assert!(!allowed("nfqws2-strategy-mihomo"));
         assert!(!allowed("nfqws2-strategy-evil"));
     }
     #[cfg(unix)]

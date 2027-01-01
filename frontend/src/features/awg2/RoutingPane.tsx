@@ -201,7 +201,7 @@ export default function RoutingPane({ st, reload, visible, onBusyChange, externa
           </div>
         )}
         {eng.update_available && <p className="mt-2 text-xs text-muted">Обновление добавляет поддержку AWG 3.1. Существующие профили AWG 2.0, WireGuard и WARP сохраняются.</p>}
-        <p className="mt-1 text-xs text-muted">Движок: встроенный amneziawg-go</p>
+        <p className="mt-1 text-xs text-muted">Движок: встроенный AmneziaWG (Rust, awgtun-cli)</p>
         {eng.native?.detected && (
           <p className="mt-1 text-xs text-muted">Нативный AWG прошивки: не используется — {eng.native.reason}</p>
         )}

@@ -159,8 +159,8 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
     let reason = engine["reason"].as_str().unwrap_or("причина неизвестна");
     let awg_ok = matches!(selected, "native-firmware" | "rust-userspace" | "kernel");
     checks.push(PreflightCheck {
-        id: "awg-engine".to_string(),
-        title: "AmneziaWG движок".to_string(),
+        id: "awgtun-cli".to_string(),
+        title: "Движок AmneziaWG (awgtun-cli)".to_string(),
         ok: awg_ok,
         detail: match selected {
             "native-firmware" => {
@@ -175,7 +175,7 @@ async fn get_preflight(State(state): State<Shared>) -> Json<PreflightResponse> {
         install: if awg_ok {
             None
         } else {
-            Some("awg-engine".to_string())
+            Some("awgtun-cli".to_string())
         },
     });
 
@@ -331,10 +331,10 @@ mod tests {
     fn only_known_packages_are_installable() {
         assert_eq!(package_for("dns-server"), Some("dnsmasq"));
         assert_eq!(package_for("nfqws2"), Some("nfqws2"));
-        assert_eq!(package_for("awg-engine"), None);
+        assert_eq!(package_for("awgtun-cli"), None);
     }
 
-    /// Отсутствие артефакта `n2s-awg-engine` в preflight — явная ошибка выбора
+    /// Отсутствие артефакта `awgtun-cli` в preflight — явная ошибка выбора
     /// движка. Runner — подставной
     /// (`AppState::open` подставляет `TestRedirectRunner`).
     #[tokio::test]
@@ -366,8 +366,8 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|check| check["id"] == "awg-engine")
-            .expect("awg-engine check");
+            .find(|check| check["id"] == "awgtun-cli")
+            .expect("awgtun-cli check");
         assert_eq!(check["ok"], false, "{check}");
         let detail = check["detail"].as_str().unwrap();
         assert!(detail.contains("ошибка выбора движка"), "{detail}");

@@ -123,7 +123,7 @@ class ParserTests(unittest.TestCase):
     def test_repo_changes_parse(self):
         ents = se.all_entities(ROOT)
         keys = {e.key for e in ents}
-        self.assertIn("mihomo-rust/2.1", keys)
+        self.assertIn("rust-awg-engine/2.1.1", keys)
         self.assertTrue(any(k.startswith("rust-awg-selfheal/") for k in keys))
 
     def test_task_annotations_parse_status_depends_on(self):

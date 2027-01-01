@@ -1,0 +1,133 @@
+# Design: rust-multiprotocol
+
+## 1. Крейт `rust/proxy` (`nfqws2-proxy`)
+
+Бинарь `n2s-proxy` + библиотека. Только Rust, TLS через `rustls`/`ring`
+(не aws-lc, не BoringSSL).
+
+Зависимости: `tokio` (net, io, rt, signal), `rustls`+`tokio-rustls` ring,
+`shaped-rustls` (REALITY ClientHello), `quinn`/`h3`/`h3-quinn` (Hysteria2),
+`aes-gcm`, `chacha20poly1305`, `hkdf`, `sha1`, `sha2`, `md-5`, `rand`,
+`serde`, `serde_json`, `socket2`, `libc`, `webpki-roots`, `base64`, `hex`.
+
+### Модель конфигурации (`<data>/proxy.json`, 0600)
+
+```json
+{
+  "version": 1,
+  "inbound": { "socks5": "127.0.0.1:7890", "http": "127.0.0.1:7891", "tproxy": "127.0.0.1:7893" },
+  "connections": [
+    { "id": "uuid", "name": "…", "uri": "vless://…", "enabled": true }
+  ],
+  "active": "id"
+}
+```
+
+URI поддерживаются: `vless://`, `trojan://`, `ss://` (SIP002), `hy2://`/
+`hysteria2://`. Пароль/ключ не логируются; API маскирует пароль (как mihomo
+wrapper). Резолв адреса сервера — системный `lookup_host`, для домена
+подключение по первому адресу.
+
+### Протоколы (CLI: `n2s-proxy run --config <path>`, `check`, `status`)
+
+Общий интерфейс: `dial(conn, target host:port) -> AsyncRead+AsyncWrite`
+поверх TCP-потока до сервера; каждый outbound сам устанавливает транспорт
+(plain TCP / TLS / QUIC) и шлёт запрос.
+
+- **VLESS**: UUID 16 байт, версия 0, addons len 0, cmd 1 (TCP), порт BE,
+  ATYP+адрес; ответ — версия 0 + addons len. Транспорт: TLS (`security=tls`,
+  SNI, ALPN h2/http1.1 → HTTP/1.1), REALITY (`security=reality`, pbk, sid,
+  fp). REALITY: `shaped-rustls` customizer с фиксированным X25519, случайным
+  session_id, finalizer подставляет AES-256-GCM sealed 32 байта
+  (HKDF-SHA256 salt=client_random[..20], info="REALITY", plaintext
+  `[1,26,3,0][timestamp BE][short_id 8]`), nonce = client_random[20..32],
+  AAD = ClientHello с обнулённым session_id; проверка `public_key` на входе.
+- **Trojan**: TLS (sni/allowInsecure) + SHA224(password) hex + CRLF + cmd 1 +
+  ATYP+addr+port + CRLF + данные; ответ — только данные.
+- **Shadowsocks** (classic AEAD): EVP_BytesToKey MD5, salt=key_len, subkey
+  HKDF-SHA1(salt,"ss-subkey"), чанки `[len u16 BE][tag][payload][tag]`,
+  nonce little-endian counter; первый payload — ATYP+addr+port.
+- **Hysteria2**: QUIC (quinn) + HTTP/3 (h3) на `https://server:port/auth` с
+  `Hysteria-Auth`, `Hysteria-CC-RX`, `Hysteria-Padding`; POST
+  `https://server:port/tcp` с body `[varint len][varint req_id][ATYP+addr+port]`,
+  статус 200 → двусторонний поток. Порт-хопинг (`mport`) — перебор портов
+  из диапазона при ошибке. TLS: sni/insecure/CA. Реализация — в
+  `rust/proxy/src/hysteria2.rs` по референсу `hysteria2 0.1.6`, без
+  зависимости от aws-lc (или вендоренный патч с ring; проверить сборку).
+
+Inbound:
+- SOCKS5 (без autф? нет — без auth, слушает loopback) + HTTP CONNECT на
+  loopback; `tproxy` на 127.0.0.1:7893 принимает прозрачные TCP-соединения
+  (`IP_TRANSPARENT`, `SO_ORIGINAL_DST`), выбирает активное подключение.
+- Все ошибки протокола возвращают явную ошибку в статус/лог без секретов.
+- `/tmp`/память: без буферизации всего потока; копирование tokio
+  `copy_bidirectional` (или ручной цикл с ограничением буфера 16КиБ).
+
+CLI статус: файл `<data>/proxy-state.json` (pid, active, счётчики,
+last_error) обновляется при старте/реконнекте; панель читает его.
+
+## 2. Панель
+
+- `rust/panel/src/proxy.rs`: `GET/POST/PUT/DELETE /api/proxy/connections`,
+  `POST /api/proxy/connections/import` (URI/подписка base64/список),
+  `POST /api/proxy/active`, `GET /api/proxy/status`, `POST /api/proxy/apply`.
+  Конфиг — `<data>/proxy.json`, пишется атомарно 0600, перезапуск процесса
+  `n2s-proxy` при изменении. Подписки — `<data>/proxy-subscriptions.json`
+  (URL, интервал, кеш; обновление по кнопке/таймеру, без утечки секретов).
+- `modules/registry.rs`: модуль `proxy`, `ModuleKind::Binary` (бинарь
+  `n2s-proxy`, фид-пакет `nfqws2-strategy-proxy` или build resource compact),
+  `enabled` управляет запуском демона. `modules/install.rs` уже умеет
+  install/update/build; добавить сборку в `build-rust-compact.sh` и
+  `build-compact-feed.py`.
+- Удалить `rust/mihomo` и `rust/panel/src/mihomo.rs` (+ зависимость,
+  routes, тесты mihomo wrapper). `rust/awg-profile`/`awg-rules` переименовать
+  или оставить исторические имена констант только там, где они нужны
+  (лучше ввести `PROXY_*` и удалить `MIHOMO_*`).
+- Доктор: проверка модуля `proxy` (установлен/включён/запущен/порт), лечит
+  и применяет сохранённую маршрутизацию (как другие проверки).
+
+## 3. Маршрутизация (`awg-rules`)
+
+- `model.rs`: `route: "direct" | "tunnel" | "proxy"`, валидация.
+- `kernel/plan.rs`: `Target::Proxy { mode }` (tproxy/fwmark) на порту 7893,
+  mark `0x40000000`, table `17841`, pref `70`, dev `lo`; nft `n2s_proxy`.
+  Хуки/применение — те же, что для mihomo (`mihomo_hooks` переименовать в
+  `proxy_hooks`, константы `PROXY_*`). Убедиться, что apply реально вызывает
+  хуки и не зависит от внешнего бинаря.
+- UI/routing: выбор цели `proxy` для домен/ip-правил; сохранённое состояние
+  применяется автоматически при старте/изменении (doctor/apply).
+
+## 4. Удаление Go-хвостов
+
+- Удалить `rust/mihomo` из workspace и панели, `/api/mihomo/*`; обновить
+  фронтенд (если остались вызовы) и доки.
+- `bootstrap.rs`: убрать проверку/установку `amneziawg-go`/`awg-quick`;
+  VPS-bootstrap использует `awgtun-cli` (Rust) и нативный AWG/`awgtun`.
+- Проверить фид (`build-compact-feed.py`) и `packaging` на Go-бинари.
+
+## 5. Безопасность
+
+- Секреты (UUID, пароли, ключи, URL подписок) не пишутся в логи/ошибки
+  ответов API в открытом виде (маска `***`), файлы конфигов 0600.
+- SOCKS5/HTTP inbound только loopback; TPROXY только `lo`/`prerouting` с
+  mark, как в существующей схеме mihomo.
+- TLS-верификация по умолчанию включена; `allowInsecure` — только явный
+  флаг пользователя из URI; REALITY проверяет публичный ключ.
+- Проверка ELF/SHA256 установки модуля — существующий `modules/install.rs`.
+
+## 6. Тестирование
+
+- Unit: URI парсеры (валидные/битые, маскирование секретов); VLESS
+  encode/decode; Trojan handshake; SS AEAD encrypt/decrypt с известным
+  вектором/loopback-сервером; REALITY auth_client_hello и проверка
+  session_id; Hysteria2 varint/HTTP-запрос на мок-QUIC или unit-парсер.
+- Integration: `n2s-proxy` SOCKS5 → локальный mock VLESS/Trojan/SS сервер →
+  echo-target; проверка байтов и ошибок; TPROXY-функции насколько возможно
+  без root (unit на parse оригинального адреса).
+- Panel: HTTP API тесты с temp data dir (CRUD/маскирование/импорт/статус),
+  registry invariant тест.
+- awg-rules: план с `proxy` содержит nft/ip rule на 7893; invalid route
+  отвергается; существующие тесты зелёные.
+- Gate: `scripts/agent/check.sh --fast` перед коммитами, полный перед PR;
+  сборка compact host + mipsel; evidence JSON; ручная проверка на роутере
+  только после отдельной команды владельца.

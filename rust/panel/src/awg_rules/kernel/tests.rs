@@ -115,7 +115,7 @@ fn profile_transition_holds_route_lock_and_busy_watchdog_defers() {
     let state = crate::http::AppState::open(cfg, root.path(), true).unwrap();
     let saved = change_profile(&state, || {
         assert!(state.route_kernel.operations.try_lock().is_err());
-        assert!(retry_profiles::<Vec<String>>(&state, || {
+        assert!(retry_profiles::<Vec<String>>(&state, Duration::ZERO, || {
             panic!("profile watchdog raced route edit")
         })?
         .is_empty());
@@ -124,7 +124,7 @@ fn profile_transition_holds_route_lock_and_busy_watchdog_defers() {
     .unwrap();
     assert_eq!(saved, "saved");
     assert_eq!(
-        retry_profiles::<Vec<String>>(&state, || {
+        retry_profiles::<Vec<String>>(&state, Duration::ZERO, || {
             assert!(state.route_kernel.operations.try_lock().is_err());
             Ok(vec!["retried".into()])
         })

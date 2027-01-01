@@ -1477,11 +1477,11 @@ fn operate_with_inputs(
             let preflight = kernel(run);
             candidate = Some(if let Some((retry, _)) = static_retry {
                 let intent = dns::recheck_static_dns_retry(db, &doc, &j, retry)?;
-                let resolved = plan::resolve_on(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
+                let resolved = plan::resolve_on_applying(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
                 (resolved.plan, resolved.endpoints, Vec::new())
             } else if let Some((proposal, _)) = managed {
                 let intent = proposal.intent(db, &doc, &j)?;
-                let resolved = plan::resolve_on(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
+                let resolved = plan::resolve_on_applying(&doc, intent, false, None, Some(plan::Verification::Read(&preflight)), &mut peer)?;
                 (resolved.plan, resolved.endpoints, Vec::new())
             } else if reload {
                 let config = crate::sources::current(db, &doc)?;

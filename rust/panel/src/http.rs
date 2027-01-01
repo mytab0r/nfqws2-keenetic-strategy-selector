@@ -50,6 +50,7 @@ pub struct AppState {
     pub router_root: std::path::PathBuf,
     pub doctor_timer: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub routing_error_logged: std::sync::Mutex<String>,
+    pub apply_error_logged: std::sync::Mutex<String>,
 }
 pub type Shared = Arc<AppState>;
 
@@ -156,6 +157,7 @@ impl AppState {
             router_root: router_root.to_path_buf(),
             doctor_timer: Default::default(),
             routing_error_logged: Default::default(),
+            apply_error_logged: Default::default(),
         }))
     }
 }

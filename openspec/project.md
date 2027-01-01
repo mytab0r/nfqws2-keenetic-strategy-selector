@@ -7,10 +7,15 @@
 
 ## Что это
 
-Панель управления обходом блокировок для роутера Keenetic (Entware на USB) и OpenWrt:
-- разбор и применение стратегий `nfqws2` (desync);
-- профили AmneziaWG (AWG) с обфускацией и маршрутизацией;
+Сверхлёгкая полностью Rust-панель для роутеров Keenetic (Entware на USB) и
+OpenWrt от 256 МБ ОЗУ (аналог Zapret Manager):
+- управление пакетами/модулями (проверка, доустановка, вкл/выкл, настройка);
+- разбор и применение стратегий `nfqws2` как есть (desync);
+- подключения множества протоколов; маршрутизация по `.dat`-спискам geosite/geoip;
+- профили AmneziaWG (AWG): нативный путь прошивки при поддержке ею амнезийных
+  параметров, иначе Rust userspace-движок;
 - DNS-фильтр, GeoIP/GeoSite, BlockCheck, Telegram MTProto.
+Не-Rust бинари и пакеты в поставку не входят (Rust-only).
 
 Живая реализация — **Rust** (`rust/`, workspace с крейтами), фронтенд —
 React+Vite (`frontend/`, сборка в один файл `internal/server/web/index.html`).

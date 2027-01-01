@@ -669,15 +669,24 @@ pub(crate) fn reorder_active_failover(
     Ok(staged)
 }
 
+/// Watchdog entry: wait for a long route transaction instead of dropping the
+/// whole client recovery tick when the route worker currently owns the lock.
 pub(crate) fn retry_profiles<T: Default>(
     s: &Shared,
+    wait: Duration,
     apply: impl FnOnce() -> io::Result<T>,
 ) -> io::Result<T> {
-    let _guard = match s.route_kernel.operations.try_lock() {
-        Ok(guard) => guard,
-        Err(std::sync::TryLockError::WouldBlock) => return Ok(T::default()),
-        Err(std::sync::TryLockError::Poisoned(_)) => {
-            return Err(io::Error::other("менеджер маршрутов недоступен"))
+    let deadline = Instant::now() + wait;
+    let _guard = loop {
+        match s.route_kernel.operations.try_lock() {
+            Ok(guard) => break guard,
+            Err(std::sync::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(T::default()),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(io::Error::other("менеджер маршрутов недоступен"))
+            }
         }
     };
     apply_profile(s, apply)
@@ -1661,10 +1670,21 @@ fn boot_apply_needed(owns_routing: bool, routing_wanted: bool) -> bool {
 }
 async fn install(s: &Shared) -> Result<(), String> {
     if let Err(e) = command(s.clone(), Operation::Apply).await {
-        s.logs
-            .append("awg2", "warn", &format!("применение маршрутов: {}", e.1));
+        let mut last = s
+            .apply_error_logged
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if *last != e.1 {
+            s.logs
+                .append("awg2", "warn", &format!("применение маршрутов: {}", e.1));
+            *last = e.1.clone();
+        }
         return Err(e.1);
     }
+    s.apply_error_logged
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
     if let Err(e) = command(s.clone(), Operation::Commit).await {
         s.logs
             .append("awg2", "warn", &format!("закрепление маршрутов: {}", e.1));

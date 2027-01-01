@@ -96,9 +96,10 @@ impl Lock {
         let result = fs::create_dir(&path);
         match result {
             Ok(()) => Ok(Self(path)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                Err(io::ErrorKind::WouldBlock.into())
-            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!("занят замок {}", path.display()),
+            )),
             Err(error) => Err(error),
         }
     }

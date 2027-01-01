@@ -10,7 +10,7 @@ import { toast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/Confirm";
 import type { Awg2ServerSummary, Awg2Status, AwgZone, AwgRoutingConfig, AwgRulesDocument, AwgConnectionReference, Device } from "@/types/api";
 import RulesTransferModal, { type ImportRoutingRules, type RoutingReadTask } from "./RulesTransferModal";
-import { prepareRuleConnection, ruleWaiting } from "./routingRules";
+import { prepareRuleConnection, ruleRoute, ruleWaiting, type RuleRoute } from "./routingRules";
 import { RoutingDiscoveries, useRoutingDiscoveries } from "./RoutingDiscoveries";
 import { routingDiscoveryIdentity } from "./routingDiscoveriesModel";
 
@@ -21,18 +21,11 @@ import { routingDiscoveryIdentity } from "./routingDiscoveriesModel";
  *  matching rule wins at lookup time.
  *
  *  The legacy `mode: include|exclude` is migrated to `route: tunnel|direct`
- *  on render; saves always write `route`. */
+ *  on render; saves always write `route`. `proxy` routes to the local
+ *  n2s-proxy (TPROXY :7893) and needs no tunnel. */
 
-type Route = "tunnel" | "direct";
-const routeOf = (z: AwgZone): Route =>
-  z.route === "tunnel" || z.route === "direct"
-    ? z.route
-    : z.mode === "exclude"
-    ? "direct"
-    : "tunnel";
-
-const ROUTE_LABEL: Record<Route, string> = { tunnel: "Через VPN", direct: "Мимо VPN" };
-const ROUTE_KIND: Record<Route, "ok" | "warn"> = { tunnel: "ok", direct: "warn" };
+const ROUTE_LABEL: Record<RuleRoute, string> = { tunnel: "Через VPN", direct: "Мимо VPN", proxy: "Через прокси" };
+const ROUTE_KIND: Record<RuleRoute, "ok" | "warn" | "neutral"> = { tunnel: "ok", direct: "warn", proxy: "neutral" };
 const tunnelLabel = (s?: Awg2ServerSummary) => s ? `${s.label || s.id}${s.client_iface ? ` · ${s.client_iface}` : ""}` : "туннель не выбран";
 const tunnelStatus = (s?: Awg2ServerSummary) => s?.connected ? " · connected" : s && !s.enabled ? " · выключен" : "";
 
@@ -181,7 +174,7 @@ export default function RulesTable({ r, saving, visible, st, reload, runRead, im
               </tr>
             )}
             {zones.map((z, i) => {
-              const route = routeOf(z);
+              const route = ruleRoute(z);
               const matches = cleanArr(zoneLines(z));
               const srcs = cleanArr(z.source_ips || []);
               return (
@@ -192,7 +185,7 @@ export default function RulesTable({ r, saving, visible, st, reload, runRead, im
                     <button type="button" className="text-left font-medium text-ink hover:underline disabled:opacity-50" onClick={() => setEditIdx(i)} disabled={saving}>{z.name || "(без имени)"}</button>
                   </td>
                   <td className="px-2 py-1.5 text-[11px] text-ink-soft">
-                    {(() => {
+                    {route === "proxy" ? <span className="text-muted">—</span> : (() => {
                       const waiting = ruleWaiting(z, tunnelIDs);
                       const ids = [z.tunnel_id, ...(z.fallback_tunnel_ids || [])].filter((id): id is string => !!id);
                       return <span title={ids.map(refLabel).join(" → ")}>
@@ -302,9 +295,24 @@ export default function RulesTable({ r, saving, visible, st, reload, runRead, im
   );
 }
 
+/** Payload fields shared by every save: proxy ignores the tunnel and fallbacks. */
+export function ruleConnectionPatch(z: AwgZone, tunnelIDs: ReadonlySet<string>): Pick<AwgZone, "tunnel_id" | "waiting_for_connection" | "fallback_tunnel_ids" | "route" | "mode"> {
+  const route = ruleRoute(z);
+  const proxy = route === "proxy";
+  const fallbackIDs = cleanArr(z.fallback_tunnel_ids || []).filter((id, i, a) => id !== z.tunnel_id && a.indexOf(id) === i);
+  return {
+    tunnel_id: z.tunnel_id || "",
+    waiting_for_connection: proxy ? false : ruleWaiting(z, tunnelIDs),
+    fallback_tunnel_ids: proxy ? [] : fallbackIDs,
+    route,
+    mode: route === "direct" ? "exclude" : "include", // legacy backward compat
+  };
+}
+
 function RuleEditModal({ zone, tunnels, connectionRefs, onClose, onSave, saving, isNew = false }: { zone: AwgZone; tunnels: Awg2ServerSummary[]; connectionRefs: Record<string, AwgConnectionReference>; onClose: () => void; onSave: (patch: Partial<AwgZone>) => void | Promise<void>; saving: boolean; isNew?: boolean }) {
   const tunnelIDs = new Set(tunnels.map((s) => s.id));
-  const [z, setZ] = useState<AwgZone>({ ...prepareRuleConnection(zone, tunnelIDs), fallback_tunnel_ids: [...(zone.fallback_tunnel_ids || [])], route: routeOf(zone) });
+  const initialRoute = ruleRoute(zone);
+  const [z, setZ] = useState<AwgZone>({ ...prepareRuleConnection(zone, tunnelIDs), fallback_tunnel_ids: initialRoute === "proxy" ? [] : [...(zone.fallback_tunnel_ids || [])], route: initialRoute });
   const matchID = useId();
   const [devices, setDevices] = useState<Device[]>([]);
   const [error, setError] = useState("");
@@ -339,12 +347,8 @@ function RuleEditModal({ zone, tunnels, connectionRefs, onClose, onSave, saving,
     setError("");
     submitting.current = true;
     try { await onSave({
+      ...ruleConnectionPatch(z, tunnelIDs),
       name: z.name,
-      tunnel_id: z.tunnel_id || "",
-      waiting_for_connection: waiting,
-      fallback_tunnel_ids: fallbackIDs,
-      route: z.route as Route,
-      mode: z.route === "direct" ? "exclude" : "include", // legacy backward compat
       domains,
       include_subdomains: z.include_subdomains,
       ips,
@@ -365,25 +369,29 @@ function RuleEditModal({ zone, tunnels, connectionRefs, onClose, onSave, saving,
         <Field label="Имя">
           <Input value={z.name} onChange={(e) => setZ({ ...z, name: e.target.value })} placeholder="напр. youtube → VPN" />
         </Field>
-        <Field label="Туннель">
-          <Select value={waiting ? "" : z.tunnel_id || ""} onChange={(e) => setZ({ ...z, tunnel_id: e.target.value || z.tunnel_id || "", waiting_for_connection: !e.target.value, fallback_tunnel_ids: fallbackIDs.filter((id) => id !== e.target.value) })} className="text-[13px]">
-            <option value="">В ожидании — выбрать подключение{previousPrimary && waiting ? ` (ранее: ${previousPrimary})` : ""}</option>
-            {tunnels.map((s) => (
-              <option key={s.id} value={s.id}>{tunnelLabel(s)}{tunnelStatus(s)}</option>
-            ))}
-          </Select>
-        </Field>
-        {waiting && <p className="text-[11px] text-warn">Ожидает подключения. Правило сохраняется с прежней привязкой, пока вы явно не выберете подключение.</p>}
         <Field label="Маршрут">
-          <div className="inline-flex overflow-hidden rounded-md border border-line">
-            {(["tunnel", "direct"] as Route[]).map((rv) => (
-              <button key={rv} type="button" onClick={() => setZ({ ...z, route: rv })}
+          <div className="inline-flex flex-wrap overflow-hidden rounded-md border border-line">
+            {(["tunnel", "direct", "proxy"] as RuleRoute[]).map((rv) => (
+              <button key={rv} type="button" onClick={() => setZ({ ...z, route: rv, ...(rv === "proxy" ? { waiting_for_connection: false, fallback_tunnel_ids: [] } : {}) })}
+                aria-pressed={z.route === rv}
                 className={cn("px-3 py-1.5 text-[13px] transition", z.route === rv ? "bg-accent text-primary-foreground" : "bg-panel hover:bg-line-soft")}>
                 {ROUTE_LABEL[rv]}
               </button>
             ))}
           </div>
         </Field>
+        {z.route === "proxy" && <p className="text-[11px] text-muted">Трафик идёт через локальный n2s-proxy (TPROXY :7893), туннель не требуется.</p>}
+        {z.route !== "proxy" && (
+          <Field label="Туннель">
+            <Select value={waiting ? "" : z.tunnel_id || ""} onChange={(e) => setZ({ ...z, tunnel_id: e.target.value || z.tunnel_id || "", waiting_for_connection: !e.target.value, fallback_tunnel_ids: fallbackIDs.filter((id) => id !== e.target.value) })} className="text-[13px]">
+              <option value="">В ожидании — выбрать подключение{previousPrimary && waiting ? ` (ранее: ${previousPrimary})` : ""}</option>
+              {tunnels.map((s) => (
+                <option key={s.id} value={s.id}>{tunnelLabel(s)}{tunnelStatus(s)}</option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {z.route !== "proxy" && waiting && <p className="text-[11px] text-warn">Ожидает подключения. Правило сохраняется с прежней привязкой, пока вы явно не выберете подключение.</p>}
         {z.route === "tunnel" && (
           <Field label="Fallback Connection List"
             hint="Порядок слева направо: сначала основной туннель, затем резервные. При потере handshake выбирается первое доступное соединение; после восстановления приоритет возвращается автоматически.">

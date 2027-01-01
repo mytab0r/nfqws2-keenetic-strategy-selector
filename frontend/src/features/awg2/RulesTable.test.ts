@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { routingDefaultTunnelID } from "./RulesTable";
+import { routingDefaultTunnelID, ruleConnectionPatch } from "./RulesTable";
 
 const tunnels = [
   { id: "warp", enabled: true, connected: true },
@@ -24,4 +24,17 @@ test("a missing or unfinished selected profile falls back to an available routin
   ];
   assert.equal(routingDefaultTunnelID(profiles, "unfinished"), "germany");
   assert.equal(routingDefaultTunnelID(profiles.map((s) => ({ ...s, connected: false })), "unfinished"), "germany");
+});
+
+test("a proxy rule is saved as target proxy without a tunnel binding and is never waiting", () => {
+  const proxy = { name: "proxy-rule", route: "proxy" as const, tunnel_id: "", waiting_for_connection: true, fallback_tunnel_ids: ["backup"], domains: ["example.com"], ips: [], enabled: true };
+  const patch = ruleConnectionPatch(proxy, new Set());
+  assert.equal(patch.route, "proxy");
+  assert.equal(patch.waiting_for_connection, false);
+  assert.deepEqual(patch.fallback_tunnel_ids, []);
+  assert.equal(patch.tunnel_id, "");
+  const tunnel = ruleConnectionPatch({ ...proxy, route: "tunnel", tunnel_id: "t1", waiting_for_connection: false, fallback_tunnel_ids: ["backup"] }, new Set(["t1", "backup"]));
+  assert.equal(tunnel.route, "tunnel");
+  assert.equal(tunnel.waiting_for_connection, false);
+  assert.deepEqual(tunnel.fallback_tunnel_ids, ["backup"]);
 });

@@ -61,8 +61,8 @@ const status: Awg2Status = {
   last_deploy: undefined,
 } as Awg2Status;
 
-function TestWrapper() {
-  const [currentRouting, setCurrentRouting] = useState<AwgRoutingConfig>(routing);
+function TestWrapper({ initial = routing }: { initial?: AwgRoutingConfig }) {
+  const [currentRouting, setCurrentRouting] = useState<AwgRoutingConfig>(initial);
   const [apiCalls, setApiCalls] = useState<Array<{ method: string; url: string; body: unknown }>>([]);
 
   const mockApi = async (method: string, url: string, body?: unknown) => {
@@ -107,6 +107,23 @@ test("reordering rules via move up/down does NOT call API", () => {
   assert.match(html, /rule1/);
   assert.match(html, /rule2/);
   assert.match(html, /rule3/);
+});
+
+test("proxy rule renders as proxy target without a tunnel or waiting hint", () => {
+  const proxyRouting: AwgRoutingConfig = {
+    ...routing,
+    zones: [zone("proxy rule", { route: "proxy", tunnel_id: "", waiting_for_connection: false })],
+  };
+  const html = renderToStaticMarkup(React.createElement(TestWrapper, { initial: proxyRouting }));
+  assert.match(html, /proxy rule/);
+  assert.match(html, /Через прокси/);
+  assert.match(html, /aria-label="Правило маршрутизации «proxy rule» включено"/);
+  assert.doesNotMatch(html, /Ожидает подключения|туннель не выбран|Через VPN|Мимо VPN/);
+});
+
+test("empty rule list keeps its empty state", () => {
+  const html = renderToStaticMarkup(React.createElement(TestWrapper, { initial: { ...routing, zones: [] } }));
+  assert.match(html, /Правил пока нет/);
 });
 
 test("saving sends exactly one POST request with new order", async () => {

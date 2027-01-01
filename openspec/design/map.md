@@ -43,12 +43,12 @@
 | `rust/runs` | `nfqws2-runs` | отчёты прогонов, матрица/измерения | `rust/runs/tests/reports.rs` |
 | `rust/service-strategies` | `nfqws2-strategies` | компиляция профилей NFQWS2 по сервисам/зонам (без I/O) | встроенные тесты модулей `profiles.rs`, `zones.rs` |
 | `rust/blockcheck` | `nfqws2-blockcheck` | пробы BlockCheck, firewall | `rust/blockcheck/tests/isolation.rs` |
+| `rust/mihomo` | `nfqws2-mihomo` | обвязка внешнего mihomo: конфиг, конвертеры, супервизор | `rust/mihomo/tests/convert_uri_import.rs` |
 | `rust/auth` | `nfqws2-auth` | аккаунты, пароли, сессии | `rust/auth/src/tests.rs` |
 | `rust/backup` | `nfqws2-backup` | архивы SLBAK1 | `rust/backup/tests/compat.rs` |
 | `rust/blobs` | `nfqws2-blobs` | архивы и TLS-блоки | `rust/blobs/src/tests.rs` |
 | `rust/tgws`, `rust/tgws-config`, `rust/tgws-transport` | `nfqws2-tgws*` | MTProto/SOCKS5 WS-транспорт, конфиг, пул, inbound/relay, TLS-записи | `rust/tgws/src/tests.rs`, `rust/tgws/tests/trust_startup.rs`, `rust/tgws-transport/src/socks_tests.rs` |
 | `rust/tls-record`, `rust/tls-roots` | `nfqws2-tls-*` | валидация TLS-записей и корневых сертификатов | встроенные тесты |
-.rs` |
 | `rust/router-ssh` | `router-ssh` | SSH-клиент для деплоя/диагностики | `rust/router-ssh/tests/cli.rs` |
 | `rust/tools` | `nfqws2-tools` | общий мультибинарник-диспетчер | `rust/tools/tests/commands.rs` |
 | `rust/trace` | `nfqws2-trace` | трассировка устройств, потоков, AWG | `rust/trace/src/tests.rs` |

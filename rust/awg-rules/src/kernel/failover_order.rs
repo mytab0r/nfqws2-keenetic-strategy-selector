@@ -655,6 +655,7 @@ mod tests {
             id: "reserve".into(),
             ..match old_target.clone() {
                 Target::Awg(target) => target,
+                Target::Mihomo { .. } => unreachable!(),
             }
         });
         next.targets.insert("awg1".into(), new_target);

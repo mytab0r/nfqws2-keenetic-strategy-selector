@@ -11,7 +11,7 @@
 - Сохранённая включённая маршрутизация применяется автоматически даже без receipt (`boot_apply_needed` больше не требует `owns_routing`); актуальная готовая ревизия не переприменяется каждые 30 с, отстающая/неготовая — применяется.
 - Включённая динамическая зона без адресов больше не даёт ложный `warning: ["awg1"]`; пустой `skipped` очищает warning и `rust_static_routing.warning`.
 - В UI убраны ручные кнопки «Применить маршруты»/«Исправить» и подтверждения: `DoctorStatus` только опрашивает статус и показывает авто-лечение, `AWG2` сообщает об автоматическом применении.
-- Удалён Rust-крейт/обёртка Mihomo (`rust/mihomo`, `/api/mihomo/*`), убраны Go-движок из `rust-release.yml`, legacy `release.yml`, `build-engine.*` и Go-инструкции из README; `awgtun-cli` снова передаётся в сборку фида. VPS-деплой AWG 3.1 по-прежнему использует `amneziawg-go` — это явно описано в README/`docs/rust-native.md`.
+- Обёртка Mihomo для внешнего бинарника (`rust/mihomo`, `/api/mihomo/*`, target правил) сохранена; удалены Go-движок из `rust-release.yml`, legacy `release.yml`, `build-engine.*`, `rust/engine-overlay` и Go-инструкции из README. `awgtun-cli` снова передаётся в сборку фида. VPS-деплой AWG 3.1 по-прежнему использует `amneziawg-go` — это явно описано в README/`docs/rust-native.md`.
 
 ### Процесс: sync закрывает завершённые story и epic
 

@@ -396,6 +396,10 @@ pub(super) fn objects(plan: &Plan) -> BTreeSet<Object> {
         }
     }
     for (sel, i) in plan.flows() {
+        // Mihomo zones own their hooks in MIHOMO_TABLE; never route them via AWG.
+        if plan.targets.get(i).is_some_and(|t| t.is_mihomo()) {
+            continue;
+        }
         if !plan.marks.is_empty() {
             break;
         }

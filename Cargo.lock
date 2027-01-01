@@ -1231,6 +1231,17 @@ name = "nfqws2-geo"
 version = "0.1.0"
 
 [[package]]
+name = "nfqws2-mihomo"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
 name = "nfqws2-monitor"
 version = "0.1.0"
 dependencies = [
@@ -1329,6 +1340,7 @@ dependencies = [
  "nfqws2-config",
  "nfqws2-dns",
  "nfqws2-geo",
+ "nfqws2-mihomo",
  "nfqws2-monitor",
  "nfqws2-openwrt-dns",
  "nfqws2-router-command",

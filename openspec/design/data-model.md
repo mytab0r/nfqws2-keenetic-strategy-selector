@@ -136,7 +136,7 @@ keys_hash, pid, started, executable(dev,ino), ifindex, socket, nested }`).
 `0600`. Отсутствие файла (или модуля в нём) = модуль включён.
 
 ```json
-{"modules": {"awgtun-cli": true, "trace": false}}
+{"modules": {"mihomo": true, "trace": false}}
 ```
 
 | Поле | Тип | Смысл |

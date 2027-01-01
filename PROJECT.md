@@ -79,6 +79,7 @@ Keenetic (Entware) и OpenWrt (от 256 МБ ОЗУ), аналог Zapret Manage
 | Обязательный CI-гейт `test` и изоляция тестов панели | `agents/memory/decisions/0003-ci-test-gate-and-panel-isolation.md`, `0004-test-required-gate.md` |
 | Path-aware CI при сохранении имён обязательных check-run | `agents/memory/decisions/0005-path-aware-ci.md`, `scripts/ci-scope.py` |
 | AWG: детект платформы, ядро `kmod-amneziawg` с пробой вместо таблицы версий, userspace-движок `awgtun-cli` (Rust), OpenWrt-first | `openspec/changes/rust-awg-openwrt/`, `docs/rust-native.md` |
+| mihomo как внешний процесс по control API (проект, ещё не в коде) | `openspec/changes/mihomo-rust/` |
 | Инвариант вместо запрета: doctor и лечение данных AWG, а не отказ операций | `openspec/changes/rust-awg-selfheal/`, `docs/contracts.md` D1–D4 |
 | Автомерж только при зелёном гейте; автоматическое ревью | `docs/contracts.md` C18, C19; `docs/agents-pr-policy.md` |
 | Сначала ресёрч, потом решение | `docs/research-policy.md`, `docs/capabilities.md` |

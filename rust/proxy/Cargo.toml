@@ -33,6 +33,8 @@ libc = "0.2"
 base64 = "0.23"
 hex = "0.4"
 nfqws2-tls-roots = { path = "../tls-roots" }
+shaped_rustls = { version = "0.23", package = "shaped-rustls", default-features = false, features = ["ring", "std", "tls12"] }
+x25519-dalek = { version = "3", features = ["static_secrets"] }
 
 [dev-dependencies]
 tempfile = "3"

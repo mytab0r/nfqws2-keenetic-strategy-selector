@@ -1376,10 +1376,12 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2",
+ "shaped-rustls",
  "socket2",
  "tempfile",
  "tokio",
  "tokio-rustls",
+ "x25519-dalek",
 ]
 
 [[package]]
@@ -2249,6 +2251,20 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "shaped-rustls"
+version = "0.23.4600"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bca996193e4d5b1769d8518203ab6b77d3d28599b42779a38778595dc2ab33cf"
+dependencies = [
+ "once_cell",
+ "ring",
+ "rustls-pki-types",
+ "rustls-webpki",
+ "subtle",
+ "zeroize",
 ]
 
 [[package]]

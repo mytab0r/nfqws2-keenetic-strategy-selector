@@ -75,6 +75,7 @@ pub fn addr_to_socket(host: &str, port: u16) -> io::Result<SocketAddr> {
 }
 
 mod hysteria2;
+pub mod reality;
 mod shadowsocks;
 mod trojan;
 mod vless;

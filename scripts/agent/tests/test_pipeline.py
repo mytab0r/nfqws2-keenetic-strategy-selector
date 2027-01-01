@@ -220,6 +220,15 @@ class StatusAuditTest(unittest.TestCase):
         self.assertFalse(audit.has_open_status("- **STATUS:** RESOLVED"))
         self.assertFalse(audit.has_open_status(""))
 
+    def test_escalation_detection_cyrillic_label(self):
+        cyr_open_audit = "- **Статус:** OPEN"
+        cyr_open_status = "**Статус:** OPEN"
+        self.assertTrue(audit.has_open_status(cyr_open_audit), cyr_open_audit)
+        self.assertTrue(status.has_open_status(cyr_open_status), cyr_open_status)
+        self.assertFalse(audit.has_open_status("- **Статус:** RESOLVED"))
+        self.assertFalse(status.has_open_status("- **Статус:** RESOLVED"))
+        self.assertFalse(audit.has_open_status("- Статус: RESOLVED"))
+
     def test_claude_cmd_omits_invented_budget_by_default(self):
         with mock.patch.object(runner, "BUDGET", 0.0):
             cmd = runner.claude_cmd("prompt", "sonnet")

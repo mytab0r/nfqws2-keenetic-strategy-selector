@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Процесс: sync закрывает завершённые story и epic
+
+- `scripts/agent/sync_entities.py` выводит завершённость story и epic из задач: story закрывается, когда отмечены все её `[x]`, epic — когда отмечены все задачи change; снятие `[x]` переоткрывает. Заголовки `## ...` без задач (например «Зависимости») больше не создают story-issue. Повторный sync не планирует вечную labels-операцию из-за лейблов конвейера (`agent:*`, `escalation`, `status`).
+- Аудит `openspec.stale` не считает owner-gated задачи («по команде владельца») причиной зависшего change.
+
 ### Rust-only чистка поставки: убраны Mihomo и n2s-awg-engine
 
 - Убран Mihomo (Go-бинарь) из реестра модулей, фида (`scripts/build-compact-feed.py`), сборки (`scripts/build-rust-compact.sh`, `rust-release.yml`/`compact.yml`), packaging (`packaging/compact/deps.sh`) и UI (`frontend/src/config/nav.tsx`, удалена страница `frontend/src/features/mihomo`). Бинарь mihomo не попадает в фид, релиз и установку.

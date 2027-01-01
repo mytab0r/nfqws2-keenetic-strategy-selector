@@ -1,0 +1,15 @@
+{
+  "task": "sync-entities-close",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_sync_entities.ParserTests.test_story_and_epic_done_only_when_all_tasks_done scripts.agent.tests.test_sync_entities.SyncTests.test_pipeline_labels_do_not_cause_repeated_label_ops scripts.agent.tests.test_hygiene_research.ResearchSectionTest.test_owner_only_open_tasks_do_not_mark_change_stale",
+  "base_rev": "6c2e6205fb76a1b7f1262df263677e6e72aa5cf1",
+  "head_rev": "3472f3708506743fceb6d2bf92b719d4bbebfb6d",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nFAILED (errors=3)\n",
+  "green_log_tail": "...\n----------------------------------------------------------------------\nRan 3 tests in 0.005s\n\nOK\n",
+  "weak": null,
+  "generated_at": "2027-01-01T13:00:34Z",
+  "self_review": "проверены: roll-up story/epic по [x] и снятие [x] переоткрывает; пустые ## без задач не создают story; игнор лейблов конвейера в plan_ops (dry-run после apply: ops=0); audit stale не считает owner-gated задачи; разделы «Рассмотренные варианты» в двух proposal; fast-гейт зелёный, 240 тестов OK; GitHub: sync закрыл 19 завершённых epic/story, закрыты устаревшие #298, #402, #322, #326, #371; открытыми остались 10 issues (#248/#249/#256/#278/#254/#266/#289 — owner-gated, #350 — ждёт токен со scope project, #3, #586)."
+}

@@ -1,0 +1,5 @@
+{
+  "task": "sync-entities-close",
+  "result": "sync_entities: story/epic закрываются по всем [x] задач, пустые заголовки не story, labels-операции идемпотентны; audit: owner-gated задачи не считают change зависшим; добавлены разделы «Рассмотренные варианты»; бэклог GitHub очищен от 24 устаревших issues.",
+  "self_review": "проверены: roll-up story/epic по [x] и снятие [x] переоткрывает; пустые ## без задач не создают story; игнор лейблов конвейера в plan_ops (dry-run после apply: ops=0); audit stale не считает owner-gated задачи; разделы «Рассмотренные варианты» в двух proposal; fast-гейт зелёный, 240 тестов OK; GitHub: sync закрыл 19 завершённых epic/story, закрыты устаревшие #298, #402, #322, #326, #371; открытыми остались 10 issues (#248/#249/#256/#278/#254/#266/#289 — owner-gated, #350 — ждёт токен со scope project, #3, #586)."
+}

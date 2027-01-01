@@ -91,6 +91,27 @@ class ResearchSectionTest(unittest.TestCase):
             self.assertEqual(by_id["openspec.no_research.old"]["severity"], "warn")
             self.assertNotIn("openspec.no_research.new", by_id)
 
+    def test_owner_only_open_tasks_do_not_mark_change_stale(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            d = root / "openspec" / "changes" / "demo"
+            d.mkdir(parents=True)
+            (d / "design.md").write_text("# Design\n", encoding="utf-8")
+            done = "".join(f"- [x] {i}.1 Готово\n" for i in range(1, 11))
+            (d / "tasks.md").write_text(
+                done + "- [ ] 11.1 Прогон на живом роутере по команде владельца\n",
+                encoding="utf-8",
+            )
+            old = audit.findings[:]
+            audit.findings.clear()
+            try:
+                with mock.patch.object(audit, "ROOT", root):
+                    audit.audit_openspec()
+                by_id = {f["id"]: f for f in audit.findings}
+            finally:
+                audit.findings[:] = old
+            self.assertNotIn("openspec.stale.demo", by_id)
+
     def test_escalated_task_skipped_next_finding_generated(self):
         """Открытая эскалация на 1.7 пропускает её, доходит до 2.2 → finding 2-2."""
         with tempfile.TemporaryDirectory() as td:

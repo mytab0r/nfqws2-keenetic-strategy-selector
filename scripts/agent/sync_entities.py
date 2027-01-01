@@ -120,7 +120,16 @@ def parse_change(root: Path, slug: str) -> list[Entity]:
                 cur.labels.append(f"priority:{ann['priority']}")
             if ann.get("area") and f"area:{ann['area']}" not in cur.labels:
                 cur.labels.append(f"area:{ann['area']}")
-    # убираем story-заголовки без задач? нет: story остаётся даже без task (план)
+    # story без задач (примечания вроде «Зависимости») — не сущность процесса
+    story_keys = {e.parent for e in entities if e.kind == "task"}
+    entities = [e for e in entities if e.kind != "story" or e.key in story_keys]
+    # story/epic завершены, когда отмечены все их задачи
+    for e in entities:
+        if e.kind == "task":
+            continue
+        tasks = [t for t in entities if t.kind == "task" and (
+            t.parent == e.key if e.kind == "story" else t.slug == e.slug)]
+        e.done = all(t.done for t in tasks)
     for e in entities:
         e.title = " ".join(e.title.split())
         if len(e.title) > 256:  # GitHub: максимум 256 символов
@@ -328,6 +337,10 @@ def plan_ops(entities: list[Entity], existing: list[dict]) -> tuple[list[dict], 
             # номер будущего issue неизвестен до apply; parent-ссылка добавится при следующем sync
             continue
         old_labels = sorted(l["name"] for l in old.get("labels", []))
+        # agent:*/escalation/status ведёт конвейер, sync их не трогает и не должен
+        # считать расхождением — иначе labels-операция повторяется вечно
+        managed_old = [l for l in old_labels
+                       if not l.startswith("agent:") and l not in ("escalation", "status")]
         wanted = sorted(set(ent.labels))
         body = merge_body(old.get("body", ""), block)
         old_ms = (old.get("milestone") or {}).get("title", "") if isinstance(old.get("milestone"), dict) else ""
@@ -335,7 +348,7 @@ def plan_ops(entities: list[Entity], existing: list[dict]) -> tuple[list[dict], 
             ops.append({"op": "update", "number": old["number"], "entity": ent, "field": "title", "title": ent.title})
         if old.get("body", "") != body:
             ops.append({"op": "update", "number": old["number"], "entity": ent, "field": "body", "body": body})
-        if old_labels != wanted:
+        if managed_old != wanted:
             ops.append({"op": "labels", "number": old["number"], "entity": ent,
                         "labels": wanted, "current": old_labels})
         if ent.milestone and old_ms != ent.milestone:

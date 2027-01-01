@@ -30,6 +30,8 @@ def has_open_status(text: str) -> bool:
     return bool(re.search(r"STATUS:\**\s*OPEN\b", text))
 BASELINE = ROOT / "agents" / "baseline.json"
 REPORT = ROOT / "agents" / "audit-report.json"
+OWNER_ONLY_RE = re.compile(
+    r"вручную|owner[- ]only|команде\s+владельц[ау]|владельца\s*\)", re.I)
 
 findings: list[dict] = []
 
@@ -155,10 +157,6 @@ def audit_openspec() -> None:
         text = t.read_text(errors="ignore")
         open_n = len(re.findall(r"^- \[ \]", text, re.M))
         done_n = len(re.findall(r"^- \[x\]", text, re.M))
-        if open_n and done_n >= 10:
-            add(f"openspec.stale.{d.name}", "drift", "warn", f"openspec/changes/{d.name}/tasks.md",
-                f"Открыто {open_n}, закрыто {done_n}. Change «завис»: либо задачи закрыты, либо план устарел.",
-                "planner")
         if open_n and not (d / "design.md").is_file():
             add(f"openspec.nodesign.{d.name}", "contract", "warn", f"openspec/changes/{d.name}",
                 "Есть tasks.md без design.md — контекст не зафиксирован, агент начнёт ресёрчить.", "planner")
@@ -166,6 +164,7 @@ def audit_openspec() -> None:
         # следующая невыполненная задача openspec. Берём ровно одну на change,
         # иначе очередь забивается планом целиком (issue заводится на каждую).
         lines = text.splitlines()
+        actionable_open = 0
         for idx, line in enumerate(lines, 1):
             if not line.startswith("- [ ]"):
                 continue
@@ -186,12 +185,9 @@ def audit_openspec() -> None:
             # в начале пункта, «вручную», «owner-only». Технические термины
             # «маркер/owner-маркера/-рам владельца», поле foreign_owner и
             # «решение за владельцем» — НЕ блокируют задачу.
-            if re.search(
-                r"вручную|owner[- ]only|команде\s+владельц[ау]|владельца\s*\)",
-                body,
-                re.I,
-            ):
+            if OWNER_ONLY_RE.search(body):
                 continue
+            actionable_open += 1
             # id включает номер задачи: иначе следующая задача change дедуплицируется
             # в тот же issue (queue_issue.py дедуп по finding) и не берётся в работу.
             num = re.match(r"- \[ \]\s*([\w.]+)", line)
@@ -206,6 +202,12 @@ def audit_openspec() -> None:
                 "Следующая задача change «" + d.name + "»: " + re.sub(r"\s+", " ", body)[:600],
                 "implementer")
             break
+        if actionable_open and done_n >= 10:
+            add(f"openspec.stale.{d.name}", "drift", "warn", f"openspec/changes/{d.name}/tasks.md",
+                f"Открыто {actionable_open}, закрыто {done_n} "
+                "(задачи только по команде владельца не считаются). Change «завис»: "
+                "либо задачи закрыты, либо план устарел.",
+                "planner")
 
 
 def audit_lessons() -> None:

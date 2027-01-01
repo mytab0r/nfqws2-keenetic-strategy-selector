@@ -2877,19 +2877,6 @@ pub(super) fn resolve_with_mtu_edit(
     resolve_with_mtu_edit_mode(doc, plan, recovering, previous, monitor, edit, false, peer)
 }
 
-// Recovery keeps already applied live zones when a plain zone's tunnel is still down.
-pub(super) fn resolve_with_mtu_edit_skipping_dead(
-    doc: &Value,
-    plan: Plan,
-    recovering: bool,
-    previous: Option<&Plan>,
-    monitor: Option<Verification<'_, '_>>,
-    edit: EditContext<'_, '_>,
-    peer: impl FnMut(&Value, &str) -> io::Result<LivePeer>,
-) -> io::Result<Resolution> {
-    resolve_with_mtu_edit_mode(doc, plan, recovering, previous, monitor, edit, true, peer)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn resolve_with_mtu_edit_mode(
     doc: &Value,
@@ -3471,17 +3458,7 @@ fn resolve_with_mtu_edit_mode(
         plan.scoped
             .retain(|(selector, owner)| !(*selector == s && owner == &iface));
     }
-    let all_dead_skipped = skip_dead
-        && plain_policy
-        && !plan.has_protection()
-        && !skipped.is_empty()
-        && plan.flows().next().is_none()
-        && original_flows > 0;
-    if !all_dead_skipped
-        && !skipped.is_empty()
-        && plan.flows().next().is_none()
-        && original_flows > 0
-    {
+    if !skipped.is_empty() && plan.flows().next().is_none() && original_flows > 0 {
         return Err(err(first_skip_error.unwrap_or_else(|| {
             "нет действующих туннелей для маршрутизации".into()
         })));
@@ -3756,45 +3733,6 @@ mod tests {
     }
 
     #[test]
-    fn recover_all_dead_returns_empty_plan_only_without_protection() {
-        let doc = skip_policy();
-        let policy = crate::policy::current(&doc).unwrap();
-        let plan = compile_effective(&doc, policy, None, false, &[], Layout::default()).unwrap();
-        let resolved = resolve_with_mtu_edit_skipping_dead(
-            &doc,
-            plan,
-            true,
-            None,
-            None,
-            EditContext::None,
-            |_, _| Err(io::Error::other("интерфейс awg1 не запущен")),
-        )
-        .unwrap();
-        assert_eq!(resolved.skipped, ["awg1"]);
-        assert!(resolved.plan.flows().next().is_none());
-
-        let mut protected = doc;
-        protected["routing"]["killswitch"] = serde_json::json!(true);
-        let policy = crate::policy::current(&protected).unwrap();
-        let plan =
-            compile_effective(&protected, policy, None, false, &[], Layout::default()).unwrap();
-        assert!(plan.has_protection());
-        let resolved = resolve_with_mtu_edit_skipping_dead(
-            &protected,
-            plan,
-            true,
-            None,
-            None,
-            EditContext::None,
-            |_, _| Err(io::Error::other("интерфейс awg1 не запущен")),
-        );
-        if let Ok(resolved) = resolved {
-            assert!(resolved.skipped.is_empty());
-            assert!(resolved.plan.flows().next().is_some());
-        }
-    }
-
-    #[test]
     fn recover_skips_dead_zone_and_keeps_live_tunnel() {
         let mut doc = skip_policy();
         doc["servers"][1]["config"]["routing"]["zones"] = serde_json::json!([
@@ -3802,27 +3740,19 @@ mod tests {
         ]);
         let policy = crate::policy::current(&doc).unwrap();
         let plan = compile_effective(&doc, policy, None, false, &[], Layout::default()).unwrap();
-        let resolved = resolve_with_mtu_edit_skipping_dead(
-            &doc,
-            plan,
-            true,
-            None,
-            None,
-            EditContext::None,
-            |_, iface| {
-                if iface == "awg1" {
-                    Err(io::Error::other(
-                        "интерфейс awg1 не запущен (нет UAPI-сокета)",
-                    ))
-                } else {
-                    Ok(apply_peer(
-                        iface,
-                        "198.51.100.11:443",
-                        vec!["198.18.0.0/24"],
-                    ))
-                }
-            },
-        )
+        let resolved = resolve_on_applying(&doc, plan, true, None, None, |_, iface| {
+            if iface == "awg1" {
+                Err(io::Error::other(
+                    "интерфейс awg1 не запущен (нет UAPI-сокета)",
+                ))
+            } else {
+                Ok(apply_peer(
+                    iface,
+                    "198.51.100.11:443",
+                    vec!["198.18.0.0/24"],
+                ))
+            }
+        })
         .unwrap();
         assert_eq!(resolved.skipped, ["awg1"]);
         assert!(resolved.plan.targets.contains_key("awg2"));

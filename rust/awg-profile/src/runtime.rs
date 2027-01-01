@@ -3,10 +3,10 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     fs::File,
-    io::{self, Read, Seek, SeekFrom},
+    io::{self, Read},
     path::{Path, PathBuf},
     sync::Mutex,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
 /// Выбор движка AmneziaWG.
@@ -172,140 +172,6 @@ pub(crate) const TARGET: &str = "v3.1.20260828";
 pub(crate) const REV: &str = "b5928efb6ca19f0153958460c3d141f04abc5c2e";
 /// Имя бинарника userspace-движка, доставляемого пакетом awgtun (awgtun-cli).
 pub const ENGINE_BIN: &str = "awgtun-cli";
-const MAGIC: &[u8] = b"\xff Go buildinf:";
-fn string(r: &mut impl Read, max: usize) -> io::Result<Vec<u8>> {
-    let mut n = 0usize;
-    for i in 0..4 {
-        let mut b = [0];
-        r.read_exact(&mut b)?;
-        n |= usize::from(b[0] & 127) << (7 * i);
-        if n > max {
-            return Err(io::Error::other("oversized Go build info"));
-        }
-        if b[0] < 128 {
-            let mut buf = vec![0; n];
-            r.read_exact(&mut buf)?;
-            return Ok(buf);
-        }
-    }
-    Err(io::Error::other("invalid Go build info"))
-}
-fn go_build_info(path: &Path) -> io::Result<(String, String)> {
-    let mut file = File::open(path)?;
-    let mut off = 0u64;
-    let mut chunk = vec![0; 32768];
-    loop {
-        let n = file.read(&mut chunk)?;
-        if n < 32 {
-            break;
-        }
-        for i in (0..=n - 32).step_by(16) {
-            if chunk[i..].starts_with(MAGIC)
-                && matches!(chunk[i + 14], 4 | 8)
-                && chunk[i + 15] & 2 != 0
-            {
-                file.seek(SeekFrom::Start(off + i as u64 + 32))?;
-                if let Ok(ver) = string(&mut file, 128) {
-                    if ver.starts_with(b"go1.") {
-                        let v = string(&mut file, 1 << 20)?;
-                        if v.len() >= 32 {
-                            return Ok((
-                                String::from_utf8_lossy(&ver).into_owned(),
-                                String::from_utf8_lossy(&v[16..v.len() - 16]).into_owned(),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-        if n < chunk.len() {
-            break;
-        }
-        off += n as u64 - 32;
-        file.seek(SeekFrom::Start(off))?;
-    }
-    Err(io::Error::other("не удалось прочитать Go build info"))
-}
-fn release(s: &str) -> Option<semver::Version> {
-    let s = s.trim_start_matches("go").trim_start_matches('v');
-    let s = if s.split('.').count() == 2 {
-        format!("{s}.0")
-    } else {
-        s.into()
-    };
-    semver::Version::parse(&s).ok()
-}
-fn inspect(ver: &str, mods: &str) -> Value {
-    let mut path = "";
-    let mut version = "";
-    let mut rev = "";
-    let mut mem = false;
-    let mut deps = std::collections::BTreeMap::new();
-    let mut last_dep = None;
-    for l in mods.lines() {
-        let mut w = l.split('\t');
-        match w.next() {
-            Some("mod") => {
-                path = w.next().unwrap_or_default();
-                version = w.next().unwrap_or_default();
-                last_dep = None;
-            }
-            Some("dep") => {
-                let name = w.next().unwrap_or_default();
-                deps.insert(name, w.next().unwrap_or_default());
-                last_dep = Some(name);
-            }
-            Some("=>") => {
-                if let Some(orig) = last_dep.take() {
-                    let name = w.next().unwrap_or_default();
-                    deps.insert(
-                        orig,
-                        if name == orig {
-                            w.next().unwrap_or_default()
-                        } else {
-                            ""
-                        },
-                    );
-                }
-            }
-            Some("build") => {
-                let setting = w.next().unwrap_or_default();
-                if let Some(v) = setting.strip_prefix("vcs.revision=") {
-                    rev = v;
-                }
-                if let Some(tags) = setting.strip_prefix("-tags=") {
-                    mem = tags
-                        .trim_matches('"')
-                        .split(|c: char| c == ',' || c.is_whitespace())
-                        .any(|s| s == "n2s_router_memory_v1");
-                }
-            }
-            _ => (),
-        }
-    }
-    // compat: buildinfo читается только у бинарника старого Go-движка;
-    // встроенный движок — Rust, у него Go buildinfo нет.
-    let is_v3 = path == "github.com/amnezia-vpn/amneziawg-go/v3"
-        && (rev == REV || release(version).is_some_and(|v| v >= semver::Version::new(3, 1, 0)));
-    if matches!(version, "" | "(devel)") && rev == REV {
-        version = TARGET;
-    }
-    let current_go = release(ver)
-        .is_some_and(|v| v >= semver::Version::new(1, 26, 11) && (v.minor != 27 || v.patch >= 4));
-    let current_deps = [
-        ("golang.org/x/crypto", 57),
-        ("golang.org/x/net", 59),
-        ("golang.org/x/sys", 48),
-    ]
-    .iter()
-    .all(|(name, min)| {
-        deps.get(name)
-            .and_then(|v| release(v))
-            .is_some_and(|v| v >= semver::Version::new(0, *min, 0))
-    });
-    json!({"installed":true,"awg_version":version,"awg3_supported":is_v3,"target_version":TARGET,"update_available":!(is_v3&&mem&&current_go&&current_deps)})
-}
-type EngineCache = Option<(u64, Option<SystemTime>, Value)>;
 pub struct Runtime {
     #[cfg(target_os = "linux")]
     ipv6_probe: ipv6::Cache,
@@ -318,7 +184,6 @@ pub struct Runtime {
     pub(crate) engine: PathBuf,
     pub(crate) clients: super::client::Clients,
     pub(crate) dashboard_cache: Mutex<super::view::DashboardCache>,
-    cache: Mutex<EngineCache>,
     probe_cache: Mutex<HashMap<String, bool>>,
     engine_enabled: std::sync::atomic::AtomicBool,
     runner: Box<dyn nfqws2_router_command::Runner>,
@@ -338,7 +203,6 @@ impl Runtime {
             engine,
             clients: Default::default(),
             dashboard_cache: Default::default(),
-            cache: Mutex::new(None),
             probe_cache: Mutex::new(HashMap::new()),
             engine_enabled: std::sync::atomic::AtomicBool::new(true),
             runner: Box::new(nfqws2_router_command::System),
@@ -618,17 +482,8 @@ impl Runtime {
             return json!({"installed":false,"arch":arch,"supported":false,"tun_ok":false,"error":"клиент AWG2 поддерживается только на роутере (Linux)","awg_version":"","awg3_supported":false,"update_available":false,"target_version":"","backend":"bundled","native":{"detected":false,"kernel":"","obfs_module":false,"usable":false,"reason":""},"engine":"none","reason":"клиент AWG2 поддерживается только на роутере (Linux)"});
         }
         let mut info = json!({"installed":false,"target_version":TARGET,"awg_version":"","awg3_supported":false,"update_available":false});
-        if let Ok(meta) = self.engine.metadata() {
-            let key = (meta.len(), meta.modified().ok());
-            let mut cache = self.cache.lock().unwrap();
-            if let Some((_, _, saved)) =
-                cache.as_ref().filter(|(len, time, _)| (*len, *time) == key)
-            {
-                info = saved.clone();
-            } else {
-                info=go_build_info(&self.engine).map(|(v,m)|inspect(&v,&m)).unwrap_or_else(|_|json!({"installed":true,"target_version":TARGET,"awg_version":"bundled","awg3_supported":true,"update_available":false}));
-                *cache = Some((key.0, key.1, info.clone()));
-            }
+        if self.engine.metadata().is_ok() {
+            info = json!({"installed":true,"target_version":TARGET,"awg_version":"bundled","awg3_supported":true,"update_available":false});
         }
         info["arch"] = json!(arch);
         info["supported"] = json!(matches!(arch, "arm64" | "arm" | "mips" | "mipsle"));
@@ -1487,42 +1342,6 @@ mod tests {
             assert_eq!(v, before);
         }
     }
-    #[test]
-    fn go_inline_buildinfo_across_chunks_with_dependency_replacement() {
-        fn string(out: &mut Vec<u8>, bytes: &[u8]) {
-            let mut n = bytes.len();
-            while n >= 128 {
-                out.push((n as u8) | 0x80);
-                n >>= 7;
-            }
-            out.push(n as u8);
-            out.extend(bytes);
-        }
-        let mut fixture = vec![0; 32768 - 16];
-        let mut h = [0u8; 32];
-        h[..14].copy_from_slice(MAGIC);
-        h[14] = 8;
-        h[15] = 2;
-        fixture.extend(h);
-        string(&mut fixture, b"go1.26.11");
-        let deps=format!("mod\tgithub.com/amnezia-vpn/amneziawg-go/v3\t(devel)\nbuild\tvcs.revision={REV}\nbuild\t-tags=n2s_router_memory_v1\ndep\tgolang.org/x/crypto\tv0.57.0\ndep\tgolang.org/x/net\tv0.59.0\ndep\tgolang.org/x/sys\tv0.48.0\n");
-        let mut m = vec![0; 16];
-        m.extend(deps.as_bytes());
-        m.extend([0; 16]);
-        string(&mut fixture, &m);
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("engine");
-        std::fs::write(&path, fixture).unwrap();
-        let (v, m) = go_build_info(&path).unwrap();
-        let info = inspect(&v, &m);
-        assert_eq!(info["awg3_supported"], true);
-        assert_eq!(info["update_available"], false);
-        assert_eq!(
-            inspect(&v, &format!("{m}=>\tlocal.invalid/replacement\tv100.0.0"))["update_available"],
-            true
-        );
-    }
-
     #[test]
     fn native_awg_detected_when_ndm_kernel_and_xt_wgobfs() {
         let dir = tempfile::tempdir().unwrap();

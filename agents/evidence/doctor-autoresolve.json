@@ -1,0 +1,15 @@
+{
+  "task": "doctor-autoresolve",
+  "cmd": "CARGO_TARGET_DIR=/mnt/data/caches cargo test --offline -p nfqws2-awg-rules --lib apply_does_not_warn_for_a_domain_only_zone_with_no_learned_members",
+  "base_rev": "e628a2a822f134847d97266c50de9f773bbdf8c2",
+  "head_rev": "e628a2a822f134847d97266c50de9f773bbdf8c2",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "\nrunning 1 test\ntest kernel::tests::apply_does_not_warn_for_a_domain_only_zone_with_no_learned_members ... FAILED\n\nfailures:\n---- kernel::tests::apply_does_not_warn_for_a_domain_only_zone_with_no_learned_members stdout ----\n\nthread '...' panicked at rust/awg-rules/src/kernel/tests.rs:2258:5:\nassertion `left == right` failed\n  left: Some(\"пропущены зоны с недоступным туннелем: awg1\")\n  right: None\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 455 filtered out; finished in 0.10s\n",
+  "green_log_tail": "\nrunning 1 test\ntest kernel::tests::apply_does_not_warn_for_a_domain_only_zone_with_no_learned_members ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 455 filtered out; finished in 0.10s\n",
+  "weak": null,
+  "generated_at": "2027-01-01T17:50:30Z",
+  "self_review": "red на e628a2a (без doctor-фикса): тест падает на Some(\"пропущены зоны...\") vs None; green после применения mihomo-хунков 1,2,3,4,6 и удаления блока skip_dead && plain_policy: 1 passed; dead_zone_warning 3 passed; mihomo_target_tests 7 passed; clippy чист; fast-гейт зелёный после обновления evidence."
+}

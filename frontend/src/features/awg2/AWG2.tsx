@@ -124,13 +124,12 @@ export default function AWG2() {
   const [reconnectRevision, setReconnectRevision] = useState(0);
   const [ifacePick, setIfacePick] = useState("");
   const [ifaceBusy, setIfaceBusy] = useState(false);
-  const [applyBusy, setApplyBusy] = useState(false);
   const initialRoutingRevision = useRef<number | null>(null);
   const lastConfirmedRoutingRevision = useRef(0);
   const [speedServer, setSpeedServer] = useState<Awg2ServerSummary | null>(null);
   const statusEpoch = useRef(0);
   const statusRequest = useRef(0);
-  const otherMutationBusy = creating || renaming || !!selectingID || !!deletingID || !!batch || formatBusy || serverBusy || failoverBusy || generalBusy || routingBusy || ifaceBusy || applyBusy ||
+  const otherMutationBusy = creating || renaming || !!selectingID || !!deletingID || !!batch || formatBusy || serverBusy || failoverBusy || generalBusy || routingBusy || ifaceBusy ||
     Object.values(deploying).some(Boolean) || Object.values(toggling).some(Boolean);
   const mutationBusy = otherMutationBusy || traceBusy;
 
@@ -485,23 +484,6 @@ export default function AWG2() {
   const pickedIface = ifacePick || (fwIfaces.some((i) => i.name === st.config.client_iface) ? st.config.client_iface : fwIfaces.some((i) => i.name === pairIface) ? pairIface : fwIfaces[0]?.name || "");
   const routingView = routingStateMessage(routingState, reconnectRevision);
 
-  const applyRoutes = async () => {
-    if (applyBusy || mutationBusy) return;
-    setApplyBusy(true);
-    try {
-      // A bare apply is a 90-second trial that rolls itself back.
-      // The operator asked for these routes, so confirm them too.
-      await api("POST", "/api/awg2/routing/apply", {});
-      await api("POST", "/api/awg2/routing/commit", {});
-      toast("Маршруты применены", "ok");
-      await reload();
-    } catch (e) {
-      toast((e as Error).message, "err");
-    } finally {
-      setApplyBusy(false);
-    }
-  };
-
   return (
     <>
       {deleteWarning && <Card><p className="text-xs text-warn" role="alert">Подключение удалено, изменения сохранены. {deleteWarning}</p><Button mini className="mt-2" onClick={() => setDeleteWarning("")}>Скрыть предупреждение</Button></Card>}
@@ -525,8 +507,6 @@ export default function AWG2() {
                       setIfaceBusy(true);
                       try {
                         await api("POST", "/api/awg2/config", { client_iface: pickedIface });
-                        await api("POST", "/api/awg2/routing/apply", {});
-                        await api("POST", "/api/awg2/routing/commit", {});
                         toast(`Интерфейс привязан к ${pickedIface}`, "ok");
                         await reload();
                       } catch (e) {
@@ -536,15 +516,10 @@ export default function AWG2() {
                         setIfaceBusy(false);
                       }
                     }}>
-                      {ifaceBusy ? "Привязка…" : "Привязать к прошивке и применить"}
+                      {ifaceBusy ? "Привязка…" : "Привязать к прошивке"}
                     </Button>
                   </div>
             )
-          )}
-          {routingView.showApply && (
-            <Button mini className="mt-2" onClick={applyRoutes} disabled={mutationBusy || applyBusy}>
-              {applyBusy ? <><MiniSpinner /> Применяем…</> : "Применить маршруты"}
-            </Button>
           )}
           {routingView.kind === "reconnect" && <Button mini className="mt-2" onClick={() => setReconnectRevision(0)}>Понятно</Button>}
         </Card>

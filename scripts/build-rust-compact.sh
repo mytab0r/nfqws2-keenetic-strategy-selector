@@ -92,6 +92,7 @@ fi
 
 # Единственный Rust-движок AWG — awgtun-cli (пакет nfqws2-strategy-awgtun).
 # n2s-awg-engine (мёртвый стаб) и Mihomo (Go-бинарь) не ставятся в фид.
+if [ -n "${N2S_AWGTUN_BIN:-}" ]; then set -- "$@" --awgtun "$N2S_AWGTUN_BIN"; fi
 python3 scripts/build-compact-feed.py "$@" --native-rust --panel "$bin/nfqws2-strategy" \
     --trace "$bin/nfqws2-trace" --tgws "$bin/nfqws2-tgws" \
     --version "$version" --arch "$arch" --out "$out"

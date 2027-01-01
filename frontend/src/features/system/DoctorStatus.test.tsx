@@ -15,18 +15,14 @@ const check = (id: string, patch: Partial<DoctorCheck> = {}): DoctorCheck => ({
 
 test("DoctorList renders each finding with severity badge and summary", () => {
   const html = renderToStaticMarkup(
-    <DoctorList checks={[check("awg.receipt.stray_active", { severity: "blocking" })]}
-      onHeal={() => {}}
-      busy={false}
-      confirmingId={null}
-    />,
+    <DoctorList checks={[check("awg.receipt.stray_active", { severity: "blocking" })]} />,
   );
   assert.match(html, /awg\.receipt\.stray_active/);
   assert.match(html, /Критично/);
   assert.match(html, /нарушение найдено/);
 });
 
-test("DoctorList shows an 'Исправить' button only for auto checks with a found issue", () => {
+test("DoctorList renders no heal buttons", () => {
   const html = renderToStaticMarkup(
     <DoctorList
       checks={[
@@ -34,32 +30,11 @@ test("DoctorList shows an 'Исправить' button only for auto checks with 
         check("awg.receipt.dangling_target", { auto: false }),
         check("awg.engine.native_available", { auto: false, finding: { found: false, summary: "" } }),
       ]}
-      onHeal={() => {}}
-      busy={false}
-      confirmingId={null}
     />,
   );
-  assert.match(html, /Исправить/);
-  // count real action buttons: a <button whose accessible text is exactly "Исправить"
-  assert.equal((html.match(/<button[^>]*>Исправить<\/button>/g) ?? []).length, 1, "only the auto check with a found issue gets the 'Исправить' button");
-  assert.match(html, /Ручное лечение/);
-  // clean check (not found) renders nothing actionable
-  assert.equal(html.includes("native_available"), true);
-});
-
-test("DoctorList disables the button while busy or confirming the same check", () => {
-  const busy = renderToStaticMarkup(
-    <DoctorList checks={[check("x")]} onHeal={() => {}} busy={true} confirmingId={null} />,
-  );
-  assert.match(busy, /disabled/);
-  const confirming = renderToStaticMarkup(
-    <DoctorList checks={[check("x")]} onHeal={() => {}} busy={false} confirmingId="x" />,
-  );
-  assert.match(confirming, /disabled/);
-  const idle = renderToStaticMarkup(
-    <DoctorList checks={[check("x")]} onHeal={() => {}} busy={false} confirmingId={null} />,
-  );
-  assert.equal(idle.includes('disabled=""'), false);
+  assert.equal((html.match(/<button/g) ?? []).length, 0, "no manual heal buttons remain");
+  assert.equal(html.includes("Ручное лечение"), false);
+  assert.match(html, /лечение применяется автоматически/);
 });
 
 test("DoctorList sorts blocking findings first and auto findings before manual ones", () => {
@@ -70,9 +45,6 @@ test("DoctorList sorts blocking findings first and auto findings before manual o
         check("b.blocking-manual", { severity: "blocking", auto: false }),
         check("c.info-auto", { severity: "info", auto: true }),
       ]}
-      onHeal={() => {}}
-      busy={false}
-      confirmingId={null}
     />,
   );
   const first = html.indexOf("b.blocking-manual");

@@ -524,6 +524,31 @@ class WorkflowHardeningTest(unittest.TestCase):
             raw2 = rev.self_review_source(root, "demo", "agents/evidence/demo.agent-log.json")
             self.assertTrue(rev.validate_self_review(raw2))
 
+    def test_review_deleted_files_are_not_forbidden_paths(self):
+        rev = load("review")
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "t@t"],
+                           cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "t"], cwd=repo,
+                           check=True, capture_output=True)
+            (repo / "internal" / "x").mkdir(parents=True)
+            (repo / "internal" / "x" / "go.go").write_text("package x\n")
+            (repo / "internal" / "app").mkdir(parents=True)
+            (repo / "internal" / "app" / "x.go").write_text("package app\n")
+            subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo,
+                                  capture_output=True, text=True, check=True).stdout.strip()
+            subprocess.run(["git", "rm", "-q", "internal/x/go.go"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "del legacy"], cwd=repo, check=True)
+            changed = rev.changed_files(repo, base)
+            self.assertNotIn("internal/x/go.go", changed, changed)
+            self.assertTrue(any("запрещённый путь" in e for e in
+                                 rev.validate_files(repo, ["internal/app/x.go"])))
+
     def test_task_packet_has_no_research_trigger_words(self):
         tp = load("task_packet")
         hy = load("hygiene")

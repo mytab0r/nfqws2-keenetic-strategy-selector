@@ -3463,35 +3463,6 @@ fn resolve_with_mtu_edit_mode(
             "нет действующих туннелей для маршрутизации".into()
         })));
     }
-    if skip_dead && plain_policy {
-        // A dynamic zone with no learned/static destinations never enters
-        // `plan.flows()`, so it vanishes from `targets` before resolution.
-        // Still report its unavailable primary instead of dropping it silently.
-        let policy = match &plan.learned {
-            Some(saved) => Some(saved.routing()?),
-            None => crate::policy::current(doc).ok(),
-        };
-        if let Some(policy) = policy {
-            for zone in policy
-                .zones
-                .iter()
-                .filter(|z| z.enabled && !z.waiting_for_connection && z.direction() == "tunnel")
-            {
-                let covered = std::iter::once(&zone.tunnel_id)
-                    .chain(zone.fallback_tunnel_ids.iter())
-                    .filter(|id| !id.is_empty())
-                    .any(|id| {
-                        profile(doc, rows, id)
-                            .is_ok_and(|(_, iface, _)| plan.targets.contains_key(&iface))
-                    });
-                if !covered {
-                    if let Ok((_, iface, _)) = profile(doc, rows, &zone.tunnel_id) {
-                        skipped.push(iface);
-                    }
-                }
-            }
-        }
-    }
     skipped.sort_unstable();
     skipped.dedup();
     selected.sort_unstable_by_key(|(s, _)| *s);

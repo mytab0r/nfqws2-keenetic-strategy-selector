@@ -152,9 +152,12 @@ fn stale_revision_cases() {
 }
 
 #[test]
-fn boot_apply_restores_only_owned_wanted_policy() {
-    assert!(boot_apply_needed(true, true));
-    assert!(!boot_apply_needed(true, false));
-    assert!(!boot_apply_needed(false, true));
-    assert!(!boot_apply_needed(false, false));
+fn boot_apply_applies_any_wanted_policy() {
+    // Без receipt/ready или с отстающей ревизией — применяем.
+    assert!(boot_apply_needed(true, false, 0, 122));
+    assert!(boot_apply_needed(true, false, 122, 122));
+    assert!(boot_apply_needed(true, true, 121, 122));
+    // Готовая актуальная ревизия не переприменяется каждые 30 с.
+    assert!(!boot_apply_needed(true, true, 122, 122));
+    assert!(!boot_apply_needed(false, false, 0, 122));
 }

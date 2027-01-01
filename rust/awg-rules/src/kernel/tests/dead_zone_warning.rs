@@ -96,3 +96,38 @@ fn dead_zone_warning_is_recomputed_by_a_later_recover() {
         "awg1"
     );
 }
+
+// An enabled dynamic zone without learned/static destinations contributes no
+// routes; its unavailable tunnel must not create a permanent dead-zone warning.
+#[test]
+fn empty_dynamic_zone_does_not_warn_about_dead_tunnel() {
+    let (_tmp, db, f) = setup();
+    nfqws2_awg_profile::edit_document(&db, |doc| {
+        doc["routing_revision"] = json!(2);
+        let rows = doc["servers"].as_array_mut().unwrap();
+        let mut branch = rows[0].clone();
+        branch["id"] = json!("branch");
+        branch["config"]["client_iface"] = json!("awg1");
+        branch["config"]["routing"]["zones"] = json!([{
+            "name":"empty-dynamic",
+            "enabled":true,
+            "domains":["example.com"],
+            "include_subdomains":true,
+            "mode":"include",
+            "route":"tunnel",
+            "ips":[]
+        }]);
+        rows.push(branch);
+        Ok(())
+    })
+    .unwrap();
+    for op in [Operation::Apply, Operation::Commit] {
+        operate_at(&db, &f, op, 10, dead_peers()).unwrap();
+    }
+    let status = inspect(&db, &f).unwrap();
+    assert_eq!(status.warning, None);
+    assert_eq!(
+        f.0.lock().unwrap().forward("192.168.1.42", "203.0.113.7"),
+        "awg0"
+    );
+}

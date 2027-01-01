@@ -1671,18 +1671,23 @@ pub(crate) async fn apply_saved(s: &Shared) -> Option<String> {
 /// what lets a routed client pass `standalone()`; without it the launcher
 /// refuses every tunnel and no tunnel starts after a reboot.
 pub(crate) async fn boot_apply(s: &Shared) -> bool {
-    if !boot_apply_needed(
-        nfqws2_awg_rules::owns_routing(&s.store).unwrap_or(false),
-        nfqws2_awg_rules::routing_wanted(&s.store).unwrap_or(false),
-    ) {
+    let wanted = nfqws2_awg_rules::routing_wanted(&s.store).unwrap_or(false);
+    let saved = nfqws2_awg_profile::read(&s.store)
+        .map(|doc| doc["routing_revision"].as_u64().unwrap_or(0))
+        .unwrap_or(0);
+    let (ready, applied) = kernel::inspect(&s.store, &System)
+        .map(|status| (status.ready, status.revision))
+        .unwrap_or((false, 0));
+    if !boot_apply_needed(wanted, ready, applied, saved) {
         return false;
     }
     install(s).await.is_ok()
 }
 
-/// A committed receipt makes the saved policy ours to restore on start.
-fn boot_apply_needed(owns_routing: bool, routing_wanted: bool) -> bool {
-    owns_routing && routing_wanted
+/// Saved enabled routing is applied automatically, even if the receipt was lost
+/// or the applied revision is behind or not ready.
+fn boot_apply_needed(routing_wanted: bool, ready: bool, applied: u64, saved: u64) -> bool {
+    routing_wanted && !(ready && applied == saved)
 }
 async fn install(s: &Shared) -> Result<(), String> {
     if let Err(e) = command(s.clone(), Operation::Apply).await {

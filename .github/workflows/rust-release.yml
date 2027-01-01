@@ -45,7 +45,6 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: |
           mkdir -p "$CARGO_TARGET_DIR" "$TMPDIR"
-          echo "/mnt/data/n2s-lab/go/bin" >> "$GITHUB_PATH"
         shell: bash
 
       - name: Setup Node.js
@@ -160,13 +159,6 @@ jobs:
           python3 scripts/agent/release.py bump-push --branch n2s
         shell: bash
 
-      - name: Build AWG engine (mipsle)
-        if: github.ref_name == 'main' && steps.tagcheck.outputs.skip != 'true'
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: ENGINE_ARCHS=mipsle sh scripts/build-engine.sh
-        shell: bash
-
       - name: Generate release checksums
         if: github.ref_name == 'main' && steps.tagcheck.outputs.skip != 'true'
         env:
@@ -175,7 +167,6 @@ jobs:
           FEED_DIR="dist/rust-feeds/$KEENETIC_ARCH/$VERSION"
           {
             (cd "$FEED_DIR" && sha256sum Packages Packages.gz nfqws2-strategy-*_*_"$KEENETIC_ARCH".ipk)
-            (cd dist && sha256sum awg-engine-linux-mipsle.tar.gz)
             (cd packaging && sha256sum install.sh update.sh uninstall.sh)
           } > SHA256SUMS
         shell: bash
@@ -200,8 +191,6 @@ jobs:
             dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-geo_*_${{ env.KEENETIC_ARCH }}.ipk
             dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-trace_*_${{ env.KEENETIC_ARCH }}.ipk
             dist/rust-feeds/${{ env.KEENETIC_ARCH }}/${{ steps.version.outputs.version }}/nfqws2-strategy-tgws_*_${{ env.KEENETIC_ARCH }}.ipk
-            dist/awg-engine-linux-mipsle.tar.gz
-            dist/awg-engine-linux-mipsle.tar.gz.sha256
             packaging/install.sh
             packaging/update.sh
             packaging/uninstall.sh

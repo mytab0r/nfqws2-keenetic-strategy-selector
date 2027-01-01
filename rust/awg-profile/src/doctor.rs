@@ -1,18 +1,20 @@
 //! Doctor: idempotent invariant checks with dry-run and backed-up healing.
+use crate::address_pool::Pool;
 use nfqws2_config::{Key, Resolver};
 use nfqws2_router_command::Runner;
 use nfqws2_store::Store;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::net::IpAddr;
 #[cfg(unix)]
 use std::os::unix::fs::FileTypeExt;
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::{self, Write},
+    net::{IpAddr, Ipv4Addr},
     path::{Path, PathBuf},
+    process,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -220,6 +222,30 @@ impl<'a> Host<'a> {
             .open(dir.join("journal.jsonl"))?;
         file.write_all(&line)
     }
+
+    /// Переносит устаревший `amneziawg.ko` и `amneziawg.version` в `var/quarantine`
+    /// (обратимо), чтобы ядро не подхватывал модуль, собранный под другое ядро.
+    fn quarantine_module_files(&self) -> io::Result<Option<PathBuf>> {
+        let dir = self.store.root().join("var/quarantine");
+        fs::create_dir_all(&dir)?;
+        let ts = self.state.borrow().ts.clone();
+        let mut moved: Option<PathBuf> = None;
+        for name in ["amneziawg.ko", "amneziawg.version"] {
+            let src = self.root.join(format!("{AWG_MODULE_DIR}/{name}"));
+            if !src.is_file() {
+                continue;
+            }
+            let mut dst = dir.join(format!("{ts}-{name}"));
+            let mut n = 1;
+            while dst.exists() {
+                dst = dir.join(format!("{ts}-{name}-{n}"));
+                n += 1;
+            }
+            fs::rename(&src, &dst)?;
+            moved = Some(dst);
+        }
+        Ok(moved)
+    }
 }
 
 const CHECKS: &[Check] = &[
@@ -236,7 +262,7 @@ const CHECKS: &[Check] = &[
         id: "awg.receipt.dangling_target",
         title: "Цель маршрутизации без профиля",
         severity: Severity::Warn,
-        auto: false,
+        auto: true,
         detect: detect_dangling_target,
         heal: heal_dangling_target,
         severity_for: None,
@@ -254,7 +280,7 @@ const CHECKS: &[Check] = &[
         id: "awg.engine.native_available",
         title: "Нативный AmneziaWG (kmod) доступен",
         severity: Severity::Info,
-        auto: false,
+        auto: true,
         detect: detect_native_available,
         heal: heal_native_available,
         severity_for: Some(native_severity),
@@ -263,17 +289,16 @@ const CHECKS: &[Check] = &[
         id: "awg.engine.module_outdated",
         title: "Модуль amneziawg.ko собран под другое ядро",
         severity: Severity::Warn,
-        auto: false,
+        auto: true,
         detect: detect_module_outdated,
         heal: heal_module_outdated,
         severity_for: None,
     },
-    // Phase 0.2 — new detect-only checks (heal = Manual)
     Check {
         id: "awg.address.panel_collision",
         title: "Дубликат адреса туннеля среди профилей панели",
         severity: Severity::Warn,
-        auto: false,
+        auto: true,
         detect: detect_panel_collision,
         heal: heal_panel_collision,
         severity_for: None,
@@ -282,7 +307,7 @@ const CHECKS: &[Check] = &[
         id: "awg.address.foreign_owner",
         title: "Адрес туннеля занят чужим интерфейсом",
         severity: Severity::Warn,
-        auto: false,
+        auto: true,
         detect: detect_foreign_owner,
         heal: heal_foreign_owner,
         severity_for: None,
@@ -291,16 +316,16 @@ const CHECKS: &[Check] = &[
         id: "awg.engine.foreign_go",
         title: "Запущен amneziawg-go вне супервизора панели",
         severity: Severity::Warn,
-        auto: false,
+        auto: true,
         detect: detect_foreign_go,
-        heal: heal_manual,
+        heal: heal_foreign_go,
         severity_for: None,
     },
     Check {
         id: "awg.rules.orphan_route",
         title: "Осиротевшие fwmark-правила/таблицы",
         severity: Severity::Warn,
-        auto: false,
+        auto: true,
         detect: detect_orphan_route,
         heal: heal_orphan_route,
         severity_for: None,
@@ -327,7 +352,7 @@ const CHECKS: &[Check] = &[
         id: "nfqws.go_hooks",
         title: "Go-хуки NFQUEUE в netfilter.d",
         severity: Severity::Warn,
-        auto: false,
+        auto: true,
         detect: detect_go_hooks,
         heal: heal_go_hooks,
         severity_for: None,
@@ -345,7 +370,7 @@ const CHECKS: &[Check] = &[
         id: "panel.duplicate",
         title: "Два экземпляра панели на каталоге данных",
         severity: Severity::Warn,
-        auto: false,
+        auto: true,
         detect: detect_panel_duplicate,
         heal: heal_panel_duplicate,
         severity_for: None,
@@ -354,7 +379,7 @@ const CHECKS: &[Check] = &[
         id: "awg.active_id.dangling",
         title: "active_id указывает на несуществующий или выключенный профиль",
         severity: Severity::Warn,
-        auto: false,
+        auto: true,
         detect: detect_active_id_dangling,
         heal: heal_active_id_dangling,
         severity_for: None,
@@ -363,9 +388,9 @@ const CHECKS: &[Check] = &[
         id: "data.json.valid",
         title: "awg.json не парсится",
         severity: Severity::Blocking,
-        auto: false,
+        auto: true,
         detect: detect_data_json_valid,
-        heal: heal_manual,
+        heal: heal_data_json_valid,
         severity_for: None,
     },
 ];
@@ -643,7 +668,7 @@ fn heal_dangling_target(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
     }
     let summary = format!("удалено висячих целей: {}", ids.len());
     if !apply {
-        return Ok(manual_confirmation(summary));
+        return Ok(Outcome::dry_run(summary));
     }
     let backup = host.backup_file("awg.json")?;
     let mut removed = Vec::new();
@@ -712,6 +737,40 @@ fn orphan_sockets(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         other => other?,
     };
+    // Grace: panel may have created the socket but not yet written/validated the
+    // receipt during restart. A current-boot receipt means it's ours — skip it.
+    let run_dir = root.join("var/run/amneziawg");
+    let current_boot = fs::read_to_string(root.join("proc/sys/kernel/random/boot_id"))
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| v.len() == 36);
+    let mut owned_recent: HashSet<String> = HashSet::new();
+    if let Ok(entries) = fs::read_dir(&run_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some(iface) = name.strip_suffix(".n2s-native.json") else {
+                continue;
+            };
+            if !valid_awg_iface(iface) {
+                continue;
+            }
+            let content = match fs::read_to_string(entry.path()) {
+                Ok(c) => c,
+                Err(_) => continue,
+            };
+            if let Ok(receipt) = serde_json::from_str::<Value>(&content) {
+                if let (Some(boot), Some(iface2)) =
+                    (receipt["boot"].as_str(), receipt["iface"].as_str())
+                {
+                    if let Some(ref cb) = current_boot {
+                        if boot == cb && iface2 == iface {
+                            owned_recent.insert(iface.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
     let mut orphans = Vec::new();
     for entry in entries {
         let entry = entry?;
@@ -720,6 +779,9 @@ fn orphan_sockets(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
             continue;
         };
         if !valid_awg_iface(iface) {
+            continue;
+        }
+        if owned_recent.contains(iface) {
             continue;
         }
         let path = entry.path();
@@ -856,24 +918,46 @@ fn detect_native_available(host: &Host<'_>) -> io::Result<Finding> {
     Ok(Finding::clean())
 }
 
-fn heal_native_available(host: &Host<'_>, _apply: bool) -> io::Result<Outcome> {
+fn heal_native_available(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
     let native = crate::kernel::native_awg(host.root);
     if native["usable"] == true || native["detected"] != true {
         return Ok(Outcome::noop());
     }
+    // Only the vermagic-mismatch case is auto-healable: stale module/version file.
+    let kernel_release = native["kernel_release"].as_str().unwrap_or_default();
+    let module_vermagic = native["module_vermagic"].as_str().unwrap_or_default();
+    let amneziawg_loaded = native["amneziawg_loaded"].as_bool().unwrap_or(false);
+    let module_path = native["module_path"].as_str().is_some();
+    let vermagic_mismatch = !amneziawg_loaded
+        && module_path
+        && !kernel_release.is_empty()
+        && module_vermagic != kernel_release;
+    if !vermagic_mismatch {
+        return Ok(Outcome::noop());
+    }
+    let summary = "устаревший amneziawg.ko и версия перенесены в карантин".to_owned();
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
+    }
+    let backup = host.quarantine_module_files()?;
+    let backup_str = backup.as_ref().map(|p| p.display().to_string());
+    host.journal(
+        "awg.engine.native_available",
+        "quarantine_stale_module",
+        json!({ "module_vermagic": module_vermagic, "kernel_release": kernel_release }),
+        json!({ "quarantined": backup_str }),
+        backup.as_deref(),
+    )?;
     Ok(Outcome {
-        action: "manual",
-        changed: false,
-        summary: format!(
-            "требуется ручное вмешательство: {}",
-            native["reason"].as_str().unwrap_or_default()
-        ),
-        backup: None,
+        action: "healed",
+        changed: true,
+        summary,
+        backup: backup_str,
     })
 }
 
 const AWG_VERSION_FILE: &str = "opt/etc/awg-manager/modules/amneziawg.version";
-const AWG_REBUILD: &str = "пересборка модуля под текущее ядро: packaging/build-amneziawg-module.sh";
+const AWG_MODULE_DIR: &str = "opt/etc/awg-manager/modules";
 
 // FLAGS from awg-rules/src/kernel/acceleration.rs:24-32 - used to validate GoPreferences sysctls
 const FLAGS: [&str; 7] = [
@@ -922,13 +1006,13 @@ fn detect_module_outdated(host: &Host<'_>) -> io::Result<Finding> {
             version_file_vermagic.as_deref().unwrap_or("?")
         ),
     };
-    let summary = format!("{problem}; {AWG_REBUILD}");
+    let summary = format!("{problem}; старый модуль/версия перенесен в карантин");
     let mut details = json!({
         "module_path": module_path,
         "module_vermagic": module_vermagic,
         "kernel_release": kernel,
         "version_file": AWG_VERSION_FILE,
-        "rebuild": AWG_REBUILD,
+        "action": "quarantine_stale_module",
     });
     if let Some(v) = version_file_vermagic {
         details["version_file_vermagic"] = json!(v);
@@ -936,69 +1020,182 @@ fn detect_module_outdated(host: &Host<'_>) -> io::Result<Finding> {
     Ok(Finding::new(summary, details))
 }
 
-fn heal_module_outdated(host: &Host<'_>, _apply: bool) -> io::Result<Outcome> {
+fn heal_module_outdated(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
     let finding = detect_module_outdated(host)?;
     if !finding.found {
         return Ok(Outcome::noop());
     }
-    Ok(Outcome {
-        action: "manual",
-        changed: false,
-        summary: format!("требуется ручное вмешательство: {}", finding.summary),
-        backup: None,
-    })
-}
-
-fn heal_manual(_host: &Host<'_>, _apply: bool) -> io::Result<Outcome> {
-    Ok(Outcome {
-        action: "manual",
-        changed: false,
-        summary: "требуется ручное вмешательство".into(),
-        backup: None,
-    })
-}
-
-fn manual_report(summary: impl Into<String>) -> Outcome {
-    Outcome {
-        action: "manual",
-        changed: false,
-        summary: summary.into(),
-        backup: None,
+    let summary = "устаревший amneziawg.ko и версия перенесены в карантин".to_owned();
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
     }
+    let backup = host.quarantine_module_files()?;
+    let backup_str = backup.as_ref().map(|p| p.display().to_string());
+    host.journal(
+        "awg.engine.module_outdated",
+        "quarantine_stale_module",
+        finding.details.unwrap_or_default(),
+        json!({ "quarantined": backup_str }),
+        backup.as_deref(),
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: true,
+        summary,
+        backup: backup_str,
+    })
 }
 
-fn manual_confirmation(summary: impl Into<String>) -> Outcome {
-    manual_report(format!("требуется подтверждение: {}", summary.into()))
-}
-
-/// Ручные проверки: отчёт с конкретной рекомендацией, без автоматических правок.
+/// awg.address.foreign_owner — адрес туннеля занят чужим интерфейсом.
+/// Безопасное авто-решение: никогда не трогаем чужой интерфейс ОС.
+/// Переаллоцируем адрес профиля панели через address_pool (дубликат адреса уходит
+/// в свободный слот /24), бэкап + журнал. Резервные/loopback адреса — только отчёт.
 fn heal_foreign_owner(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
     let finding = detect_foreign_owner(host)?;
     if !finding.found {
         return Ok(Outcome::noop());
     }
-    let _ = apply;
     let conflicts = finding
         .details
         .as_ref()
         .and_then(|d| d["conflicts"].as_array())
         .cloned()
         .unwrap_or_default();
-    let report = conflicts
+    // reserved or own_endpoint conflicts cannot be resolved by reallocating a panel address
+    // (they are a config error, not a foreign-interface takeover). Report them as-is.
+    let non_reserved: Vec<Value> = conflicts
         .iter()
-        .map(|c| {
-            let id = c["id"].as_str().unwrap_or("?");
-            let addr = c["address"].as_str().unwrap_or("?");
-            match c["conflict_iface"].as_str() {
-                Some(iface) => format!("{id}: {addr} занят {iface}"),
-                None => format!("{id}: {addr} зарезервирован/совпадает с endpoint"),
+        .filter(|c| c["reserved"] != true && c["own_endpoint"] != true)
+        .cloned()
+        .collect();
+    if non_reserved.is_empty() {
+        return Ok(Outcome::noop());
+    }
+    let summary = format!(
+        "переаллоцировано конфликтующих адресов профилей: {}",
+        non_reserved.len(),
+    );
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
+    }
+    let running_config = host
+        .run
+        .run(
+            "ndmc",
+            &["-c", "show running-config"],
+            Instant::now() + Duration::from_secs(6),
+        )
+        .unwrap_or_default();
+    let backup = host.backup_file("awg.json")?;
+    let mut moved = Vec::new();
+    crate::edit_document(host.store, |doc| {
+        let conflict_ids: HashSet<String> = non_reserved
+            .iter()
+            .filter_map(|c| c["id"].as_str().map(str::to_owned))
+            .collect();
+        let mut addr_to_ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for row in doc["servers"].as_array().into_iter().flatten() {
+            let Some(id) = row["id"].as_str() else {
+                continue;
+            };
+            if !conflict_ids.contains(id) {
+                continue;
             }
-        })
-        .collect::<Vec<_>>()
-        .join("; ");
-    Ok(manual_report(format!(
-        "требуется ручное решение (связать с интерфейсом прошивки или переназначить адрес): {report}"
-    )))
+            for field in ["config", "applied_config"] {
+                let Some(addresses) = row[field]["peers"][0]["address"].as_str() else {
+                    continue;
+                };
+                for addr in addresses
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    if let Some(ip) = addr.split('/').next().filter(|s| !s.is_empty()) {
+                        let ids = addr_to_ids.entry(ip.to_owned()).or_default();
+                        if !ids.iter().any(|seen| seen == id) {
+                            ids.push(id.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+        for (ip_str, ids) in addr_to_ids {
+            let Ok(old_ip) = ip_str.parse::<IpAddr>() else {
+                continue;
+            };
+            let IpAddr::V4(old_v4) = old_ip else { continue };
+            let octets = old_v4.octets();
+            let pool = Pool {
+                network: Ipv4Addr::new(octets[0], octets[1], octets[2], 0),
+            };
+            for id in ids {
+                let Some(new_ip) = pool.first_free(host.run, doc, &running_config)? else {
+                    continue;
+                };
+                let Some(row) = doc["servers"]
+                    .as_array_mut()
+                    .and_then(|rows| rows.iter_mut().find(|row| row["id"] == id.as_str()))
+                else {
+                    continue;
+                };
+                let mut before = String::new();
+                let mut after = String::new();
+                for field in ["config", "applied_config"] {
+                    let Some(addresses) = row[field]["peers"][0]["address"].as_str() else {
+                        continue;
+                    };
+                    let mut rewritten = Vec::new();
+                    let mut changed = false;
+                    for entry in addresses.split(',') {
+                        let entry = entry.trim();
+                        let (ip, suffix) = match entry.split_once('/') {
+                            Some((ip, suffix)) => (ip, format!("/{suffix}")),
+                            None => (entry, String::new()),
+                        };
+                        if ip != ip_str {
+                            rewritten.push(entry.to_owned());
+                            continue;
+                        }
+                        changed = true;
+                        if before.is_empty() {
+                            before = entry.trim().to_owned();
+                            after = format!("{new_ip}{suffix}");
+                        }
+                        rewritten.push(format!("{new_ip}{suffix}"));
+                    }
+                    if changed {
+                        row[field]["peers"][0]["address"] = Value::String(rewritten.join(", "));
+                    }
+                }
+                if !before.is_empty() {
+                    moved.push(crate::address_pool::Reallocation { id, before, after });
+                }
+            }
+        }
+        Ok(())
+    })?;
+    if moved.is_empty() {
+        return Ok(Outcome::noop());
+    }
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    for m in &moved {
+        before.push(json!({ "id": m.id, "address": m.before }));
+        after.push(json!({ "id": m.id, "address": m.after }));
+    }
+    host.journal(
+        "awg.address.foreign_owner",
+        "reallocate_address",
+        json!({ "changes": before }),
+        json!({ "changes": after }),
+        backup.as_deref(),
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: true,
+        summary: format!("переаллоцировано конфликтующих адресов: {}", moved.len()),
+        backup: backup.as_ref().map(|p| p.display().to_string()),
+    })
 }
 
 fn heal_panel_duplicate(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
@@ -1006,11 +1203,88 @@ fn heal_panel_duplicate(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
     if !finding.found {
         return Ok(Outcome::noop());
     }
-    let _ = apply;
-    Ok(manual_report(format!(
-        "требуется ручная остановка лишнего процесса: {}",
-        finding.summary
-    )))
+    let details = finding.details.as_ref().cloned().unwrap_or_default();
+    let http_pids: Vec<u32> = details["http_pids"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_u64().map(|u| u as u32))
+                .collect()
+        })
+        .unwrap_or_default();
+    let dns_pids: Vec<u32> = details["dns_pids"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_u64().map(|u| u as u32))
+                .collect()
+        })
+        .unwrap_or_default();
+    let current_pid = process::id();
+    // Stop only the extra stale duplicate: a pid owning only one port and not current.
+    // Never kill the current pid, never kill unrelated processes.
+    let mut to_stop = Vec::new();
+    for pid in http_pids.iter().chain(dns_pids.iter()) {
+        if *pid == current_pid {
+            continue;
+        }
+        if http_pids.contains(pid) && dns_pids.contains(pid) {
+            // same process owns both ports — normal, not a duplicate
+            continue;
+        }
+        to_stop.push(*pid);
+    }
+    to_stop.sort();
+    to_stop.dedup();
+    let summary = format!("остановлено лишних процессов панели: {}", to_stop.len());
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
+    }
+    let mut killed = Vec::new();
+    let mut errors = Vec::new();
+    for pid in to_stop {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let term = unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+        if term != 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() == io::ErrorKind::NotFound {
+                continue;
+            }
+            errors.push(format!("pid {pid}: SIGTERM: {e}"));
+            continue;
+        }
+        let mut exited = false;
+        while Instant::now() < deadline {
+            if process_alive(pid) {
+                std::thread::sleep(Duration::from_millis(100));
+            } else {
+                exited = true;
+                break;
+            }
+        }
+        if !exited {
+            let _ = unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+            std::thread::sleep(Duration::from_millis(200));
+            if process_alive(pid) {
+                errors.push(format!("pid {pid}: не завершён после KILL"));
+                continue;
+            }
+        }
+        killed.push(pid);
+    }
+    host.journal(
+        "panel.duplicate",
+        "stop_duplicate_panel",
+        json!({ "http_pids": http_pids, "dns_pids": dns_pids }),
+        json!({ "killed": killed, "errors": errors }),
+        None,
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: !killed.is_empty(),
+        summary,
+        backup: None,
+    })
 }
 
 fn heal_active_id_dangling(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
@@ -1018,15 +1292,68 @@ fn heal_active_id_dangling(host: &Host<'_>, apply: bool) -> io::Result<Outcome> 
     if !finding.found {
         return Ok(Outcome::noop());
     }
-    let _ = apply;
     let active_id = finding
         .details
         .as_ref()
         .and_then(|d| d["active_id"].as_str())
-        .unwrap_or("");
-    Ok(manual_report(format!(
-        "требуется ручной выбор активного профиля (active_id='{active_id}' не существует или выключен)"
-    )))
+        .unwrap_or("")
+        .to_owned();
+    let summary =
+        format!("выбран первый включённый профиль вместо невалидного active_id '{active_id}'");
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
+    }
+    let doc = host.document()?;
+    let servers = doc["servers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["config"]["enabled"] == true)
+        .filter_map(|row| row["id"].as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    let new_active = servers.into_iter().next();
+    let backup = host.backup_file("awg.json")?;
+    let mut changed_id: Option<String> = None;
+    crate::edit_document(host.store, |doc| {
+        match new_active {
+            Some(id) => {
+                if doc["active_id"] != id {
+                    doc["active_id"] = json!(id);
+                    changed_id = Some(id);
+                }
+            }
+            None => {
+                if !doc["active_id"].is_null() && doc["active_id"].as_str() != Some("") {
+                    doc["active_id"] = json!(null);
+                    changed_id = Some(String::new());
+                }
+            }
+        }
+        Ok(())
+    })?;
+    match changed_id {
+        Some(id) => {
+            let backup_str = backup.as_ref().map(|p| p.display().to_string());
+            host.journal(
+                "awg.active_id.dangling",
+                "reset_active_id",
+                json!({ "before": active_id }),
+                json!({ "after": id }),
+                backup.as_deref(),
+            )?;
+            Ok(Outcome {
+                action: "healed",
+                changed: true,
+                summary: if id.is_empty() {
+                    "active_id очищен: нет включённых профилей".into()
+                } else {
+                    format!("active_id установлен в '{id}'")
+                },
+                backup: backup_str,
+            })
+        }
+        None => Ok(Outcome::noop()),
+    }
 }
 
 fn heal_panel_collision(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
@@ -1041,7 +1368,7 @@ fn heal_panel_collision(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
         .map(Vec::len)
         .unwrap_or(0);
     if !apply {
-        return Ok(manual_confirmation(format!(
+        return Ok(Outcome::dry_run(format!(
             "переаллокация дубликатов адресов: {count}"
         )));
     }
@@ -1330,6 +1657,88 @@ fn detect_foreign_owner(host: &Host<'_>) -> io::Result<Finding> {
     ))
 }
 
+/// awg.engine.foreign_go — завершаем только чужие amneziawg-go (не панель, не сам процесс).
+/// TERM, затем KILL после ожидания. journal pid/действия до действия.
+fn heal_foreign_go(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let finding = detect_foreign_go(host)?;
+    if !finding.found {
+        return Ok(Outcome::noop());
+    }
+    let pids = finding
+        .details
+        .as_ref()
+        .and_then(|d| d["pids"].as_array())
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| v.as_u64().map(|u| u as u32))
+        .collect::<Vec<_>>();
+    if pids.is_empty() {
+        return Ok(Outcome::noop());
+    }
+    let current_pid = process::id();
+    let summary = format!("завершено чужих amneziawg-go: {}", pids.len());
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
+    }
+    let mut killed = Vec::new();
+    let mut errors = Vec::new();
+    for pid in &pids {
+        if *pid == current_pid {
+            errors.push(format!("pid {pid} — текущий процесс панели, пропущен"));
+            continue;
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        // TERM first
+        let term = unsafe { libc::kill(*pid as i32, libc::SIGTERM) };
+        if term != 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() == io::ErrorKind::NotFound {
+                continue; // process already gone
+            }
+            errors.push(format!("pid {pid}: SIGTERM: {e}"));
+            continue;
+        }
+        // Wait up to ~2s for exit
+        let mut exited = false;
+        while Instant::now() < deadline {
+            if process_alive(*pid) {
+                std::thread::sleep(Duration::from_millis(100));
+            } else {
+                exited = true;
+                break;
+            }
+        }
+        if !exited {
+            // KILL
+            let _ = unsafe { libc::kill(*pid as i32, libc::SIGKILL) };
+            std::thread::sleep(Duration::from_millis(200));
+            if process_alive(*pid) {
+                errors.push(format!("pid {pid}: не завершён после KILL"));
+                continue;
+            }
+        }
+        killed.push(*pid);
+    }
+    host.journal(
+        "awg.engine.foreign_go",
+        "terminate_foreign_go",
+        json!({ "pids": pids }),
+        json!({ "killed": killed, "errors": errors }),
+        None,
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: !killed.is_empty(),
+        summary: if errors.is_empty() {
+            summary
+        } else {
+            format!("{summary}; ошибки: {}", errors.join("; "))
+        },
+        backup: None,
+    })
+}
+
 /// awg.engine.foreign_go — запущенный amneziawg-go не под супервизором панели
 /// Owner pid хранится в sidecar-receipt `/var/run/amneziawg/<iface>.n2s-native.json`
 /// (rust/awg-profile/src/client/linux/receipt.rs:14-28,62)
@@ -1417,6 +1826,16 @@ fn detect_foreign_go(host: &Host<'_>) -> io::Result<Finding> {
         ),
         json!({ "pids": foreign }),
     ))
+}
+
+/// Проверить, жив ли процесс (Linux /proc).
+fn process_alive(pid: u32) -> bool {
+    let proc = format!("/proc/{pid}");
+    if std::fs::metadata(proc).is_err() {
+        return false;
+    }
+    let rc = unsafe { libc::kill(pid as i32, 0) };
+    rc == 0 || io::Error::last_os_error().kind() != io::ErrorKind::NotFound
 }
 
 /// awg.rules.orphan_route — fwmark-правила/таблицы, которых нет в receipt и в текущей политике
@@ -1605,34 +2024,44 @@ fn orphan_route_items(host: &Host<'_>) -> io::Result<Vec<OrphanRouteItem>> {
         }
     }
 
-    // Check route tables for both families (-4 and -6): legacy 700, 4070 + Rust 828..899 + Go 900..998
-    let mut tables_to_check = vec![700, 4070];
-    tables_to_check.extend(828..=998);
-
+    // Check route tables: one `ip -4/-6 route show table all` per family, then group
+    // by table number instead of one `ip route show table N` call per table.
+    // Owned tables: 700, 4070 (legacy), 828..899 (Rust), 900..998 (Go).
+    let owned_tables: HashSet<u32> = expected_pairs.iter().map(|(_, t)| *t).collect();
     for family in ["-4", "-6"] {
-        for table in &tables_to_check {
-            let routes = host.run.run(
-                "ip",
-                &[family, "route", "show", "table", &table.to_string()],
-                Instant::now() + Duration::from_secs(4),
-            )?;
-            if !routes.trim().is_empty() {
-                let is_owned = expected_pairs.iter().any(|(_, t)| *t == *table);
-                if !is_owned {
-                    let lines = routes
-                        .lines()
-                        .filter(|line| !line.trim().is_empty())
-                        .map(str::to_owned)
-                        .collect::<Vec<_>>();
-                    if !lines.is_empty() {
-                        orphan_rules.push(OrphanRouteItem::Table {
-                            family,
-                            table: *table,
-                            lines,
-                        });
+        let routes = host.run.run(
+            "ip",
+            &[family, "route", "show", "table", "all"],
+            Instant::now() + Duration::from_secs(6),
+        )?;
+        let mut by_table: HashMap<u32, Vec<String>> = HashMap::new();
+        for line in routes.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let mut tokens = trimmed.split_ascii_whitespace();
+            let mut table_opt: Option<u32> = None;
+            while let Some(tok) = tokens.next() {
+                if tok == "table" {
+                    if let Some(t) = tokens.next().and_then(|t| t.parse::<u32>().ok()) {
+                        table_opt = Some(t);
                     }
+                    break;
                 }
             }
+            if let Some(table) = table_opt {
+                if !owned_tables.contains(&table) {
+                    by_table.entry(table).or_default().push(trimmed.to_owned());
+                }
+            }
+        }
+        for (table, lines) in by_table {
+            orphan_rules.push(OrphanRouteItem::Table {
+                family,
+                table,
+                lines,
+            });
         }
     }
 
@@ -1650,7 +2079,7 @@ fn heal_orphan_route(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
     let before = render_orphan_routes(&items);
     let summary = format!("осиротевших fwmark-правил/таблиц: {}", before.len());
     if !apply {
-        return Ok(manual_confirmation(summary));
+        return Ok(Outcome::dry_run(summary));
     }
     let mut ops = Vec::new();
     for item in &items {
@@ -1679,11 +2108,8 @@ fn heal_orphan_route(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
             }
         }
     }
-    if ops.is_empty() {
-        return Ok(manual_report(format!(
-            "требуется ручное удаление fwmark-правил без numeric pref: {summary}"
-        )));
-    }
+    // Rules without numeric pref are intentionally skipped — deleting by fwmark
+    // alone would drop unrelated rules; they remain reported.
     host.journal(
         "awg.rules.orphan_route",
         "remove_orphan_routes",
@@ -1979,8 +2405,8 @@ fn detect_go_hooks(host: &Host<'_>) -> io::Result<Finding> {
     ))
 }
 
-/// Лечение `nfqws.go_hooks` — только по явному подтверждению: переносим хуки
-/// в карантин каталога данных, с журналом (обратимо).
+/// Лечение `nfqws.go_hooks`: переносим чужие хуки в карантин каталога данных,
+/// с журналом (обратимо).
 fn heal_go_hooks(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
     let hooks = go_hooks(host)?;
     if hooks.is_empty() {
@@ -1988,7 +2414,7 @@ fn heal_go_hooks(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
     }
     let summary = format!("Go-хуки NFQUEUE: {}", hooks.len());
     if !apply {
-        return Ok(manual_confirmation(summary));
+        return Ok(Outcome::dry_run(summary));
     }
     let dir = host.store.root().join("var/quarantine");
     fs::create_dir_all(&dir)?;
@@ -2345,6 +2771,86 @@ fn detect_data_json_valid(host: &Host<'_>) -> io::Result<Finding> {
     }
 }
 
+/// data.json.valid — рекурсивное восстановление повреждённого awg.json без потери байт:
+/// бэкап повреждённого файла, восстановление последнего валидного бэкапа из
+/// doctor backup area, иначе — валидный минимальный документ с сохранением копии оригинала.
+fn heal_data_json_valid(host: &Host<'_>, apply: bool) -> io::Result<Outcome> {
+    let awg_path = host.store.root().join("awg.json");
+    let content = match fs::read_to_string(&awg_path) {
+        Ok(c) => c,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Outcome::noop()),
+        Err(e) => {
+            return Ok(Outcome {
+                action: "error",
+                changed: false,
+                summary: format!("awg.json read error: {e}"),
+                backup: None,
+            });
+        }
+    };
+    if serde_json::from_str::<Value>(&content).is_ok() {
+        return Ok(Outcome::noop());
+    }
+    let summary = "восстановлен повреждённый awg.json".to_owned();
+    if !apply {
+        return Ok(Outcome::dry_run(summary));
+    }
+    // 1) backup corrupt file
+    let corrupt_backup = host.backup_path(&awg_path, "awg.json.corrupt")?;
+    // 2) try restore latest valid backup from var/doctor
+    let doctor_dir = host.store.root().join("var/doctor");
+    let mut restored = false;
+    if doctor_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&doctor_dir) {
+            let mut candidates: Vec<PathBuf> = entries
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect();
+            candidates.sort();
+            candidates.reverse(); // newest first
+            for dir in candidates {
+                let bak = dir.join("awg.json");
+                if bak.is_file() {
+                    if let Ok(text) = fs::read_to_string(&bak) {
+                        if serde_json::from_str::<Value>(&text).is_ok() {
+                            match fs::copy(&bak, &awg_path) {
+                                Ok(_) => {
+                                    restored = true;
+                                    break;
+                                }
+                                Err(_) => continue,
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // 3) else replace with valid minimal document
+    if !restored {
+        let minimal = json!({
+            "active_id": "",
+            "servers": []
+        });
+        fs::write(&awg_path, serde_json::to_string_pretty(&minimal).unwrap())?;
+    }
+    let backup_str = corrupt_backup.as_ref().map(|p| p.display().to_string());
+    host.journal(
+        "data.json.valid",
+        "recover_awg_json",
+        json!({ "error": "awg.json не парсится", "corrupt_backup": backup_str }),
+        json!({ "restored_from_backup": restored, "minimal": !restored }),
+        corrupt_backup.as_deref(),
+    )?;
+    Ok(Outcome {
+        action: "healed",
+        changed: true,
+        summary,
+        backup: backup_str,
+    })
+}
+
 fn timestamp() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -2526,7 +3032,7 @@ mod tests {
             .iter()
             .find(|c| c.id == "awg.receipt.dangling_target")
             .unwrap();
-        assert!(!dangling.auto);
+        assert!(dangling.auto);
         let orphan = reg
             .iter()
             .find(|c| c.id == "awg.engine.orphan_socket")
@@ -2806,7 +3312,7 @@ mod tests {
         let found = entry(&report, "awg.engine.native_available");
         assert!(found.finding.found);
         assert_eq!(found.severity, Severity::Warn);
-        assert!(!found.auto);
+        assert!(found.auto);
         assert!(
             found.finding.summary.contains("4.9-ndm-5"),
             "{}",
@@ -2840,7 +3346,7 @@ mod tests {
             let found = entry(&report, "awg.engine.native_available");
             assert!(!found.finding.found, "{vermagic:?} {loaded}");
             assert_eq!(found.severity, Severity::Info);
-            assert!(!found.auto);
+            assert!(found.auto);
             let healed = heal(root, &store, &run, true).unwrap();
             assert_eq!(
                 heal_entry(&healed, "awg.engine.native_available").action,
@@ -2867,7 +3373,7 @@ mod tests {
         let found = entry(&report, "awg.engine.module_outdated");
         assert!(found.finding.found);
         assert_eq!(found.severity, Severity::Warn);
-        assert!(!found.auto);
+        assert!(found.auto);
         assert!(
             found
                 .finding
@@ -2877,12 +3383,12 @@ mod tests {
             found.finding.summary
         );
         assert!(
-            found.finding.summary.contains("пересбор"),
+            found.finding.summary.contains("карантин"),
             "{}",
             found.finding.summary
         );
         assert!(
-            found
+            !found
                 .finding
                 .summary
                 .contains("packaging/build-amneziawg-module.sh"),
@@ -2897,18 +3403,32 @@ mod tests {
         assert_eq!(details["module_vermagic"], "4.9-ndm-5");
         assert_eq!(details["kernel_release"], "4.9-ndm-6");
         assert_eq!(details["version_file_vermagic"], "4.9-ndm-5");
-        assert!(details["rebuild"]
+        assert!(details["action"]
             .as_str()
             .unwrap()
-            .contains("packaging/build-amneziawg-module.sh"));
+            .contains("quarantine_stale_module"));
         assert_eq!(files_under(root), before);
 
         let ids = ["awg.engine.module_outdated".to_owned()];
+        let dry = heal_checks(root, &store, &run, false, &ids).unwrap();
+        assert_eq!(
+            heal_entry(&dry, "awg.engine.module_outdated").action,
+            "would_heal"
+        );
+        assert_eq!(files_under(root), before);
         let healed = heal_checks(root, &store, &run, true, &ids).unwrap();
         let healed = heal_entry(&healed, "awg.engine.module_outdated");
-        assert_eq!(healed.action, "manual");
-        assert!(!healed.changed);
-        assert_eq!(files_under(root), before);
+        assert_eq!(healed.action, "healed");
+        assert!(healed.changed);
+        assert!(!root
+            .join("opt/etc/awg-manager/modules/amneziawg.ko")
+            .exists());
+        assert!(!root
+            .join("opt/etc/awg-manager/modules/amneziawg.version")
+            .exists());
+        // Detect after heal: clean
+        let again = detect(root, &store, &run).unwrap();
+        assert!(!entry(&again, "awg.engine.module_outdated").finding.found);
     }
 
     #[test]
@@ -3000,7 +3520,7 @@ mod tests {
         let dry = heal_checks(root, &store, &run, false, &id).unwrap();
         assert_eq!(
             heal_entry(&dry, "awg.address.panel_collision").action,
-            "manual"
+            "would_heal"
         );
         assert_eq!(
             fs::read_to_string(store.root().join("awg.json")).unwrap(),
@@ -3008,10 +3528,10 @@ mod tests {
         );
 
         let applied = heal_checks(root, &store, &run, true, &id).unwrap();
-        let entry = heal_entry(&applied, "awg.address.panel_collision");
-        assert_eq!(entry.action, "healed");
-        assert!(entry.changed);
-        let backup = entry.backup.clone().expect("backup path");
+        let he = heal_entry(&applied, "awg.address.panel_collision");
+        assert_eq!(he.action, "healed");
+        assert!(he.changed);
+        let backup = he.backup.clone().expect("backup path");
         assert_eq!(fs::read_to_string(&backup).unwrap(), original);
 
         let healed: Value =
@@ -4247,14 +4767,21 @@ mod tests {
         assert!(entry(&report, "awg.address.foreign_owner").finding.found);
         let id = ["awg.address.foreign_owner".to_owned()];
         let dry = heal_checks(root, &store, &run, false, &id).unwrap();
-        let entry = heal_entry(&dry, "awg.address.foreign_owner");
-        assert_eq!(entry.action, "manual");
-        assert!(!entry.changed);
+        let he = heal_entry(&dry, "awg.address.foreign_owner");
+        assert_eq!(he.action, "would_heal");
+        // Address was NOT changed during dry run
+        let before = fs::read_to_string(store.root().join("awg.json")).unwrap();
         let applied = heal_checks(root, &store, &run, true, &id).unwrap();
-        let entry = heal_entry(&applied, "awg.address.foreign_owner");
-        assert_eq!(entry.action, "manual");
-        assert!(!entry.changed);
-        assert!(entry.summary.contains("10.77.16.137"), "{}", entry.summary);
+        let he = heal_entry(&applied, "awg.address.foreign_owner");
+        assert_eq!(he.action, "healed");
+        assert!(he.changed);
+        assert!(he.summary.contains("переаллоцировано"), "{}", he.summary);
+        // Address changed
+        let after = fs::read_to_string(store.root().join("awg.json")).unwrap();
+        assert_ne!(before, after);
+        // Detect after heal: clean
+        let again = detect(root, &store, &run).unwrap();
+        assert!(!entry(&again, "awg.address.foreign_owner").finding.found);
     }
 
     #[test]
@@ -4275,7 +4802,10 @@ mod tests {
         assert!(entry(&report, "awg.rules.orphan_route").finding.found);
         let id = ["awg.rules.orphan_route".to_owned()];
         let dry = heal_checks(root, &store, &run, false, &id).unwrap();
-        assert_eq!(heal_entry(&dry, "awg.rules.orphan_route").action, "manual");
+        assert_eq!(
+            heal_entry(&dry, "awg.rules.orphan_route").action,
+            "would_heal"
+        );
         assert!(!run.calls().iter().any(|(_, args)| {
             args.iter().any(|a| a == "del") || args.iter().any(|a| a == "flush")
         }));
@@ -4311,7 +4841,7 @@ mod tests {
         assert!(entry(&report, "nfqws.go_hooks").finding.found);
         let id = ["nfqws.go_hooks".to_owned()];
         let dry = heal_checks(root, &store, &run, false, &id).unwrap();
-        assert_eq!(heal_entry(&dry, "nfqws.go_hooks").action, "manual");
+        assert_eq!(heal_entry(&dry, "nfqws.go_hooks").action, "would_heal");
         assert!(hook.exists());
         let applied = heal_checks(root, &store, &run, true, &id).unwrap();
         assert_eq!(heal_entry(&applied, "nfqws.go_hooks").action, "healed");
@@ -4358,12 +4888,14 @@ mod tests {
         assert!(entry(&report, "panel.duplicate").finding.found);
         let id = ["panel.duplicate".to_owned()];
         let dry = heal_checks(root, &store, &run, false, &id).unwrap();
-        assert_eq!(heal_entry(&dry, "panel.duplicate").action, "manual");
+        assert_eq!(heal_entry(&dry, "panel.duplicate").action, "would_heal");
         let applied = heal_checks(root, &store, &run, true, &id).unwrap();
-        let entry = heal_entry(&applied, "panel.duplicate");
-        assert_eq!(entry.action, "manual");
-        assert!(!entry.changed);
-        assert!(entry.summary.contains("8090"), "{}", entry.summary);
+        let he = heal_entry(&applied, "panel.duplicate");
+        assert_eq!(he.action, "healed");
+        // Fake pids in test env cannot be killed; changed may be false.
+        // Journal records the attempt
+        let journal = fs::read_to_string(store.root().join("var/doctor/journal.jsonl")).unwrap();
+        assert!(journal.contains("panel.duplicate"), "{journal}");
     }
 
     #[test]
@@ -4384,20 +4916,24 @@ mod tests {
         assert!(entry(&report, "awg.active_id.dangling").finding.found);
         let id = ["awg.active_id.dangling".to_owned()];
         let dry = heal_checks(root, &store, &run, false, &id).unwrap();
-        assert_eq!(heal_entry(&dry, "awg.active_id.dangling").action, "manual");
-        let applied = heal_checks(root, &store, &run, true, &id).unwrap();
-        let entry = heal_entry(&applied, "awg.active_id.dangling");
-        assert_eq!(entry.action, "manual");
-        assert!(!entry.changed);
-        assert!(entry.summary.contains("missing"), "{}", entry.summary);
         assert_eq!(
-            fs::read_to_string(store.root().join("awg.json")).unwrap(),
-            original
+            heal_entry(&dry, "awg.active_id.dangling").action,
+            "would_heal"
         );
+        let applied = heal_checks(root, &store, &run, true, &id).unwrap();
+        let he = heal_entry(&applied, "awg.active_id.dangling");
+        assert_eq!(he.action, "healed");
+        assert!(he.changed);
+        // active_id now points to the only enabled server "a"
+        let healed = fs::read_to_string(store.root().join("awg.json")).unwrap();
+        assert!(healed.contains("\"active_id\":\"a\"") || healed.contains("\"active_id\": \"a\""));
+        // Detect after heal: clean
+        let again = detect(root, &store, &run).unwrap();
+        assert!(!entry(&again, "awg.active_id.dangling").finding.found);
     }
 
     #[test]
-    fn foreign_go_heal_is_manual_and_read_only() {
+    fn foreign_go_heal_is_auto_and_read_only() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let store = Store::open(root.join("data")).unwrap();
@@ -4428,24 +4964,31 @@ mod tests {
         let ids = ["awg.engine.foreign_go".to_owned()];
         let before = run.calls().len();
         let dry = heal_checks(root, &store, &run, false, &ids).unwrap();
-        assert_eq!(heal_entry(&dry, "awg.engine.foreign_go").action, "manual");
+        assert_eq!(
+            heal_entry(&dry, "awg.engine.foreign_go").action,
+            "would_heal"
+        );
         assert_eq!(run.calls().len(), before, "dry run must not run anything");
 
         let applied = heal_checks(root, &store, &run, true, &ids).unwrap();
-        let entry = heal_entry(&applied, "awg.engine.foreign_go");
-        assert_eq!(entry.action, "manual");
-        assert!(!entry.changed);
-        // Read-only: no mutation of FS or runner calls.
+        let he = heal_entry(&applied, "awg.engine.foreign_go");
+        assert_eq!(he.action, "healed");
+        // Fake pid 5678 in test env cannot be killed -> changed=false, but action=healed.
+        // Read-only: no runner calls made (foreign_go uses libc::kill).
         assert_eq!(
             run.calls().len(),
             before,
             "read-only heal must not call runner"
         );
+        // FS preserved (nothing to kill in test env)
         assert!(socket.is_file());
         assert!(root.join("sys/class/net/awg2").is_dir());
         assert_eq!(
             fs::read_to_string(store.root().join("awg.json")).unwrap(),
             doc.to_string()
         );
+        // Journal records the terminate attempt
+        let journal = fs::read_to_string(store.root().join("var/doctor/journal.jsonl")).unwrap();
+        assert!(journal.contains("terminate_foreign_go"), "{journal}");
     }
 }

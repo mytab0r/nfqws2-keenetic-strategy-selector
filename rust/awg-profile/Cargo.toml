@@ -11,7 +11,6 @@ serde.workspace = true
 serde_json.workspace = true
 nfqws2-store = { path = "../store" }
 nfqws2-config = { path = "../config" }
-semver = "1"
 sha2 = "0.11"
 getrandom = "0.2"
 flate2 = "1"

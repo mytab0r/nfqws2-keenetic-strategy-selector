@@ -131,3 +131,39 @@ last_error) обновляется при старте/реконнекте; п�
 - Gate: `scripts/agent/check.sh --fast` перед коммитами, полный перед PR;
   сборка compact host + mipsel; evidence JSON; ручная проверка на роутере
   только после отдельной команды владельца.
+
+## 7. Контракт API и CLI (для параллельной реализации)
+
+`n2s-proxy`:
+- `n2s-proxy check --config <path>` — валидирует JSON, печатает
+  `{"ok":true,...}` или ошибку (без секретов), код 0/2.
+- `n2s-proxy run --config <path>` — слушает inbound из конфига, пишет
+  `<data>/proxy-state.json` (0600) атомарно: `{pid,updated_at,active_uri_id,
+  listen:{socks5,http,tproxy},connections:{...},last_error}`; по SIGHUP
+  перечитывает конфиг.
+- `--version` печатает `n2s-proxy <версия>`.
+Конфиг `<data>/proxy.json` (0600): `{version:1,inbound:{socks5,http,tproxy},
+connections:[{id,name,uri,enabled}],active}`; URI — канонический
+`vless://|trojan://|ss://|hy2://`. Секреты в state-файл не пишутся.
+
+Панель (JSON, все ответы маскируют секреты: `uri` содержит `***` вместо
+UUID/пароля/ключа, либо отдаётся `protocol/server/port/name`):
+- `GET /api/proxy/status` → `{installed,enabled,running,pid,active_id,
+  listen,connections_count,last_error}`.
+- `GET /api/proxy/connections` → `{connections:[{id,name,protocol,server,
+  port,active,enabled,status,last_error}],active_id}`.
+- `POST /api/proxy/connections {uri,name?}` → `{connection}` (400 при
+  невалидном URI); `PUT /api/proxy/connections/{id} {name?,enabled?}`;
+  `DELETE /api/proxy/connections/{id}`; `POST /api/proxy/active {id|null}`.
+- `POST /api/proxy/import {text}` — список URI/`base64` подписки →
+  `{added,skipped,errors:[...]}`.
+- `GET /api/proxy/subscriptions` → `{subscriptions:[{id,name,url_masked,
+  updated_at,count,error}]}`; `POST /api/proxy/subscriptions {url,name?}`;
+  `DELETE /api/proxy/subscriptions/{id}`; `POST
+  /api/proxy/subscriptions/{id}/refresh`.
+- `POST /api/proxy/apply` — перечитать конфиг/перезапустить процесс; любые
+  изменения CRUD применяются автоматически (без ручного apply).
+- `GET /api/modules` содержит модуль `id="proxy"`.
+
+UI: страница «Подключения» (`/connections`) — статус, список, добавление
+URI/подписки, активация, удаление, ошибки; навигация в SideNav.

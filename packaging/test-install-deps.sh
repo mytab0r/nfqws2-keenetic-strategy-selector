@@ -41,7 +41,7 @@ for virtual in iptables ip6tables; do
 done
 printf 'OpenWrt apk dependencies: passed\n'
 
-# deps.sh: explicit warning when amneziawg.ko was built for another kernel.
+# deps.sh: ensure_awg_engine удалена, ko_vermagic остаётся рабочей.
 deps_sh="$script_dir/compact/deps.sh"
 sh -n "$deps_sh"
 mkdir -p "$test_dir/deps" "$test_dir/awgbin"
@@ -56,19 +56,6 @@ export N2S_DEPS_LIB_ONLY
 . "$deps_sh"
 [ "$(ko_vermagic "$ko_prefixed")" = "4.9-ndm-5" ]
 [ "$(ko_vermagic "$ko_bare")" = "4.9-ndm-5" ]
-AWG_DIR="$test_dir/awgbin"
-N2S_AWG_KO="$ko_bare"
-N2S_UNAME_R=4.9-ndm-6
-out=$(ensure_awg_engine 2>&1)
-case "$out" in
-  *"amneziawg.ko vermagic 4.9-ndm-5 != kernel 4.9-ndm-6"*) ;;
-  *) echo "missing vermagic mismatch warning: $out" >&2; exit 1 ;;
-esac
-N2S_UNAME_R=4.9-ndm-5
-out=$(ensure_awg_engine 2>&1)
-case "$out" in
-  *warning*) echo "unexpected warning for matching vermagic: $out" >&2; exit 1 ;;
-esac
 # deps.sh больше не устанавливает amneziawg-go: единственный userspace AWG-движок
 # — awgtun-cli, доставляемый фидом nfqws2-strategy-awgtun. ensure_awg_engine
 # удалена; проверяем, что её нет в скрипте (иначе тест ниже молча пропустит удаление).

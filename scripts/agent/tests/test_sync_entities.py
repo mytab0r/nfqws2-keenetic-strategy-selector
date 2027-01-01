@@ -300,6 +300,26 @@ class SyncTests(unittest.TestCase):
     def test_require_project_without_env(self):
         self.assertNotEqual(se.main(["--require-project", "--project", ""]), 0)
 
+    def test_apply_ops_ignores_unwritable_state(self):
+        # STATE под обычным файлом → NotADirectoryError при mkdir. timeline() —
+        # лучшее-усилие: apply_ops не должен прерываться, все issue создаются.
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_spec(root)
+            ents = se.all_entities(root)
+            gh = FakeGh()
+            unwritable = Path(td) / "blocker"
+            unwritable.write_text("x", encoding="utf-8")
+            se.STATE = unwritable / "timeline"
+            try:
+                ops, _ = se.plan_ops(ents, gh.issues)
+                se.apply_ops(ops, gh, apply=True)
+            finally:
+                se.STATE = self._state
+            self.assertEqual(len(gh.issues), len(ents),
+                             "все сущности создались несмотря на неписаемое STATE")
+
 
 class GhCommandTest(unittest.TestCase):
     def test_close_only_does_not_call_edit_without_fields(self):

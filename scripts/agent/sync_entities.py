@@ -365,10 +365,13 @@ def timeline(event: dict, state_dir: Path | None = None, apply: bool = False) ->
     if not apply:
         return
     state_dir = state_dir or STATE
-    state_dir.mkdir(parents=True, exist_ok=True)
-    rec = {"ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **event}
-    with (state_dir / "timeline.jsonl").open("a", encoding="utf-8") as f:
-        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        rec = {"ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **event}
+        with (state_dir / "timeline.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except OSError as exc:
+        print(f"n2s timeline: cannot write state to {state_dir}: {exc}", file=sys.stderr)
 
 
 def apply_ops(ops: list[dict], gh: Gh, apply: bool, project: str = "") -> dict:

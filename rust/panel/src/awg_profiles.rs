@@ -838,33 +838,39 @@ pub async fn restore(state: &Shared) {
                 };
 
                 let pass = |input| {
-                    routes_kernel::retry_profiles(&s, std::time::Duration::from_secs(60), || {
-                        s.awg_runtime.recover_clients_with_named_reconnect_policy(
-                            &s.store,
-                            s.config.awg_wan_ifaces(),
-                            |proof| crate::engine::refresh_transport_bypass(&s, proof),
-                            (
-                                |change| routes_kernel::park_profile_mtu(&s, change),
-                                |change| routes_kernel::pending_endpoint_launch(&s, change),
-                                |change, endpoint| {
-                                    routes_kernel::park_endpoint_retry(&s, change, endpoint)
-                                },
-                            ),
-                            (
-                                input,
-                                |id, iface, raw| named_reconnect_revision(&s.store, id, iface, raw),
-                                |target| {
-                                    validate_named_reconnect(
-                                        &s.store,
-                                        &nfqws2_router_command::System,
-                                        target,
-                                        s.config.awg_wan_ifaces(),
-                                    )
-                                },
-                                || routes_kernel::named_dns_failure_epoch(&s),
-                            ),
-                        )
-                    })
+                    routes_kernel::retry_profiles_wait(
+                        &s,
+                        std::time::Duration::from_secs(60),
+                        || {
+                            s.awg_runtime.recover_clients_with_named_reconnect_policy(
+                                &s.store,
+                                s.config.awg_wan_ifaces(),
+                                |proof| crate::engine::refresh_transport_bypass(&s, proof),
+                                (
+                                    |change| routes_kernel::park_profile_mtu(&s, change),
+                                    |change| routes_kernel::pending_endpoint_launch(&s, change),
+                                    |change, endpoint| {
+                                        routes_kernel::park_endpoint_retry(&s, change, endpoint)
+                                    },
+                                ),
+                                (
+                                    input,
+                                    |id, iface, raw| {
+                                        named_reconnect_revision(&s.store, id, iface, raw)
+                                    },
+                                    |target| {
+                                        validate_named_reconnect(
+                                            &s.store,
+                                            &nfqws2_router_command::System,
+                                            target,
+                                            s.config.awg_wan_ifaces(),
+                                        )
+                                    },
+                                    || routes_kernel::named_dns_failure_epoch(&s),
+                                ),
+                            )
+                        },
+                    )
                 };
                 let mut first = pass(NamedReconnectInput::Collect)?;
                 if !first.named_reconnects.is_empty() {

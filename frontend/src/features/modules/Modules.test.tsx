@@ -6,8 +6,8 @@ import { ModuleCard, ModulesContent, actionErrorMessage, isActiveDaemon, type Mo
 
 const noop = () => {};
 const moduleOf = (overrides: Partial<ModuleStatus> = {}): ModuleStatus => ({
-  id: "mihomo",
-  title: "Mihomo",
+  id: "awgtun-cli",
+  title: "awgtun-cli",
   kind: "binary",
   installed: false,
   version: "",
@@ -51,7 +51,7 @@ test("ModuleCard absent shows install button and status", () => {
   const html = renderToStaticMarkup(
     <ModuleCard module={moduleOf()} busy={null} onInstall={noop} onUpdate={noop} onToggle={noop} />,
   );
-  assert.match(html, /Mihomo/);
+  assert.match(html, /awgtun-cli/);
   assert.match(html, /не установлен/);
   assert.match(html, /Установить/);
   assert.doesNotMatch(html, /Обновить/);
@@ -88,7 +88,7 @@ test("ModuleCard ready shows version, source and enabled switch", () => {
   assert.match(html, /1\.19\.36/);
   assert.match(html, /фид/);
   assert.match(html, /Включён/);
-  assert.match(html, /aria-label="Mihomo: включён"/);
+  assert.match(html, /aria-label="awgtun-cli: включён"/);
   assert.doesNotMatch(html, /Установить/);
   assert.doesNotMatch(html, /Обновить/);
 });
@@ -134,7 +134,7 @@ test("ModulesContent renders list and action error", () => {
   const html = renderToStaticMarkup(
     <ModulesContent {...contentProps({ modules: [moduleOf({ installed: true, state: "ready", version: "1.19.36" })], error: "установка уже запущена" })} />,
   );
-  assert.match(html, /Mihomo/);
+  assert.match(html, /awgtun-cli/);
   assert.match(html, /role="alert"/);
   assert.match(html, /установка уже запущена/);
 });
@@ -153,7 +153,7 @@ test("ModulesContent groups binaries and packages with headings", () => {
   assert.match(html, /Бинари/);
   assert.match(html, /Пакеты/);
   assert.ok(html.indexOf("Бинари") < html.indexOf("Пакеты"), "binary group first");
-  assert.ok(html.indexOf("Mihomo") < html.indexOf("Трассировка (trace)"), "mihomo in binary group");
+  assert.ok(html.indexOf("awgtun-cli") < html.indexOf("Трассировка (trace)"), "awgtun-cli in binary group");
 });
 
 test("isActiveDaemon detects enabled installed binary modules only", () => {

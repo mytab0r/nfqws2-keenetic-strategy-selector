@@ -19,13 +19,15 @@ async fn install(s: &Shared) -> io::Result<String> {
         .try_lock()
         .map_err(|_| bad("установка уже запущена"))?;
     let dst = s.awg_runtime.engine_path().to_path_buf();
-    if dst.file_name().and_then(|n| n.to_str()) != Some("n2s-awg-engine") {
-        return Err(bad("встроенный движок обновляется пакетом awgtun"));
+    if dst.file_name().and_then(|n| n.to_str()) != Some("awgtun-cli") {
+        return Err(bad(
+            "встроенный движок обновляется пакетом nfqws2-strategy-awgtun",
+        ));
     }
     if s.awg_runtime.engine()["tun_ok"] != true {
         return Err(bad("недоступен /dev/net/tun, необходим драйвер TUN"));
     }
-    let name = format!("awg-engine-linux-{}.tar.gz", arch()?);
+    let name = format!("awgtun-cli-linux-{}.tar.gz", arch()?);
     let repo = &s.config.repo;
     let tag = asset_tag(&manifest(repo).await?, &name)?;
     let base = format!("https://github.com/{repo}/releases/download/{tag}");
@@ -85,14 +87,14 @@ mod tests {
         } else {
             [0; 32]
         };
-        unpack_archive(file, digest, dst, "n2s-awg-engine")
+        unpack_archive(file, digest, dst, "awgtun-cli")
     }
     #[test]
     fn verified_archive_atomically_replaces_engine() {
         let dir = tempfile::tempdir().unwrap();
-        let dst = dir.path().join("n2s-awg-engine");
+        let dst = dir.path().join("awgtun-cli");
         fs::write(&dst, b"previous").unwrap();
-        let name = "n2s-awg-engine";
+        let name = "awgtun-cli";
         let good = bundle(&[(name, blob())]);
         let duplicate = bundle(&[(name, blob()), (name, blob())]);
         for bytes in [

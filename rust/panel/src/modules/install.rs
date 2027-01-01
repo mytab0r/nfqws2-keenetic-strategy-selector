@@ -645,7 +645,6 @@ mod tests {
     fn temp_module(id: &'static str, dir: &Path) -> Module {
         let path: &'static str = Box::leak(dir.to_string_lossy().into_owned().into_boxed_str());
         let paths: &'static [&'static str] = Box::leak(vec![path].into_boxed_slice());
-        let mihomo = REGISTRY.iter().find(|m| m.id == "mihomo").unwrap();
         Module {
             id,
             title: "Test",
@@ -653,8 +652,8 @@ mod tests {
             binary: Some(id),
             paths,
             version_args: None,
-            version_parser: mihomo.version_parser,
-            feed_package: Some("nfqws2-strategy-mihomo"),
+            version_parser: None,
+            feed_package: Some("nfqws2-strategy-awgtun"),
             release_asset: None,
             build_resource: None,
             daemon: None,
@@ -689,7 +688,7 @@ mod tests {
     #[test]
     fn unpack_archive_checks_sha256_elf_and_single_file() {
         let dir = tempdir().unwrap();
-        let dst = dir.path().join("mihomo");
+        let dst = dir.path().join("awgtun-cli");
         fs::write(&dst, b"previous").unwrap();
         let good = bundle(&[("mihomo", test_static_elf())]);
         let digest: [u8; 32] = Sha256::digest(&good).into();
@@ -715,7 +714,7 @@ mod tests {
     #[test]
     fn install_file_checks_sha256_and_static_elf() {
         let dir = tempdir().unwrap();
-        let dst = dir.path().join("mihomo");
+        let dst = dir.path().join("awgtun-cli");
         fs::write(&dst, b"previous").unwrap();
         let good = test_static_elf();
         let digest: [u8; 32] = Sha256::digest(&good).into();
@@ -755,7 +754,7 @@ mod tests {
             format!("{digest_hex}  n2s-awg-engine\n"),
         )
         .unwrap();
-        let mihomo = REGISTRY.iter().find(|m| m.id == "mihomo").unwrap();
+        let _mihomo = REGISTRY.iter().find(|m| m.id == "awgtun-cli").unwrap();
         let module = Module {
             id: "n2s-awg-engine",
             title: "Engine",
@@ -763,7 +762,7 @@ mod tests {
             binary: Some("n2s-awg-engine"),
             paths: &["/tmp"],
             version_args: None,
-            version_parser: mihomo.version_parser,
+            version_parser: None,
             feed_package: None,
             release_asset: None,
             build_resource: Some("n2s-awg-engine"),
@@ -788,11 +787,11 @@ mod tests {
     #[test]
     fn select_source_prefers_feed_then_build_then_release() {
         let dir = tempdir().unwrap();
-        let mihomo = REGISTRY.iter().find(|m| m.id == "mihomo").unwrap();
-        assert_eq!(select_source(mihomo, dir.path(), None), Ok("feed"));
-        assert_eq!(select_source(mihomo, dir.path(), Some("feed")), Ok("feed"));
-        assert!(select_source(mihomo, dir.path(), Some("build")).is_err());
-        assert!(select_source(mihomo, dir.path(), Some("other")).is_err());
+        let awgtun = REGISTRY.iter().find(|m| m.id == "awgtun-cli").unwrap();
+        assert_eq!(select_source(awgtun, dir.path(), None), Ok("feed"));
+        assert_eq!(select_source(awgtun, dir.path(), Some("feed")), Ok("feed"));
+        assert!(select_source(awgtun, dir.path(), Some("build")).is_err());
+        assert!(select_source(awgtun, dir.path(), Some("other")).is_err());
         let engine = Module {
             id: "n2s-awg-engine",
             title: "Engine",
@@ -800,7 +799,7 @@ mod tests {
             binary: Some("n2s-awg-engine"),
             paths: &["/tmp"],
             version_args: None,
-            version_parser: mihomo.version_parser,
+            version_parser: None,
             feed_package: None,
             release_asset: Some("engine-{arch}.tar.gz"),
             build_resource: Some("n2s-awg-engine"),
@@ -824,7 +823,7 @@ mod tests {
         fs::create_dir_all(&etc).unwrap();
         let conf = etc.join("opkg.conf");
         fs::write(&conf, "# fixture\nsrc/gz entware http://example.invalid\n").unwrap();
-        let bin = bin_dir.join("mihomo");
+        let bin = bin_dir.join("awgtun-cli");
         let opkg = dir.path().join("opkg");
         script(
             &opkg,
@@ -838,7 +837,7 @@ mod tests {
                 bin.display()
             ),
         );
-        let module = temp_module("mihomo", &bin_dir);
+        let module = temp_module("awgtun-cli", &bin_dir);
         assert!(!state::detect(&module, true, None).installed);
 
         install_feed(&module, &opkg, false, &etc, "dev")
@@ -846,7 +845,7 @@ mod tests {
             .unwrap();
 
         let calls = fs::read_to_string(dir.path().join("calls")).unwrap();
-        assert_eq!(calls, "update\ninstall nfqws2-strategy-mihomo\n");
+        assert_eq!(calls, "update\ninstall nfqws2-strategy-awgtun\n");
         let captured = fs::read_to_string(dir.path().join("captured.conf")).unwrap();
         let expected = format!(
             "src/gz n2s-panel {}/{} {}",
@@ -879,7 +878,7 @@ mod tests {
             "#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit 1\nprintf '%s\\n' \"$*\" >> calls\n\
              if [ \"$1\" = update ]; then echo 'wget: bad address' >&2; exit 1; fi\nexit 0\n",
         );
-        let module = temp_module("mihomo", &bin_dir);
+        let module = temp_module("awgtun-cli", &bin_dir);
 
         let err = install_feed(&module, &opkg, false, &etc, "stable")
             .await
@@ -901,7 +900,7 @@ mod tests {
         let etc = dir.path().join("etc");
         fs::create_dir_all(&bin_dir).unwrap();
         fs::create_dir_all(&etc).unwrap();
-        let bin = bin_dir.join("mihomo");
+        let bin = bin_dir.join("awgtun-cli");
         let apk = dir.path().join("apk");
         script(
             &apk,
@@ -912,7 +911,7 @@ mod tests {
                 bin.display()
             ),
         );
-        let module = temp_module("mihomo", &bin_dir);
+        let module = temp_module("awgtun-cli", &bin_dir);
 
         install_feed(&module, &apk, true, &etc, "stable")
             .await
@@ -920,7 +919,7 @@ mod tests {
 
         assert_eq!(
             fs::read_to_string(dir.path().join("calls")).unwrap(),
-            "--update-cache add nfqws2-strategy-mihomo\n"
+            "--update-cache add nfqws2-strategy-awgtun\n"
         );
         assert!(!etc.join("opkg.conf").exists());
     }
@@ -928,7 +927,7 @@ mod tests {
     #[test]
     fn ensure_free_space_rejects_when_too_little() {
         let dir = tempdir().unwrap();
-        let dst = dir.path().join("mihomo");
+        let dst = dir.path().join("awgtun-cli");
         assert!(ensure_free_space(&dst, u64::MAX).is_err());
     }
 
@@ -937,27 +936,27 @@ mod tests {
         let dir = tempdir().unwrap();
         let bin_dir = dir.path().join("bin");
         fs::create_dir_all(&bin_dir).unwrap();
-        let dst = bin_dir.join("mihomo");
+        let dst = bin_dir.join("awgtun-cli");
         fs::write(&dst, b"previous binary").unwrap();
-        let parser = REGISTRY
-            .iter()
-            .find(|m| m.id == "mihomo")
-            .and_then(|m| m.version_parser)
-            .expect("mihomo parser");
         let module = Module {
-            id: "mihomo",
+            id: "awgtun-cli",
             title: "Test",
             kind: ModuleKind::Binary,
-            binary: Some("mihomo"),
+            binary: Some("awgtun-cli"),
             paths: &["/opt/bin", "/opt/sbin"],
             version_args: Some(&["-v"]),
-            version_parser: Some(parser),
-            feed_package: Some("nfqws2-strategy-mihomo"),
+            version_parser: Some(|output| {
+                output
+                    .trim()
+                    .strip_prefix("Mihomo Meta ")
+                    .map(|v| v.to_string())
+            }),
+            feed_package: Some("nfqws2-strategy-awgtun"),
             release_asset: None,
             build_resource: None,
             daemon: None,
         };
-        let script = bin_dir.join("mihomo");
+        let script = bin_dir.join("awgtun-cli");
         fs::write(&script, "#!/bin/sh\nexit 3\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let path: &'static str = Box::leak(bin_dir.to_string_lossy().into_owned().into_boxed_str());
@@ -994,22 +993,22 @@ mod tests {
         let dir = tempdir().unwrap();
         let bin_dir = dir.path().join("bin");
         fs::create_dir_all(&bin_dir).unwrap();
-        let dst = bin_dir.join("mihomo");
+        let dst = bin_dir.join("awgtun-cli");
         fs::write(&dst, b"previous").unwrap();
-        let parser = REGISTRY
-            .iter()
-            .find(|m| m.id == "mihomo")
-            .and_then(|m| m.version_parser)
-            .expect("mihomo parser");
         let module = Module {
-            id: "mihomo",
+            id: "awgtun-cli",
             title: "Test",
             kind: ModuleKind::Binary,
-            binary: Some("mihomo"),
+            binary: Some("awgtun-cli"),
             paths: &["/opt/bin", "/opt/sbin"],
             version_args: None,
-            version_parser: Some(parser),
-            feed_package: Some("nfqws2-strategy-mihomo"),
+            version_parser: Some(|output| {
+                output
+                    .trim()
+                    .strip_prefix("Mihomo Meta ")
+                    .map(|v| v.to_string())
+            }),
+            feed_package: Some("nfqws2-strategy-awgtun"),
             release_asset: None,
             build_resource: None,
             daemon: None,

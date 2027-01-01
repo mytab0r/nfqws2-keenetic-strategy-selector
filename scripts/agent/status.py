@@ -264,16 +264,29 @@ def release_section() -> list[str]:
 
 
 def publish(text: str) -> None:
-    """Обновляет единственную issue с меткой `status` (создаёт при отсутствии)."""
+    """Обновляет единственную issue с меткой `status` (создаёт при отсутствии).
+
+    Если открытых issue с меткой `status` несколько — первую оставляет как
+    актуальную панель, остальные закрывает комментарием со ссылкой на неё и
+    снимает с закрытых метки `status`/`agent:queue`.
+    """
     sh(["gh", "label", "create", "status", "--color", "1d76db",
         "--description", "Панель прогресса (генерируется status.py)"])
-    num = sh(["gh", "issue", "list", "--state", "open", "--label", "status",
-              "--json", "number", "--jq", ".[0].number // empty"])
+    items = gh_json(["issue", "list", "--state", "open", "--label", "status",
+                     "--json", "number"])
     body_file = ROOT / ".status-issue.md"
     body_file.write_text(text)
-    if num.strip().isdigit():
-        r = sh(["gh", "issue", "edit", num.strip(), "--body-file", str(body_file)])
-        print(f"issue #{num.strip()} обновлена")
+    nums = [str(i["number"]) for i in items]
+    if nums:
+        primary = nums[0]
+        for dup in nums[1:]:
+            sh(["gh", "issue", "comment", dup, "--body",
+                f"Дубликат STATUS, актуальная панель — #{primary}"])
+            sh(["gh", "issue", "edit", dup, "--remove-label", "status",
+                "--remove-label", "agent:queue"])
+            sh(["gh", "issue", "close", dup, "--reason", "completed"])
+        sh(["gh", "issue", "edit", primary, "--body-file", str(body_file)])
+        print(f"issue #{primary} обновлена (дублей закрыто: {len(nums) - 1})")
     else:
         r = sh(["gh", "issue", "create", "--title", "STATUS — панель прогресса",
                 "--body-file", str(body_file), "--label", "status"])

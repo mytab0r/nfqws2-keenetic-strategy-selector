@@ -498,69 +498,6 @@ class CompactFeedTest(unittest.TestCase):
                 self.build()
         self.assertFalse(self.args.out.exists())
 
-    def _mihomo_binary(self, path):
-        """Synthetic static ELF64 executable (aarch64) for mihomo hash/ELF tests."""
-        elf = bytearray(64 + 56)
-        elf[:7] = b"\x7fELF\x02\x01\x01"
-        elf[16:20] = b"\x02\x00\xb7\x00"
-        elf[32] = 64
-        elf[54] = 56
-        elf[56] = 1
-        elf[64] = 1  # PT_LOAD
-        path.write_bytes(bytes(elf))
-        return path
-
-    def test_mihomo_absent_without_binary(self):
-        self.build()
-        self.assertNotIn(builder.MIHOMO, (self.args.out / "Packages").read_text())
-        self.assertEqual(list(self.args.out.glob(f"{builder.MIHOMO}_*.ipk")), [])
-
-    def test_mihomo_package_created_and_base_pins_it(self):
-        mihomo = self._mihomo_binary(self.root / "mihomo")
-        digest = hashlib.sha256(mihomo.read_bytes()).hexdigest()
-        with mock.patch.dict(builder.MIHOMO_SHA256, {"aarch64": digest}):
-            self.args.mihomo = mihomo
-            self.build()
-        index = (self.args.out / "Packages").read_text()
-        self.assertIn(f"Package: {builder.MIHOMO}\n", index)
-        ipk = next(self.args.out.glob(f"{builder.MIHOMO}_*.ipk"))
-        payload = contents(contents(ipk.read_bytes())["data.tar.gz"][0], installed=True)
-        self.assertEqual(payload["opt/usr/bin/mihomo"], (mihomo.read_bytes(), 0o755))
-        base = contents(next(self.args.out.glob("nfqws2-strategy-compact_*.ipk")).read_bytes())
-        control = contents(base["control.tar.gz"][0])["control"][0].decode()
-        self.assertIn(f"nfqws2-strategy-mihomo (= {self.args.version})\n", control)
-
-    def test_mihomo_sha256_mismatch_rejected(self):
-        mihomo = self._mihomo_binary(self.root / "mihomo")
-        self.args.mihomo = mihomo
-        with self.assertRaisesRegex(ValueError, "SHA256"):
-            self.build()
-        self.assertFalse(self.args.out.exists())
-
-    def test_mihomo_wrong_elf_rejected(self):
-        mihomo = self.root / "mihomo"
-        mihomo.write_bytes(b"not an elf")
-        digest = hashlib.sha256(mihomo.read_bytes()).hexdigest()
-        self.args.mihomo = mihomo
-        with mock.patch.dict(builder.MIHOMO_SHA256, {"aarch64": digest}):
-            with self.assertRaisesRegex(ValueError, "not an ELF executable for aarch64"):
-                self.build()
-        self.assertFalse(self.args.out.exists())
-
-    def test_mihomo_unpinned_arch_rejected(self):
-        mihomo = self._mihomo_binary(self.root / "mihomo")
-        self.args.mihomo = mihomo
-        with mock.patch.dict(builder.MIHOMO_SHA256, {"aarch64": ""}):
-            with self.assertRaisesRegex(ValueError, "not pinned for arch"):
-                self.build()
-        self.assertFalse(self.args.out.exists())
-
-    def test_mihomo_official_pins_present_for_supported_arches(self):
-        for key in ("aarch64", "mipsel"):
-            self.assertRegex(builder.MIHOMO_SHA256[key], r"^[0-9a-f]{64}$")
-        for key in ("aarch64", "armv7", "mipsel"):
-            self.assertIn(key, builder.MIHOMO_ASSET)
-
     def _registry_feed_packages(self):
         source = (builder.ROOT / "rust/panel/src/modules/registry.rs").read_text()
         return sorted(set(re.findall(r'feed_package:\s*Some\("([^"]+)"\)', source)))
@@ -568,116 +505,31 @@ class CompactFeedTest(unittest.TestCase):
     def test_module_registry_feed_packages_are_built(self):
         self.args.native_rust = True
         self.args.runs = self.args.blockcheck = self.args.trace = self.args.strategies = self.args.tgws = self.args.geo
-        mihomo = self._mihomo_binary(self.root / "mihomo")
         awgtun = self._awgtun_binary(self.root / "awgtun-cli")
-        engine = self._awg_engine_binary(self.root / "n2s-awg-engine")
-        self.args.mihomo, self.args.awgtun, self.args.awg_engine = mihomo, awgtun, engine
+        self.args.awgtun = awgtun
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(builder, "license_files", return_value=[]))
-            stack.enter_context(mock.patch.dict(builder.MIHOMO_SHA256, {"aarch64": hashlib.sha256(mihomo.read_bytes()).hexdigest()}))
             stack.enter_context(mock.patch.dict(builder.AWGTUN_SHA256, {"aarch64": hashlib.sha256(awgtun.read_bytes()).hexdigest()}))
-            stack.enter_context(mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": (hashlib.sha256(engine.read_bytes()).hexdigest(),)}))
             self.build()
         index = (self.args.out / "Packages").read_text()
         packages = self._registry_feed_packages()
         self.assertTrue(packages)
+        self.assertIn(builder.AWGTUN, packages)
         for package in packages:
             self.assertIn(f"Package: {package}\n", index)
+            self.assertNotIn("mihomo", package)
+            self.assertNotIn("awg-engine", package)
 
     def test_module_registry_sha256_pins_cover_supported_arches(self):
         registry = set(self._registry_feed_packages())
-        specs = [
-            (builder.MIHOMO, builder.MIHOMO_SHA256, builder.MIHOMO_UNSUPPORTED),
-            (builder.AWGTUN, builder.AWGTUN_SHA256, getattr(builder, "AWGTUN_UNSUPPORTED", set())),
-            (builder.AWG_ENGINE, builder.AWG_ENGINE_SHA256, getattr(builder, "AWG_ENGINE_UNSUPPORTED", set())),
-        ]
-        self.assertIn("armv7", builder.MIHOMO_UNSUPPORTED)
-        for package, pins, unsupported in specs:
-            with self.subTest(package=package):
-                self.assertIn(package, registry)
-                self.assertEqual(set(pins), {"aarch64", "armv7", "mipsel"})
-                for arch, pin in pins.items():
-                    if arch in unsupported:
-                        self.assertIn(pin, ("", (), None), f"{package} {arch} must be empty when unsupported")
-                        continue
-                    self.assertTrue(pin, f"{package} {arch} pin is empty")
-                    for digest in (pin if isinstance(pin, tuple) else (pin,)):
-                        self.assertRegex(digest, r"^[0-9a-f]{64}$")
-
-    def test_mihomo_openwrt_payload_path(self):
-        binary = self.root / "mihomo"
-        binary.write_bytes(b"mihomo")
-        stage = self.root / "recipe"
-        stage.mkdir()
-        recipe = Recipe("aarch64_generic", "aarch64", "1.8.7-2+shared", True, builder.pack)
-        recipe.add(stage, builder.MIHOMO, "", "", "Mihomo", [("opt/usr/bin/mihomo", binary, 0o755)])
-        with tarfile.open(stage / "payload" / f"{builder.MIHOMO}.tar.gz") as archive:
-            members = {p.name.removeprefix("./"): p for p in archive if not p.isdir()}
-        self.assertIn("usr/bin/mihomo", members)
-        self.assertEqual(members["usr/bin/mihomo"].mode, 0o755)
-
-    def _awg_engine_binary(self, path):
-        """Synthetic static ELF64 executable (aarch64) for awg-engine hash/ELF tests."""
-        elf = bytearray(64 + 56)
-        elf[:7] = b"\x7fELF\x02\x01\x01"
-        elf[16:20] = b"\x02\x00\xb7\x00"
-        elf[32] = 64
-        elf[54] = 56
-        elf[56] = 1
-        elf[64] = 1  # PT_LOAD
-        path.write_bytes(bytes(elf))
-        return path
-
-    def test_awg_engine_absent_without_binary(self):
-        self.build()
-        self.assertNotIn(builder.AWG_ENGINE, (self.args.out / "Packages").read_text())
-        self.assertEqual(list(self.args.out.glob(f"{builder.AWG_ENGINE}_*.ipk")), [])
-
-    def test_awg_engine_package_created_and_base_pins_it(self):
-        awg_engine = self._awg_engine_binary(self.root / "n2s-awg-engine")
-        digest = hashlib.sha256(awg_engine.read_bytes()).hexdigest()
-        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": (digest,)}):
-            self.args.awg_engine = awg_engine
-            self.build()
-        index = (self.args.out / "Packages").read_text()
-        self.assertIn(f"Package: {builder.AWG_ENGINE}\n", index)
-        ipk = next(self.args.out.glob(f"{builder.AWG_ENGINE}_*.ipk"))
-        payload = contents(contents(ipk.read_bytes())["data.tar.gz"][0], installed=True)
-        self.assertEqual(payload["opt/usr/bin/n2s-awg-engine"], (awg_engine.read_bytes(), 0o755))
-        base = contents(next(self.args.out.glob("nfqws2-strategy-compact_*.ipk")).read_bytes())
-        control = contents(base["control.tar.gz"][0])["control"][0].decode()
-        self.assertIn(f"nfqws2-strategy-awg-engine (= {self.args.version})\n", control)
-
-    def test_awg_engine_sha256_mismatch_rejected(self):
-        awg_engine = self._awg_engine_binary(self.root / "n2s-awg-engine")
-        self.args.awg_engine = awg_engine
-        with self.assertRaisesRegex(ValueError, "SHA256"):
-            self.build()
-        self.assertFalse(self.args.out.exists())
-
-    def test_awg_engine_wrong_elf_rejected(self):
-        awg_engine = self.root / "n2s-awg-engine"
-        awg_engine.write_bytes(b"not an elf")
-        digest = hashlib.sha256(awg_engine.read_bytes()).hexdigest()
-        self.args.awg_engine = awg_engine
-        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": (digest,)}):
-            with self.assertRaisesRegex(ValueError, "not an ELF executable for aarch64"):
-                self.build()
-        self.assertFalse(self.args.out.exists())
-
-    def test_awg_engine_unpinned_arch_rejected(self):
-        awg_engine = self._awg_engine_binary(self.root / "n2s-awg-engine")
-        self.args.awg_engine = awg_engine
-        with mock.patch.dict(builder.AWG_ENGINE_SHA256, {"aarch64": ()}):
-            with self.assertRaisesRegex(ValueError, "not pinned for arch"):
-                self.build()
-        self.assertFalse(self.args.out.exists())
-
-    def test_awg_engine_official_pins_present_for_supported_arches(self):
-        for key in ("aarch64", "armv7", "mipsel"):
-            pins = builder.AWG_ENGINE_SHA256.get(key, ())
-            self.assertTrue(pins, key)
-            for digest in pins:
+        self.assertIn(builder.AWGTUN, registry)
+        pins = builder.AWGTUN_SHA256
+        self.assertEqual(set(pins), {"aarch64", "armv7", "mipsel"})
+        self.assertFalse([p for p in registry if "mihomo" in p])
+        self.assertFalse([p for p in registry if "awg-engine" in p])
+        for arch, pin in pins.items():
+            self.assertTrue(pin, f"{builder.AWGTUN} {arch} pin is empty")
+            for digest in (pin if isinstance(pin, tuple) else (pin,)):
                 self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
 
@@ -688,7 +540,7 @@ def verify_native(feed, binaries):
         raise ValueError("Packages.gz differs from Packages")
     records = [dict(line.split(": ", 1) for line in record.splitlines())
                for record in index.decode().strip().split("\n\n")]
-    expected = {"compact", "runs", "blockcheck", "geo", "strategies", "trace", "tgws", "awg-engine"}
+    expected = {"compact", "runs", "blockcheck", "geo", "strategies", "trace", "tgws"}
     names = {r["Package"].removeprefix("nfqws2-strategy-") for r in records}
     shared = all(r["Version"].endswith("+shared") for r in records)
     if shared:
@@ -717,13 +569,6 @@ def verify_native(feed, binaries):
                 raise ValueError(f"panel manifest does not reference the {module} page")
             if payload[pages[0]][0] in panel:
                 raise ValueError(f"base contains the {module} page")
-        if module == "awg-engine":
-            data, mode = payload["opt/usr/bin/n2s-awg-engine"]
-            executable = binaries / "n2s-awg-engine"
-            if mode != 0o755 or data != executable.read_bytes():
-                raise ValueError("incorrect binary or mode for n2s-awg-engine")
-            builder.check_elf(executable, r["Architecture"], static=True)
-            continue
         if module == "strategies":
             catalog = payload[f"{builder.LIB}/modules/strategies/catalog.json"][0]
             if catalog != builder.CATALOG.read_bytes() or catalog in panel:

@@ -217,7 +217,7 @@ mod tests {
     use nfqws2_config::{Config, Resolver};
     use tower::ServiceExt;
 
-    // Тесты делят глобальный мьютекс модуля `mihomo` — сериализуем их.
+    // Тесты делят глобальный мьютекс модуля `awgtun-cli` — сериализуем их.
     static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn test_app(root: &std::path::Path) -> Router {
@@ -250,10 +250,10 @@ mod tests {
     async fn parallel_install_returns_409() {
         let _serial = SERIAL.lock().await;
         let root = tempfile::tempdir().unwrap();
-        let lock = lock_for("mihomo");
+        let lock = lock_for("awgtun-cli");
         let _guard = lock.lock().await;
         let res = test_app(root.path())
-            .oneshot(install_request("mihomo"))
+            .oneshot(install_request("awgtun-cli"))
             .await
             .unwrap();
         assert_eq!(res.status(), 409);
@@ -309,13 +309,13 @@ mod tests {
         let _serial = SERIAL.lock().await;
         let root = tempfile::tempdir().unwrap();
         let res = test_app(root.path())
-            .oneshot(install_source_request("mihomo", "other"))
+            .oneshot(install_source_request("awgtun-cli", "other"))
             .await
             .unwrap();
         assert_eq!(res.status(), 400);
         let root = tempfile::tempdir().unwrap();
         let res = test_app(root.path())
-            .oneshot(install_source_request("mihomo", "build"))
+            .oneshot(install_source_request("awgtun-cli", "build"))
             .await
             .unwrap();
         assert_eq!(res.status(), 400);
@@ -348,7 +348,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let app = test_app(root.path());
         // Без бинаря состояние absent — обновлять нечего.
-        let res = app.oneshot(update_request("mihomo")).await.unwrap();
+        let res = app.oneshot(update_request("awgtun-cli")).await.unwrap();
         assert_eq!(res.status(), 409);
         let body = to_bytes(res.into_body(), 1 << 20).await.unwrap();
         let value: Value = serde_json::from_slice(&body).unwrap();
@@ -362,10 +362,10 @@ mod tests {
     async fn parallel_update_returns_409() {
         let _serial = SERIAL.lock().await;
         let root = tempfile::tempdir().unwrap();
-        let lock = lock_for("mihomo");
+        let lock = lock_for("awgtun-cli");
         let _guard = lock.lock().await;
         let res = test_app(root.path())
-            .oneshot(update_request("mihomo"))
+            .oneshot(update_request("awgtun-cli"))
             .await
             .unwrap();
         assert_eq!(res.status(), 409);
@@ -392,14 +392,14 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let app = test_app(root.path());
         // Нет бинаря → absent, флаг по умолчанию включён.
-        let before = module_status(&app, "mihomo").await;
+        let before = module_status(&app, "awgtun-cli").await;
         assert_eq!(before["enabled"], true);
         assert_eq!(before["state"], "absent");
 
         // Выключаем модуль — без бинаря остаётся absent (бинар не найден).
         let res = app
             .clone()
-            .oneshot(enabled_request("mihomo", false))
+            .oneshot(enabled_request("awgtun-cli", false))
             .await
             .unwrap();
         assert_eq!(res.status(), 200, "{res:?}");
@@ -410,14 +410,14 @@ mod tests {
         assert_eq!(value["module"]["state"], "absent");
 
         // Флаг сохранился.
-        let after = module_status(&app, "mihomo").await;
+        let after = module_status(&app, "awgtun-cli").await;
         assert_eq!(after["enabled"], false);
         assert_eq!(after["state"], "absent");
 
         // Включаем без бинаря → absent.
         let res = app
             .clone()
-            .oneshot(enabled_request("mihomo", true))
+            .oneshot(enabled_request("awgtun-cli", true))
             .await
             .unwrap();
         assert_eq!(res.status(), 200);

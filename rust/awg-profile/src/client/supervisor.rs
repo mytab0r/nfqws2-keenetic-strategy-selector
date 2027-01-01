@@ -1604,7 +1604,7 @@ impl Runtime {
                             .is_some()
                             .then(|| resolve_endpoint(&selected))
                             .transpose()
-                            .inspect_err(|_| {
+                            .inspect_err(|_e| {
                                 r.candidate = selected.clone();
                             })?
                         {

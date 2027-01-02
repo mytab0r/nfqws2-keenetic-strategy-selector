@@ -17,7 +17,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -1799,7 +1799,7 @@ fn validate_config_json(data_dir: &Path, json: &str) -> io::Result<()> {
     let Ok(binary) = proxy_binary_path() else {
         return Ok(());
     };
-    static CHECK_SEQ: AtomicU64 = AtomicU64::new(0);
+    static CHECK_SEQ: AtomicUsize = AtomicUsize::new(0);
     let seq = CHECK_SEQ.fetch_add(1, Ordering::Relaxed);
     let path = data_dir.join(format!(".proxy-check-{}-{seq}.json", std::process::id()));
     let tmp = data_dir.join(format!(".proxy-check-{}-{seq}.tmp", std::process::id()));

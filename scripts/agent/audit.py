@@ -25,9 +25,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hygiene import has_research_section  # noqa: E402
 
+_STATUS_DECL_RE = re.compile(r"(?:STATUS|Статус):\**\s*(OPEN|RESOLVED|REJECTED)\b", re.I)
+
 def has_open_status(text: str) -> bool:
-    """Маркдаун-устойчиво: `STATUS: OPEN`, `Статус: OPEN` и `- **...:** OPEN` (шаблон E-*)."""
-    return bool(re.search(r"(?:STATUS|Статус):\**\s*OPEN\b", text))
+    """Первое объявление статуса в документе решает; упоминания в теле не считаются."""
+    m = _STATUS_DECL_RE.search(text)
+    return bool(m and m.group(1).upper() == "OPEN")
 BASELINE = ROOT / "agents" / "baseline.json"
 REPORT = ROOT / "agents" / "audit-report.json"
 OWNER_ONLY_RE = re.compile(

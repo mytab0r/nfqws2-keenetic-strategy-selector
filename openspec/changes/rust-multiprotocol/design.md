@@ -44,7 +44,7 @@ wrapper). Резолв адреса сервера — системный `looku
   запечатанными AES-256-GCM 32 байтами (`auth_key = HKDF-SHA256(shared,
   salt=client_random[..20], info="REALITY")`, nonce = `client_random[20..32]`,
   AAD = ClientHello с обнулённым `session_id`, plaintext
-  `[1,26,3,0][timestamp BE][short_id 8]`); проверка Ed25519-сертификата через
+  `[26,12,31,0][timestamp BE][short_id 8]` (ClientVer Xray `[26,12,31]`); проверка Ed25519-сертификата через
   `HMAC-SHA512(auth_key, pubkey)` (или SPKI), fallback WebPKI/insecure.
   **Известное ограничение:** REALITY не проверен против живого Xray-сервера.
   `public_key`/`short_id` проверяются на входе.
@@ -80,7 +80,7 @@ Inbound:
 CLI статус: файл `<data>/proxy-state.json` (0600, атомарная запись) со
 схемой `{pid:u32, updated_at:i64, active_uri_id:Option<String>,
 listen:{socks5,http,tproxy}, connections:{"<id>":{enabled,status,
-last_error?}}, last_error?}`; пишется при старте/реконнекте, панель читает
+last_error?}}, last_error?}`; пишется при старте и по SIGHUP, панель читает
 его. SIGHUP перечитывает конфиг и влияет на **новые** соединения (уже
 открытые не прерываются); Trojan не ждёт ответного hash от сервера.
 

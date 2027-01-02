@@ -21,7 +21,7 @@ SOCKS5/HTTP CONNECT на loopback и прозрачный TCP TPROXY на 0.0.0.
 `n2s-proxy` пишет `<data>/proxy-state.json` (0600, атомарная tmp+rename) со
 схемой `{pid:u32, updated_at:i64, active_uri_id:Option<String>,
 listen:{socks5,http,tproxy}, connections:{"<id>":{enabled,status,
-last_error?}}, last_error?}` при старте и реконнекте. SIGHUP перечитывает
+last_error?}}, last_error?}` при старте и по SIGHUP. SIGHUP перечитывает
 конфиг и влияет на **новые** соединения (уже открытые не прерываются).
 Trojan не ждёт ответного hash от сервера.
 
@@ -29,7 +29,8 @@ Trojan не ждёт ответного hash от сервера.
 - SIP002 base64url без padding;legacy `ss://` поддерживается;
 - IPv6-адрес сервера в форме `[addr]:port`;
 - хвостовой `/` допустим и игнорируется;
-- userinfo percent-decoded как UTF-8, символ `+` декодируется пробелом;
+- userinfo и значения query percent-decoded как UTF-8; `+` в query
+  декодируется пробелом;
 - hy2 `insecure=1`; vless `security=none` без TLS;
 - валидация pbk/sid (REALITY) — некорректные отклоняются явной ошибкой.
 
@@ -38,7 +39,7 @@ Trojan не ждёт ответного hash от сервера.
   пользователя из URI;
 - NoopVerifier (allowInsecure) отдаёт полный список signature schemes;
   RSA self-signed сертификат с allowInsecure допускается;
-- REALITY: проверка листа подписи сертификата через HMAC-SHA512(auth_key,
+- REALITY: ClientVer `[26,12,31]` в session_id; проверка листа подписи сертификата через HMAC-SHA512(auth_key,
   spki); poll_fill_buf EOF обрабатывается без busy-loop.
 
 ### Requirement: подписки
@@ -48,9 +49,9 @@ Trojan не ждёт ответного hash от сервера.
 - только http(s), тело ≤2 MiB, таймаут 15 с, максимум 3 редиректа.
 
 ### Requirement: TPROXY IPv4/IPv6
-- Входящий TPROXY на 0.0.0.0:7893 (`IP_TRANSPARENT`), оригинальный адрес
-  — `getsockname()` (`IP_ORIGDSTADDR` для v4, `IPV6_ORIGDSTADDR` для v6);
-  порядок байт IPv4 — исходный (big-endian), не меняется;
+- Входящий TPROXY на 0.0.0.0:7893 (`IP_TRANSPARENT` для IPv4,
+  `IPV6_TRANSPARENT` для IPv6), оригинальный адрес — `getsockname()`
+  принятого TPROXY-сокета; IPv4-адрес не реверсируется;
 - ошибки setsockopt (`IP_TRANSPARENT`, `IPV6_TRANSPARENT`) не глотаются —
   явная ошибка запуска/подключения.
 

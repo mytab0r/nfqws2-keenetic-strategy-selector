@@ -71,7 +71,7 @@
 - Исправления прокси (`nfqws2-proxy`):
   - Trojan — не ждёт ответного hash от сервера;
   - URI/SIP002 — base64url без padding, legacy `ss`, IPv6 `[addr]:port`,
-    хвостовой `/`, percent-decoding userinfo UTF-8 и `+`;
+    хвостовой `/`, percent-decoding userinfo/query как UTF-8 и `+` в query;
   - hy2 `insecure=1`, vless `security=none` без TLS, валидация pbk/sid;
   - TLS: `allowInsecure` только явный флаг пользователя, NoopVerifier отдаёт
     полный список signature schemes, RSA self-signed с allowInsecure допускается;
@@ -80,8 +80,12 @@
     влияет на новые соединения;
   - подписки — refresh импортирует/обновляет подключения, автообновление по
     `interval_hours` (enabled, не чаще раза в минуту), `last_error` без секретов;
-  - TPROXY IPv4/IPv6 — `IP_ORIGDSTADDR`/`IPV6_ORIGDSTADDR` через
-    `getsockname()`, ошибки setsockopt не глотаются.
+  - TPROXY IPv4/IPv6 — `IP_TRANSPARENT`/`IPV6_TRANSPARENT` и
+    `getsockname()` (IPv4 без реверса байт), ошибки setsockopt не глотаются;
+  - REALITY — ClientVer `[26,12,31]`, HMAC mismatch уходит в WebPKI/insecure;
+  - панель — атомарная запись 0600 под мьютексом, rollback при ошибке
+    рестарта, валидация URI без секретов, импорт подписок с SIGHUP и
+    автообновление.
 
 ### Rust-only чистка поставки: убраны Mihomo и n2s-awg-engine
 

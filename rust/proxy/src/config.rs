@@ -142,10 +142,10 @@ pub fn write_private(path: &Path, content: &str) -> io::Result<PathBuf> {
         ".{}.tmp",
         path.file_name().unwrap().to_string_lossy()
     ));
+    let _ = std::fs::remove_file(&tmp);
     let mut file = std::fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(&tmp)?;
     file.write_all(content.as_bytes())?;

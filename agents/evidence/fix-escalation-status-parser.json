@@ -1,0 +1,15 @@
+{
+  "task": "fix-escalation-status-parser",
+  "cmd": "python3 -m unittest scripts.agent.tests.test_pipeline",
+  "base_rev": "a6308b0aa9c77009de0d99c7aaa1382f43a6a523",
+  "head_rev": "9e80a52e2c2711e63c8f0403f6e73a2c0c81878b",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "osed (scripts.agent.tests.test_pipeline.StatusAuditTest.test_resolved_escalation_body_mentioning_open_is_closed)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/mnt/data/n2s-lab/src/.claude/worktrees/fix-escalation-status-parser/scripts/agent/tests/test_pipeline.py\", line 239, in test_resolved_escalation_body_mentioning_open_is_closed\n    self.assertFalse(audit.has_open_status(resolved))\nAssertionError: True is not false\n\n======================================================================\nFAIL: test_real_resolved_escalation_is_closed (scripts.agent.tests.test_pipeline.StatusAuditTest.test_real_resolved_escalation_is_closed)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/mnt/data/n2s-lab/src/.claude/worktrees/fix-escalation-status-parser/scripts/agent/tests/test_pipeline.py\", line 245, in test_real_resolved_escalation_is_closed\n    self.assertFalse(audit.has_open_status(p.read_text(errors=\"ignore\")))\nAssertionError: True is not false\n\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nFAILED (failures=2)\n",
+  "green_log_tail": "..\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK\n",
+  "generated_at": "2027-01-02T07:23:09Z",
+  "weak": null,
+  "self_review": "Перепроверено: has_open_status в audit.py и status.py решает первое объявление статуса (STATUS/Статус + OPEN|RESOLVED|REJECTED), упоминание **Статус:** OPEN в теле RESOLVED-эскалации больше не даёт ложный warn; тесты: на базовом коммите 2 регрессионных теста красные (AssertionError: True is not false), на HEAD — 49 тестов OK; python3 scripts/agent/audit.py — warn=2 (E-process-entities, E-vps-awgtun-bootstrap), ложной находки по E-rust-awg-selfheal-4-3-2 нет; scripts/agent/check.sh (полный) — ГЕЙТ ЗЕЛЁНЫЙ; agents/audit-report.json не коммитится; legacy Go не тронут; секретов нет."
+}

@@ -229,6 +229,22 @@ class StatusAuditTest(unittest.TestCase):
         self.assertFalse(status.has_open_status("- **Статус:** RESOLVED"))
         self.assertFalse(audit.has_open_status("- Статус: RESOLVED"))
 
+    def test_resolved_escalation_body_mentioning_open_is_closed(self):
+        resolved = (
+            "- **STATUS:** RESOLVED\n"
+            "\n"
+            "Тело упоминает `**Статус:** OPEN` в простом тексте и в "
+            "`**Статус:** OPEN` жирным, но это не делает эскалацию открытой.\n"
+        )
+        self.assertFalse(audit.has_open_status(resolved))
+        self.assertFalse(status.has_open_status(resolved))
+
+    def test_real_resolved_escalation_is_closed(self):
+        p = ROOT / "agents" / "escalations" / "E-rust-awg-selfheal-4-3-2.md"
+        self.assertTrue(p.is_file(), p)
+        self.assertFalse(audit.has_open_status(p.read_text(errors="ignore")))
+        self.assertFalse(status.has_open_status(p.read_text(errors="ignore")))
+
     def test_claude_cmd_omits_invented_budget_by_default(self):
         with mock.patch.object(runner, "BUDGET", 0.0):
             cmd = runner.claude_cmd("prompt", "sonnet")

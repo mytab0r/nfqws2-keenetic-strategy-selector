@@ -38,24 +38,34 @@ wrapper). Резолв адреса сервера — системный `looku
 - **VLESS**: UUID 16 байт, версия 0, addons len 0, cmd 1 (TCP), порт BE,
   ATYP+адрес; ответ — версия 0 + addons len. Транспорт: TLS (`security=tls`,
   SNI, ALPN h2/http1.1 → HTTP/1.1), REALITY (`security=reality`, pbk, sid,
-  fp). REALITY: `shaped-rustls` customizer с фиксированным X25519, случайным
-  session_id, finalizer подставляет AES-256-GCM sealed 32 байта
-  (HKDF-SHA256 salt=client_random[..20], info="REALITY", plaintext
-  `[1,26,3,0][timestamp BE][short_id 8]`), nonce = client_random[20..32],
-  AAD = ClientHello с обнулённым session_id; проверка `public_key` на входе.
+  fp). REALITY: `shaped-rustls` customizer с фиксированным X25519
+  (кастомный `SupportedKxGroup`, публичный ключ клиента — фиксированный на
+  соединение), `session_id` 32 нулевых байт, который finalizer замещает
+  запечатанными AES-256-GCM 32 байтами (`auth_key = HKDF-SHA256(shared,
+  salt=client_random[..20], info="REALITY")`, nonce = `client_random[20..32]`,
+  AAD = ClientHello с обнулённым `session_id`, plaintext
+  `[1,26,3,0][timestamp BE][short_id 8]`); проверка Ed25519-сертификата через
+  `HMAC-SHA512(auth_key, pubkey)` (или SPKI), fallback WebPKI/insecure.
+  **Известное ограничение:** REALITY не проверен против живого Xray-сервера.
+  `public_key`/`short_id` проверяются на входе.
 - **Trojan**: TLS (sni/allowInsecure) + SHA224(password) hex + CRLF + cmd 1 +
   ATYP+addr+port + CRLF + данные; ответ — только данные.
 - **Shadowsocks** (classic AEAD): EVP_BytesToKey MD5, salt=key_len, subkey
   HKDF-SHA1(salt,"ss-subkey"), чанки `[len u16 BE][tag][payload][tag]`,
   nonce little-endian counter; первый payload — ATYP+addr+port.
-- **Hysteria2**: QUIC (quinn) + HTTP/3 (h3) на `https://server:port/auth` с
-  `Hysteria-Auth`, `Hysteria-CC-RX`, `Hysteria-Padding`; POST
-  `https://server:port/tcp` с body `[varint len][varint req_id][ATYP+addr+port]`,
-  статус 200 → двусторонний поток. Порт-хопинг (`mport`) — перебор портов
-  из диапазона при ошибке. TLS: sni/insecure/CN + корни `nfqws2-tls-roots`.
-  `obfs=salamander` + `obfs-password` обязательны к поддержке; неизвестный
-  `obfs` — явная ошибка. Реализация — в `rust/proxy/src/hysteria2.rs` на
-  `quinn`/`h3`/`rustls` (ring), без вендоринга `hysteria2` и без aws-lc.
+- **Hysteria2**: QUIC (quinn) + HTTP/3 (h3) на `quinn`/`h3`/`h3-quinn` +
+  `rustls` (ring), без вендоринга `hysteria2` и без aws-lc. Auth:
+  `POST https://hysteria/auth` с заголовками `Hysteria-Auth`,
+  `Hysteria-CC-RX`, `Hysteria-Padding`; сервер отвечает HTTP 233 (`HyOK`),
+  иначе ошибка. TCP — через raw QUIC bidirectional stream на том же
+  соединении (не HTTP/3, не CONNECT/ATYP): `TCPRequest` =
+  varint(0x401), varint(addr_len), `"host:port"`, varint(pad_len), padding;
+  `TCPResponse` = status u8, varint(msg_len), msg, varint(pad_len), padding;
+  статус 0 = OK, затем raw payload. Порт-хопинг (`mport`) — перебор портов
+  из диапазона при ошибке. TLS: sni/insecure + корни `nfqws2-tls-roots`.
+  `obfs=salamander` + `obfs-password` (BLAKE2b-256) обязательны к поддержке;
+  неизвестный `obfs` — явная ошибка. Нет UDP relay, pinSHA256,
+  per-packet hopping. Реализация — `rust/proxy/src/protocols/hysteria2.rs`.
 
 Inbound:
 - SOCKS5 (без auth, только loopback) + HTTP CONNECT на loopback; `tproxy`
@@ -259,7 +269,7 @@ SideNav.
   реализация на `quinn`/`h3`/`rustls` с ring. Семантика: случайный выбор
   порта из `mport` (перевыбор при неудаче), `obfs=salamander` +
   `obfs-password` в scope (иначе явная ошибка), параметры `up`/`down` → в
-  `Hysteria-CC-RX`, `sni`/`insecure`; `/auth` 200 + `Hysteria-Auth-Status`,
+  `Hysteria-CC-RX`, `sni`/`insecure`; `/auth` отвечает HTTP 233 (`HyOK`),
   иначе ошибка без секретов.
 - **Mihomo decommission:** данные `<data>/mihomo/*` не удаляются — остаются
   read-only архивом; импорт `vless/trojan/ss/hy2` из старого `config.yaml`

@@ -1534,11 +1534,18 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                 }
             }
             if w.first() == Some(&"68:")
+                || w.first() == Some(&"70:")
                 || lookup
                     .and_then(|t| t.parse().ok())
                     .is_some_and(|t| tables.contains(&t))
             {
                 let matched = match w.as_slice() {
+                    ["70:", "from", "all", "fwmark", mark, "lookup", "17841"]
+                        if *mark == format!("{PROXY_MARK:#x}/{:#x}", 0xff000000u32)
+                            || *mark == format!("{PROXY_MARK:#x}") =>
+                    {
+                        Some(Object::ProxyRule(family))
+                    }
                     ["68:", "from", "all", "fwmark", mark, "lookup", tab]
                         if super::marked::slot(mark, tab).is_some() =>
                     {
@@ -1563,12 +1570,6 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                     }
                     ["68:", "from", "all", "fwmark", "0/0x20000000" | "0x0/0x20000000", "lookup", TABLE] => {
                         Some(Object::PackedLookup(family))
-                    }
-                    ["68:", "from", "all", "fwmark", mark, "lookup", tab]
-                        if tab == &PROXY_TABLE.to_string()
-                            && mark == &format!("{:#x}/{:#x}", PROXY_MARK, 0xff000000u32) =>
-                    {
-                        Some(Object::ProxyRule(family))
                     }
                     ["68:", "from", src, "fwmark", "0/0x20000000" | "0x0/0x20000000", "lookup", TABLE] => {
                         src.parse::<Prefix>()
@@ -1618,6 +1619,20 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
             else {
                 continue;
             };
+            if table == PROXY_TABLE {
+                if w.first() == Some(&"local")
+                    && w.contains(&"default")
+                    && after(&w, "dev") == Some("lo")
+                    && after(&w, "proto") == Some(PROTO)
+                {
+                    take(Object::ProxyRoute(family))?;
+                    continue;
+                }
+                if check_legacy {
+                    return Err(err("таблица прокси 17841 занята чужой записью"));
+                }
+                continue;
+            }
             if table == 17842 {
                 match super::full::route(family, &w) {
                     Ok(Some(g)) => {
@@ -1683,6 +1698,32 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                 return Err(err("неизвестные атрибуты маршрута в таблице AWG"));
             }
             take(Object::Route(n, i.into(), table))?;
+        }
+        if family == Family::V4
+            && claims
+                .iter()
+                .chain(proposed)
+                .any(|o| matches!(o, Object::ProxyNft(_)))
+        {
+            let claimed_nft = claims
+                .iter()
+                .find(|o| matches!(o, Object::ProxyNft(_)))
+                .cloned();
+            let exists = self
+                .run
+                .run(
+                    "nft",
+                    &["list", "table", "inet", PROXY_NFT_TABLE],
+                    self.deadline,
+                )
+                .is_ok_and(|out| out.contains(&format!("table inet {PROXY_NFT_TABLE}")));
+            if exists {
+                if let Some(nft) = claimed_nft {
+                    take(nft)?;
+                } else if check_legacy {
+                    return Err(err("таблица nft n2s_proxy занята другим владельцем"));
+                }
+            }
         }
         let mut tables = BTreeSet::new();
         let mut redirects = BTreeSet::new();
@@ -1979,6 +2020,13 @@ fi"#;
             }
         }
         for (sel, iface) in plan.flows().filter(|(s, _)| s.dest.family() == family) {
+            if plan
+                .targets
+                .get(iface)
+                .is_some_and(super::plan::Target::is_proxy)
+            {
+                continue;
+            }
             let Some(iface) = plan.effective(sel, iface) else {
                 continue;
             };

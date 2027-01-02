@@ -118,7 +118,7 @@ impl Runner for Fake {
                     .collect::<Vec<_>>()
                     .join("\n");
                 return Ok(format!(
-                    "0: from all lookup local\n{}\n{}\n{}\n{}\n32766: from all lookup main",
+                    "0: from all lookup local\n{}\n{}\n{}\n{}\n{}\n32766: from all lookup main",
                     [
                         f.probe_oif
                             .as_ref()
@@ -162,6 +162,11 @@ impl Runner for Fake {
                         })
                         .collect::<Vec<_>>()
                         .join("\n"),
+                    if f.proxy_rule.get(&Family::V4).copied().unwrap_or(false) {
+                        "70: from all fwmark 0x80000/0xff000000 lookup 17841"
+                    } else {
+                        ""
+                    },
                     if f.rule {
                         "68: from all lookup 17842"
                     } else {
@@ -214,7 +219,34 @@ impl Runner for Fake {
                         "\n{dest} dev {iface} table {table} proto 242 scope link"
                     ));
                 }
+                if f.proxy_routes.get(&Family::V4).copied().unwrap_or(false) {
+                    out.push_str("\nlocal default dev lo table 17841 proto 242 scope host");
+                }
                 return Ok(out);
+            }
+            ("ip", ["-o", "-N", "-6", "rule", "show"]) => {
+                return Ok(if f.proxy_rule.get(&Family::V6).copied().unwrap_or(false) {
+                    "70: from all fwmark 0x80000/0xff000000 lookup 17841".into()
+                } else {
+                    String::new()
+                });
+            }
+            ("ip", ["-o", "-N", "-6", "route", "show", "table", "all"]) => {
+                return Ok(
+                    if f.proxy_routes.get(&Family::V6).copied().unwrap_or(false) {
+                        "local default dev lo table 17841 proto 242 metric 1024 pref medium".into()
+                    } else {
+                        String::new()
+                    },
+                );
+            }
+            ("nft", ["list", "table", "inet", table]) if *table == plan::PROXY_NFT_TABLE => {
+                if f.proxy_nft {
+                    return Ok(
+                        "table inet n2s_proxy {\n\tchain prerouting {\n\t}\n\tchain output {\n\t}\n}".into(),
+                    );
+                }
+                return Err(io::ErrorKind::NotFound.into());
             }
             ("ip", ["-4", "route", "get", a]) => {
                 let dest = a.parse().unwrap();
@@ -579,7 +611,7 @@ mod proxy_apply_tests {
             .lock()
             .unwrap()
             .proxy_nft_script
-            .contains("tproxy to :7893"));
+            .contains("tproxy ip to :7893"));
         assert!(
             !f.0.lock().unwrap().proxy_nft_script.contains("udp"),
             "TCP only"

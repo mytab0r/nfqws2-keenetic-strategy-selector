@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -337,6 +337,7 @@ async fn status(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     let store = s.store.clone();
     blocking(move || {
         let enabled = storage::enabled(&store, "proxy").unwrap_or(true);
+        reap_exited_proxy(Path::new(&data_dir));
         let config = load_config(Path::new(&data_dir))?;
         let state = load_state(Path::new(&data_dir)).unwrap_or_default();
         let installed = proxy_binary_path().is_ok();
@@ -763,10 +764,9 @@ async fn fetch_subscription_inner(url: &str) -> io::Result<Vec<String>> {
             .host()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "хост обязателен"))?
             .to_string();
-        let port =
-            current_uri
-                .port_u16()
-                .unwrap_or_else(|| if scheme == "https" { 443 } else { 80 });
+        let port = current_uri
+            .port_u16()
+            .unwrap_or_else(|| if scheme == "https" { 443 } else { 80 });
         let path_and_query = current_uri
             .path_and_query()
             .map(|p| p.as_str())
@@ -1040,17 +1040,210 @@ fn process_is_proxy(pid: u32) -> bool {
     text.contains("n2s-proxy")
 }
 
+/// Дочерний процесс `n2s-proxy`, чтобы его можно было дождаться и перезапустить
+/// без зомби (раньше Child утекал через `mem::forget`).
+static PROXY_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
+/// Сериализует stop+spawn, чтобы параллельные restart не породили два процесса.
+static PROXY_RESTART: Mutex<()> = Mutex::new(());
+
+fn proc_state(pid: u32) -> Option<char> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let rest = stat.rsplit_once(')')?.1.trim_start();
+    rest.chars().next()
+}
+
+/// Живой (не зомби) процесс.
+fn process_alive(pid: u32) -> bool {
+    matches!(proc_state(pid), Some(c) if c != 'Z' && c != 'X')
+}
+
+fn send_signal(pid: u32, signal: i32) {
+    if pid > 1 && pid != std::process::id() {
+        // SAFETY: kill — системный вызов без указателей; ошибки игнорируем
+        // (процесс мог завершиться сам).
+        unsafe {
+            libc::kill(pid as libc::pid_t, signal);
+        }
+    }
+}
+
+fn reap_if_ours(pid: u32) {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    let ppid = stat
+        .rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+        .and_then(|v| v.parse::<i32>().ok());
+    if ppid == Some(std::process::id() as i32) {
+        // SAFETY: pid — наш прямой потомок; WNOHANG не блокирует.
+        unsafe {
+            libc::waitpid(pid as libc::pid_t, std::ptr::null_mut(), libc::WNOHANG);
+        }
+    }
+}
+
+fn wait_exit(pid: u32, timeout: Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while process_alive(pid) {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
+fn terminate_pid(pid: u32) {
+    send_signal(pid, libc::SIGTERM);
+    if !wait_exit(pid, Duration::from_secs(2)) {
+        send_signal(pid, libc::SIGKILL);
+        let _ = wait_exit(pid, Duration::from_secs(1));
+    }
+    reap_if_ours(pid);
+}
+
+/// Живой `n2s-proxy run --config ...` (не любой процесс с подстрокой в cmdline).
+fn proc_is_proxy_daemon(pid: u32) -> bool {
+    let Ok(raw) = fs::read(format!("/proc/{pid}/cmdline")) else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&raw);
+    let mut args = text.split('\0').filter(|a| !a.is_empty());
+    let argv0 = args.next().unwrap_or("");
+    let base = Path::new(argv0)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let rest: Vec<&str> = args.collect();
+    base == "n2s-proxy"
+        && rest.contains(&"run")
+        && rest
+            .iter()
+            .any(|a| *a == "--config" || a.starts_with("--config="))
+}
+
+fn proxy_pids_from_proc() -> Vec<u32> {
+    let own = std::process::id();
+    let mut pids = Vec::new();
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return pids;
+    };
+    for entry in entries.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|s| s.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if pid != own && proc_is_proxy_daemon(pid) {
+            pids.push(pid);
+        }
+    }
+    pids
+}
+
+/// Остановить прежний `n2s-proxy` (pid из proxy-state.json и/или найденный в
+/// /proc), дождаться выхода и убрать зомби. Чужие процессы не трогаем.
+fn stop_previous_proxy(state_pid: Option<u32>, slot: &Mutex<Option<std::process::Child>>) {
+    let mut seen = Vec::new();
+    let child = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(mut child) = child {
+        let pid = child.id();
+        seen.push(pid);
+        send_signal(pid, libc::SIGTERM);
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut exited = false;
+        while std::time::Instant::now() < deadline {
+            if let Ok(Some(_)) = child.try_wait() {
+                exited = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if !exited {
+            let _ = child.kill();
+        }
+        // wait() гарантирует reap зомби.
+        let _ = child.wait();
+    }
+    let mut candidates = Vec::new();
+    if let Some(pid) = state_pid {
+        if process_is_proxy(pid) {
+            candidates.push(pid);
+        }
+    }
+    candidates.extend(proxy_pids_from_proc());
+    candidates.sort_unstable();
+    candidates.dedup();
+    for pid in candidates {
+        if !seen.contains(&pid) && process_alive(pid) && process_is_proxy(pid) {
+            terminate_pid(pid);
+        }
+    }
+}
+
+/// Забрать завершившийся дочерний процесс (reap зомби) и снять pid в состоянии.
+fn reap_exited_proxy(data_dir: &Path) {
+    let exited = {
+        let mut guard = PROXY_CHILD.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.as_mut().map(|child| (child.id(), child.try_wait())) {
+            Some((pid, Ok(Some(status)))) => {
+                *guard = None;
+                Some((pid, status.to_string()))
+            }
+            Some((_, Err(_))) => {
+                *guard = None;
+                None
+            }
+            _ => None,
+        }
+    };
+    if let Some((pid, status)) = exited {
+        if let Ok(mut state) = load_state(data_dir) {
+            if state.pid == Some(pid) {
+                state.pid = None;
+                state.last_error = Some(format!("n2s-proxy завершился: {status}"));
+                let _ = save_state(data_dir, &state);
+            }
+        }
+    }
+}
+
+/// Автолечение процесса прокси (старт/таймер/доктор): запустить, если он не
+/// идёт и есть `proxy.json`; при `restart` — перезапустить (например, порт
+/// не слушается). Выключенный модуль и отсутствие конфига не трогаем.
+pub(crate) fn ensure_running(s: &Shared, restart: bool) {
+    if !storage::enabled(&s.store, "proxy").unwrap_or(true) {
+        return;
+    }
+    let data_dir = Path::new(&s.config.data_dir);
+    reap_exited_proxy(data_dir);
+    let state = load_state(data_dir).unwrap_or_default();
+    let running = state.pid.is_some_and(process_is_proxy);
+    if running && !restart {
+        return;
+    }
+    if !data_dir.join(PROXY_JSON).is_file() {
+        return;
+    }
+    let Ok(config) = load_config(data_dir) else {
+        return;
+    };
+    let _ = restart_proxy(s, &config);
+}
+
 /// Перезапуск процесса `n2s-proxy` при изменении конфига.
 /// Без бинаря — не падает, только пишет ошибку в состояние.
 fn restart_proxy(s: &Shared, config: &Config) -> io::Result<()> {
     if !storage::enabled(&s.store, "proxy").unwrap_or(true) {
         return Ok(());
     }
+    let data_dir = Path::new(&s.config.data_dir);
     let binary = match proxy_binary_path() {
         Ok(p) => p,
         Err(_) => {
             let _ = save_state(
-                Path::new(&s.config.data_dir),
+                data_dir,
                 &ProxyState {
                     last_error: Some("n2s-proxy binary not found".into()),
                     ..Default::default()
@@ -1059,19 +1252,23 @@ fn restart_proxy(s: &Shared, config: &Config) -> io::Result<()> {
             return Ok(());
         }
     };
-    let mut cmd = tokio::process::Command::new(&binary);
+    let _restart_guard = PROXY_RESTART.lock().unwrap_or_else(|e| e.into_inner());
+    let old_pid = load_state(data_dir).ok().and_then(|st| st.pid);
+    stop_previous_proxy(old_pid, &PROXY_CHILD);
+    let mut cmd = std::process::Command::new(&binary);
     cmd.arg("run")
         .arg("--config")
-        .arg(Path::new(&s.config.data_dir).join(PROXY_JSON));
+        .arg(data_dir.join(PROXY_JSON));
     cmd.stdout(std::process::Stdio::null());
     cmd.stderr(std::process::Stdio::null());
     match cmd.spawn() {
         Ok(child) => {
             let pid = child.id();
+            *PROXY_CHILD.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
             let _ = save_state(
-                Path::new(&s.config.data_dir),
+                data_dir,
                 &ProxyState {
-                    pid,
+                    pid: Some(pid),
                     updated_at: Some(
                         SystemTime::now()
                             .duration_since(UNIX_EPOCH)
@@ -1084,12 +1281,11 @@ fn restart_proxy(s: &Shared, config: &Config) -> io::Result<()> {
                     last_error: None,
                 },
             );
-            std::mem::forget(child);
             Ok(())
         }
         Err(e) => {
             let _ = save_state(
-                Path::new(&s.config.data_dir),
+                data_dir,
                 &ProxyState {
                     last_error: Some(format!("не удалось запустить n2s-proxy: {e}")),
                     ..Default::default()
@@ -1135,6 +1331,46 @@ mod tests {
         assert!(!masked.contains("secret.server".replace("secret", "***").as_str()));
         // не-URI → "***".
         assert_eq!(Connection::uri_masked("not-a-uri"), "***");
+    }
+
+    #[test]
+    fn stop_previous_proxy_reaps_and_kills_old_instance() {
+        use std::os::unix::process::CommandExt;
+        let slot: Mutex<Option<std::process::Child>> = Mutex::new(None);
+        let mut external = std::process::Command::new("sleep")
+            .arg("30")
+            .arg0("n2s-proxy")
+            .spawn()
+            .unwrap();
+        let external_pid = external.id();
+        stop_previous_proxy(Some(external_pid), &slot);
+        assert!(!process_alive(external_pid));
+        let _ = external.wait();
+        // Child из слота: stop сам делает wait() — зомби не остаётся.
+        let child = std::process::Command::new("sleep")
+            .arg("30")
+            .arg0("n2s-proxy")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        *slot.lock().unwrap() = Some(child);
+        stop_previous_proxy(None, &slot);
+        assert!(slot.lock().unwrap().is_none());
+        assert!(!process_alive(pid));
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    }
+
+    #[test]
+    fn stop_previous_proxy_leaves_foreign_pid_alone() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        stop_previous_proxy(Some(pid), &Mutex::new(None));
+        assert!(process_alive(pid));
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     #[test]

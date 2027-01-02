@@ -4,7 +4,7 @@
 use super::{
     err,
     inventory::{Kernel, Object},
-    plan::{Family, Plan, Prefix},
+    plan::{Family, Plan, Prefix, Target},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -270,6 +270,9 @@ pub(super) fn verify(
     for family in [Family::V4, Family::V6] {
         let mut expected = Vec::new();
         for (s, i) in plan.flows().filter(|(s, _)| s.dest.family() == family) {
+            if plan.targets.get(i).is_some_and(Target::is_proxy) {
+                continue;
+            }
             let Some(iface) = plan.effective(s, i) else {
                 continue;
             };

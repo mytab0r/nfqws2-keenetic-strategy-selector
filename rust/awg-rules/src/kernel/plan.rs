@@ -1070,7 +1070,7 @@ impl Plan {
                 format!("{af} saddr {} {af} daddr {}", s.source, s.dest)
             };
             nft_rules.push(format!(
-                "{addr} meta l4proto tcp meta mark set {PROXY_MARK:#x} tproxy to :{PROXY_TPROXY_PORT}"
+                "{addr} meta l4proto tcp meta mark set {PROXY_MARK:#x} tproxy {af} to :{PROXY_TPROXY_PORT}"
             ));
             args.extend(["fwmark".to_owned(), format!("{PROXY_MARK:#x}")]);
             args.extend(["lookup".to_owned(), PROXY_TABLE.to_string()]);
@@ -1086,6 +1086,8 @@ impl Plan {
             "lo".to_owned(),
             "table".to_owned(),
             PROXY_TABLE.to_string(),
+            "proto".to_owned(),
+            "242".to_owned(),
         ]);
         routes.push(vec![
             "-6".to_owned(),
@@ -1097,6 +1099,8 @@ impl Plan {
             "lo".to_owned(),
             "table".to_owned(),
             PROXY_TABLE.to_string(),
+            "proto".to_owned(),
+            "242".to_owned(),
         ]);
         let mut nft = String::new();
         if !nft_rules.is_empty() {
@@ -4421,7 +4425,7 @@ mod proxy_target_tests {
         assert!(
             hooks
                 .nft
-                .contains("meta l4proto tcp meta mark set 0x80000 tproxy to :7893"),
+                .contains("meta l4proto tcp meta mark set 0x80000 tproxy ip to :7893"),
             "{}",
             hooks.nft
         );
@@ -4452,6 +4456,7 @@ mod proxy_target_tests {
             hooks.nft
         );
         assert!(hooks.nft.contains("meta mark set 0x80000"), "{}", hooks.nft);
+        assert!(hooks.nft.contains("tproxy ip6 to :7893"), "{}", hooks.nft);
         assert!(
             hooks.rules[0]
                 .join(" ")
@@ -4519,7 +4524,9 @@ mod proxy_target_tests {
             );
         }
         // And not within Keenetic low bits (bits 0-15).
-        assert!(PROXY_MARK & 0x0000_ffff == 0);
+        const {
+            assert!(PROXY_MARK & 0x0000_ffff == 0);
+        }
         // Pref is free (70 vs AWG 68/69, DNS 70..+slot).
         assert_ne!(crate::kernel::plan::PROXY_PREF.parse::<u32>().unwrap(), 68);
         assert_ne!(crate::kernel::plan::PROXY_PREF.parse::<u32>().unwrap(), 69);

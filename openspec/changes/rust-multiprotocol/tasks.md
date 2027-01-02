@@ -5,7 +5,7 @@
       ring/rustls/shaped-rustls/quinn/h3/nfqws2-tls-roots; CLI `check --config`,
       `run --config`, `--version`; config `<data>/proxy.json`, URI-парсеры
       vless/trojan/ss/hy2 с маскированием секретов; state-файл 0600 (design §7).
-- [ ] `T0.2` сразу после каркаса: `cargo check -p nfqws2-proxy --target
+- [x] `T0.2` сразу после каркаса: `cargo check -p nfqws2-proxy --target
       mipsel-unknown-linux-musl` (build-std, `nightly-2026-07-11`, как в
       `scripts/build-rust-compact.sh`); красный mipsel = блокер change.
 - [x] `T0.3` SOCKS5 + HTTP CONNECT на loopback, TPROXY на `0.0.0.0:7893`
@@ -80,7 +80,7 @@
       (blocked by: T2.4).
 
 ## 5. Проверка и релиз
-- [ ] `T5.1` хост-сборка и mipsel-musl cross-build `n2s-proxy`, проверка ELF
+- [x] `T5.1` хост-сборка и mipsel-musl cross-build `n2s-proxy`, проверка ELF
       (нет Go/CGO/aws-lc/BoringSSL), размер <12 MiB и idle RSS <24 MiB;
       `scripts/agent/check.sh --fast` (blocked by: T0–T3).
 - [ ] `T5.2` полный `scripts/agent/check.sh`, compact-пакет, тесты фида

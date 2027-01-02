@@ -548,7 +548,8 @@ def verify_native(feed, binaries):
     shared = all(r["Version"].endswith("+shared") for r in records)
     if shared:
         expected.add("tools")
-    if names != expected or len(records) != len(expected):
+    allowed = (expected, expected | {"awgtun"})
+    if names not in allowed or len(records) != len(names):
         raise ValueError(f"unexpected set of IPKs: {names}")
     panel = (binaries / "nfqws2-strategy").read_bytes()
     for r in records:
@@ -577,10 +578,19 @@ def verify_native(feed, binaries):
             if catalog != builder.CATALOG.read_bytes() or catalog in panel:
                 raise ValueError("wrong strategy catalog")
         if module == "proxy":
-            data, mode = payload[f"{builder.LIB}/usr/bin/n2s-proxy"]
+            data, mode = payload["opt/usr/bin/n2s-proxy"]
             if mode != 0o755 or data != (binaries / "n2s-proxy").read_bytes():
                 raise ValueError(f"incorrect binary or mode for n2s-proxy")
             builder.check_elf(binaries / "n2s-proxy", r["Architecture"], static=True)
+            continue
+        if module == "awgtun":
+            data, mode = payload["opt/usr/bin/awgtun-cli"]
+            if mode != 0o755:
+                raise ValueError("incorrect mode for awgtun-cli")
+            with tempfile.NamedTemporaryFile() as extracted:
+                extracted.write(data)
+                extracted.flush()
+                builder.check_elf(Path(extracted.name), r["Architecture"], static=True)
             continue
         relative = "n2s-compact" if module == "compact" else f"modules/{module}/nfqws2-{module}"
         name = "nfqws2-strategy" if module == "compact" else f"nfqws2-{module}"

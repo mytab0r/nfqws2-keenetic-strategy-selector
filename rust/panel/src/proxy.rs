@@ -75,24 +75,6 @@ fn write_atomic_0600(path: impl AsRef<Path>, tmp: impl AsRef<Path>, json: &str) 
     Ok(())
 }
 
-/// Сериализованное RMW над proxy.json: загрузить, mutate, сохранить под
-/// мьютексом; вернуть актуальный конфиг.
-fn modify_config<F, T>(data_dir: &Path, f: F) -> io::Result<(Config, T)>
-where
-    F: FnOnce(&mut Config) -> io::Result<T>,
-{
-    let _guard = PROXY_CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut config = load_config(data_dir)?;
-    let t = f(&mut config)?;
-    let json = serde_json::to_string_pretty(&config)?;
-    write_atomic_0600(
-        &data_dir.join(PROXY_JSON),
-        &data_dir.join(format!("{PROXY_JSON}.tmp")),
-        &json,
-    )?;
-    Ok((config, t))
-}
-
 /// Применить изменения к proxy.json и перезапустить демон. При ошибке
 /// перезапуска откатывает конфиг к предыдущему и пробрасывает ошибку клиенту.
 fn apply_with_restart<F>(s: &Shared, data_dir: &Path, f: F) -> io::Result<Config>
@@ -105,14 +87,14 @@ where
     f(&mut config)?;
     let json = serde_json::to_string_pretty(&config)?;
     write_atomic_0600(
-        &data_dir.join(PROXY_JSON),
-        &data_dir.join(format!("{PROXY_JSON}.tmp")),
+        data_dir.join(PROXY_JSON),
+        data_dir.join(format!("{PROXY_JSON}.tmp")),
         &json,
     )?;
     if let Err(e) = restart_proxy(s, &config) {
         let _ = write_atomic_0600(
-            &data_dir.join(PROXY_JSON),
-            &data_dir.join(format!("{PROXY_JSON}.tmp")),
+            data_dir.join(PROXY_JSON),
+            data_dir.join(format!("{PROXY_JSON}.tmp")),
             &serde_json::to_string_pretty(&old)?,
         );
         return Err(e);
@@ -127,14 +109,14 @@ fn apply_with_restart_config(s: &Shared, data_dir: &Path, config: Config) -> io:
     let old = load_config(data_dir)?;
     let json = serde_json::to_string_pretty(&config)?;
     write_atomic_0600(
-        &data_dir.join(PROXY_JSON),
-        &data_dir.join(format!("{PROXY_JSON}.tmp")),
+        data_dir.join(PROXY_JSON),
+        data_dir.join(format!("{PROXY_JSON}.tmp")),
         &json,
     )?;
     if let Err(e) = restart_proxy(s, &config) {
         let _ = write_atomic_0600(
-            &data_dir.join(PROXY_JSON),
-            &data_dir.join(format!("{PROXY_JSON}.tmp")),
+            data_dir.join(PROXY_JSON),
+            data_dir.join(format!("{PROXY_JSON}.tmp")),
             &serde_json::to_string_pretty(&old)?,
         );
         return Err(e);
@@ -263,13 +245,11 @@ fn validate_connection_uri(uri: &str) -> io::Result<()> {
                 ))
             }
         }
-    } else if scheme == "hy2" || scheme == "hysteria2" {
-        if userinfo.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "auth обязателен для hysteria2",
-            ));
-        }
+    } else if (scheme == "hy2" || scheme == "hysteria2") && userinfo.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "auth обязателен для hysteria2",
+        ));
     }
     Ok(())
 }
@@ -351,7 +331,7 @@ fn sid_ok(sid: &str) -> bool {
     if sid.is_empty() {
         return true;
     }
-    sid.len() <= 16 && sid.len() % 2 == 0 && sid.bytes().all(|b| b.is_ascii_hexdigit())
+    sid.len() <= 16 && sid.len().is_multiple_of(2) && sid.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Перенастроить состояние панели при автообновлении подписок: вызов из timer.
@@ -364,7 +344,7 @@ pub(crate) async fn refresh_due_subscriptions(s: &Shared) {
     let due = match blocking({
         let data_dir_inner = data_dir.clone();
         move || {
-            let mut subs = load_subscriptions(Path::new(&data_dir_inner))?;
+            let subs = load_subscriptions(Path::new(&data_dir_inner))?;
             let due: Vec<String> = subs
                 .items
                 .iter()
@@ -580,21 +560,6 @@ fn load_config(data_dir: &Path) -> io::Result<Config> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Config::default()),
         Err(e) => Err(e),
     }
-}
-
-/// Атомарно сохраняет конфиг в `<data>/proxy.json` (0600).
-fn save_config(data_dir: &Path, config: &Config) -> io::Result<()> {
-    let path = data_dir.join(PROXY_JSON);
-    let tmp = data_dir.join(format!("{PROXY_JSON}.tmp"));
-    let json = serde_json::to_string_pretty(config)?;
-    fs::write(&tmp, json)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
-    }
-    fs::rename(&tmp, &path)?;
-    Ok(())
 }
 
 /// Загружает подписки из `<data>/proxy-subscriptions.json`.
@@ -914,7 +879,7 @@ async fn set_active(
 async fn apply(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
     let data_dir = s.config.data_dir.clone();
     blocking(move || {
-        let config = apply_with_restart(&s, Path::new(&data_dir), |config| Ok(()))?;
+        let config = apply_with_restart(&s, Path::new(&data_dir), |_| Ok(()))?;
         Ok(Json(json!({"ok": true, "active_id": config.active})))
     })
     .await
@@ -1114,7 +1079,7 @@ async fn refresh_subscription_inner(
     subscription_id: &str,
     now: i64,
 ) -> io::Result<(String, usize, usize, usize)> {
-    let mut subs = load_subscriptions(data_dir)?;
+    let subs = load_subscriptions(data_dir)?;
     let sub = subs
         .items
         .iter()
@@ -1152,8 +1117,8 @@ fn record_subscription_error(
     }
     let json = serde_json::to_string_pretty(&subs)?;
     write_atomic_0600(
-        &data_dir.join(PROXY_SUBSCRIPTIONS_JSON),
-        &data_dir.join(format!("{PROXY_SUBSCRIPTIONS_JSON}.tmp")),
+        data_dir.join(PROXY_SUBSCRIPTIONS_JSON),
+        data_dir.join(format!("{PROXY_SUBSCRIPTIONS_JSON}.tmp")),
         &json,
     )?;
     Ok(())
@@ -1208,13 +1173,13 @@ fn refresh_connections_from_uris(
     let json_subs = serde_json::to_string_pretty(&subs)?;
     let json_config = serde_json::to_string_pretty(&config)?;
     write_atomic_0600(
-        &data_dir.join(PROXY_SUBSCRIPTIONS_JSON),
-        &data_dir.join(format!("{PROXY_SUBSCRIPTIONS_JSON}.tmp")),
+        data_dir.join(PROXY_SUBSCRIPTIONS_JSON),
+        data_dir.join(format!("{PROXY_SUBSCRIPTIONS_JSON}.tmp")),
         &json_subs,
     )?;
     write_atomic_0600(
-        &data_dir.join(PROXY_JSON),
-        &data_dir.join(format!("{PROXY_JSON}.tmp")),
+        data_dir.join(PROXY_JSON),
+        data_dir.join(format!("{PROXY_JSON}.tmp")),
         &json_config,
     )?;
     Ok((added, updated))
@@ -1858,14 +1823,19 @@ mod tests {
         use std::os::unix::process::CommandExt;
         let slot: Mutex<Option<std::process::Child>> = Mutex::new(None);
         // Критерии proc_is_proxy_daemon: argv0 базовое имя `n2s-proxy`, `run` и `--config`.
-        let mut external = std::process::Command::new("sleep")
-            .arg("30")
-            .arg0("n2s-proxy")
-            .arg("run")
-            .arg("--config")
-            .arg("/tmp/x.json")
-            .spawn()
-            .unwrap();
+        let spawn_fake = || {
+            std::process::Command::new("sh")
+                .arg0("n2s-proxy")
+                .arg("-c")
+                .arg("read _")
+                .arg("run")
+                .arg("--config")
+                .arg("/tmp/x.json")
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let mut external = spawn_fake();
         let external_pid = external.id();
         // spawn возвращается до того, как /proc/<pid>/cmdline заполнится.
         let deadline = std::time::Instant::now() + Duration::from_secs(15);
@@ -1882,14 +1852,7 @@ mod tests {
         assert!(!process_alive(external_pid));
         let _ = external.wait();
         // Child из слота: stop сам делает wait() — зомби не остаётся.
-        let child = std::process::Command::new("sleep")
-            .arg("30")
-            .arg0("n2s-proxy")
-            .arg("run")
-            .arg("--config")
-            .arg("/tmp/x.json")
-            .spawn()
-            .unwrap();
+        let child = spawn_fake();
         let pid = child.id();
         *slot.lock().unwrap() = Some(child);
         stop_previous_proxy(None, &slot);
@@ -2384,7 +2347,7 @@ mod tests {
         )
         .await;
         assert_eq!(code, 200, "{body}");
-        let id: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
+        let _id: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
             .as_str()
             .unwrap()
             .to_string();
@@ -2427,7 +2390,7 @@ mod tests {
         )
         .await;
         assert_eq!(code, 200, "{body}");
-        let id: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
+        let _id: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
             .as_str()
             .unwrap()
             .to_string();

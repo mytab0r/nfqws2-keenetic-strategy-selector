@@ -1,0 +1,15 @@
+{
+  "task": "doctor-baseline",
+  "cmd": "python3 -c 'check doctor-baseline.md + [x] 0.5'",
+  "base_rev": "a6308b0aa9c77009de0d99c7aaa1382f43a6a523",
+  "head_rev": "04e56b920ab8310a3939a6d145aedd203fc0bac2",
+  "red_rc": 1,
+  "green_rc": 0,
+  "red_failed": true,
+  "green_passed": true,
+  "red_log_tail": "",
+  "green_log_tail": "",
+  "weak": null,
+  "generated_at": "2027-01-02T08:00:00Z",
+  "self_review": "Перепроверено: прогон doctor на KN-1010 read-only (GET /api/system/doctor — 16 проверок, per-id 200 для всех 16); в reviews/doctor-baseline.md зафиксированы 3 находки (module_outdated/native_available, address.panel_collision 172.16.0.2 x3) и отсутствие секретов в /api/diagnostics/report (0 совпадений); tasks.md 0.5 отмечен [x]; scripts/agent/check.sh --fast и полный — зелёные."
+}

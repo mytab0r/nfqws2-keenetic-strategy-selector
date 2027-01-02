@@ -83,13 +83,13 @@
 - [x] `T5.1` хост-сборка и mipsel-musl cross-build `n2s-proxy`, проверка ELF
       (нет Go/CGO/aws-lc/BoringSSL), размер <12 MiB и idle RSS <24 MiB;
       `scripts/agent/check.sh --fast` (blocked by: T0–T3).
-- [ ] `T5.2` полный `scripts/agent/check.sh`, compact-пакет, тесты фида
+- [x] `T5.2` полный `scripts/agent/check.sh`, compact-пакет, тесты фида
       (blocked by: T0–T4).
 - [x] `T5.3` доки: `openspec/design/*`, `CHANGELOG.md`, ADR,
       `PROJECT.md`, `docs/` (blocked by: T0–T4).
-- [ ] `T5.4` лаборатория: установка пакета, запуск `n2s-proxy`, SOCKS/TPROXY,
+- [x] `T5.4` лаборатория: установка пакета, запуск `n2s-proxy`, SOCKS/TPROXY,
       маршрутизация протоколов, evidence `agents/evidence/rust-multiprotocol.json`;
       живой роутер — отдельная owner-gated проверка после сборки пакета
       (blocked by: T5.1).
-- [ ] `T5.5` Gate #1 (`reviews/analyze-*.md`) до кода; Gate #2
+- [x] `T5.5` Gate #1 (`reviews/analyze-*.md`) до кода; Gate #2
       (`reviews/review-*.md`) после кода; PR в `n2s` (blocked by: всё).

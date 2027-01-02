@@ -13,6 +13,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -42,6 +43,351 @@ const SUBSCRIPTION_MAX_REDIRECTS: usize = 3;
 
 /// Префиксы URI, которые принимает панель.
 const URI_SCHEMES: &[&str] = &["vless://", "trojan://", "ss://", "hy2://", "hysteria2://"];
+
+/// Сериализует read-modify-write proxy.json / proxy-subscriptions.json и
+/// парные операции config+подписки из параллельных HTTP-обработчиков.
+static PROXY_CONFIG_LOCK: Mutex<()> = Mutex::new(());
+
+/// Пишет `json` во временный файл с режимом 0600 (без окна umask) и атомарно
+/// переименовывает на `path`. Неleave `.tmp` при ошибке записи.
+fn write_atomic_0600(path: impl AsRef<Path>, tmp: impl AsRef<Path>, json: &str) -> io::Result<()> {
+    let path = path.as_ref();
+    let tmp = tmp.as_ref();
+    let _ = fs::remove_file(tmp);
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(tmp)?;
+        file.write_all(json.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(tmp, json)?;
+    }
+    fs::rename(tmp, path)?;
+    Ok(())
+}
+
+/// Сериализованное RMW над proxy.json: загрузить, mutate, сохранить под
+/// мьютексом; вернуть актуальный конфиг.
+fn modify_config<F, T>(data_dir: &Path, f: F) -> io::Result<(Config, T)>
+where
+    F: FnOnce(&mut Config) -> io::Result<T>,
+{
+    let _guard = PROXY_CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut config = load_config(data_dir)?;
+    let t = f(&mut config)?;
+    let json = serde_json::to_string_pretty(&config)?;
+    write_atomic_0600(
+        &data_dir.join(PROXY_JSON),
+        &data_dir.join(format!("{PROXY_JSON}.tmp")),
+        &json,
+    )?;
+    Ok((config, t))
+}
+
+/// Применить изменения к proxy.json и перезапустить демон. При ошибке
+/// перезапуска откатывает конфиг к предыдущему и пробрасывает ошибку клиенту.
+fn apply_with_restart<F>(s: &Shared, data_dir: &Path, f: F) -> io::Result<Config>
+where
+    F: FnOnce(&mut Config) -> io::Result<()>,
+{
+    let _guard = PROXY_CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut config = load_config(data_dir)?;
+    let old = config.clone();
+    f(&mut config)?;
+    let json = serde_json::to_string_pretty(&config)?;
+    write_atomic_0600(
+        &data_dir.join(PROXY_JSON),
+        &data_dir.join(format!("{PROXY_JSON}.tmp")),
+        &json,
+    )?;
+    if let Err(e) = restart_proxy(s, &config) {
+        let _ = write_atomic_0600(
+            &data_dir.join(PROXY_JSON),
+            &data_dir.join(format!("{PROXY_JSON}.tmp")),
+            &serde_json::to_string_pretty(&old)?,
+        );
+        return Err(e);
+    }
+    Ok(config)
+}
+
+/// То же, но с уже загруженным и изменённым `config` (для массовых операций
+/// вроде import, где изменения накапливаются локально).
+fn apply_with_restart_config(s: &Shared, data_dir: &Path, config: Config) -> io::Result<Config> {
+    let _guard = PROXY_CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let old = load_config(data_dir)?;
+    let json = serde_json::to_string_pretty(&config)?;
+    write_atomic_0600(
+        &data_dir.join(PROXY_JSON),
+        &data_dir.join(format!("{PROXY_JSON}.tmp")),
+        &json,
+    )?;
+    if let Err(e) = restart_proxy(s, &config) {
+        let _ = write_atomic_0600(
+            &data_dir.join(PROXY_JSON),
+            &data_dir.join(format!("{PROXY_JSON}.tmp")),
+            &serde_json::to_string_pretty(&old)?,
+        );
+        return Err(e);
+    }
+    Ok(config)
+}
+
+/// Валидация URI подключения перед сохранением по тем же правилам, что
+/// крейт `nfqws2-proxy` (scheme/host/port/uuid/security/method).
+/// Возвращает ошибку без раскрытия секрета.
+fn validate_connection_uri(uri: &str) -> io::Result<()> {
+    let (scheme, _, _) = Connection::parse_uri(uri)?;
+    let rest = uri
+        .strip_prefix(format!("{scheme}://").as_str())
+        .unwrap_or(uri);
+    // query part (до #) для security/flow/type/plugin.
+    let query = rest.split('#').next().unwrap_or(rest);
+    // ss://userinfo@host:port (userinfo = base64(method:password)) или
+    // legacy ss://base64(method:password@host:port) без @.
+    if scheme == "ss" {
+        // plugin только для ss.
+        if param(query, "plugin").is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "plugin не поддерживается",
+            ));
+        }
+        if rest.contains('@') {
+            let userinfo = rest.split('@').next().unwrap_or("");
+            let decoded = base64url_decode_userinfo(userinfo).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "ss userinfo не декодируется")
+            })?;
+            let text = String::from_utf8_lossy(&decoded);
+            let method = text.split(':').next().unwrap_or("");
+            if !matches!(
+                method,
+                "aes-128-gcm" | "aes-256-gcm" | "chacha20-ietf-poly1305"
+            ) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "неподдерживаемый метод ss",
+                ));
+            }
+        } else {
+            let b64 = rest.split('?').next().unwrap_or(rest).trim_end_matches('/');
+            let decoded = base64url_decode_userinfo(b64).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "legacy ss не декодируется")
+            })?;
+            let text = String::from_utf8_lossy(&decoded);
+            let method = text.split(':').next().unwrap_or("");
+            if !matches!(
+                method,
+                "aes-128-gcm" | "aes-256-gcm" | "chacha20-ietf-poly1305"
+            ) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "неподдерживаемый метод ss",
+                ));
+            }
+        }
+        return Ok(());
+    }
+    // userinfo (секрет) до @.
+    let userinfo = match rest.find('@') {
+        Some(at) => &rest[..at],
+        None => "",
+    };
+    if userinfo.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "секрет (пароль/UUID) обязателен",
+        ));
+    }
+    if scheme == "vless" {
+        if !is_valid_uuid(userinfo.split(':').next().unwrap_or(userinfo)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "неверный UUID для vless",
+            ));
+        }
+        let security = param(query, "security");
+        match security.as_deref() {
+            Some("reality") => {
+                let pbk = param(query, "pbk");
+                let pbk = pbk.as_deref().unwrap_or("");
+                if !pbk_ok(pbk) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "неверный pbk для reality",
+                    ));
+                }
+                let sid = param(query, "sid");
+                if !sid_ok(sid.as_deref().unwrap_or("")) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "неверный sid для reality",
+                    ));
+                }
+            }
+            Some("tls") | Some("none") | Some("") | None => {}
+            Some(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "неподдерживаемая security для vless",
+                ))
+            }
+        }
+        // type ∈ tcp|"" (пусто как отсутствующее), иначе err (vision/ws/grpc/none).
+        let typ = param(query, "type");
+        match typ.as_deref() {
+            Some("tcp") | Some("") | None => {}
+            Some(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "неподдерживаемый тип транспорта для vless",
+                ))
+            }
+        }
+        let flow = param(query, "flow");
+        match flow.as_deref() {
+            Some("") | Some("none") | None => {}
+            Some(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "vision flow не поддерживается",
+                ))
+            }
+        }
+    } else if scheme == "hy2" || scheme == "hysteria2" {
+        if userinfo.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "auth обязателен для hysteria2",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn param(query: &str, key: &str) -> Option<String> {
+    query
+        .split(['?', '#'])
+        .nth(1)
+        .unwrap_or("")
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v.to_string())
+}
+
+/// UUID как в daemon: 32 hex-символа, дефисы игнорируются.
+fn is_valid_uuid(s: &str) -> bool {
+    let s = s.trim();
+    let hex: String = s.chars().filter(|c| *c != '-').collect();
+    hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// base64url/deкод SIP002 userinfo ss (std или url-safe, без pad).
+fn base64url_decode_userinfo(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim_end_matches('=');
+    if s.is_empty() || s.len() % 4 == 1 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for chunk in s.as_bytes().chunks(4) {
+        let mut n = 0u32;
+        let mut valid = 0u32;
+        for &b in chunk {
+            n = (n << 6)
+                | match b {
+                    b'A'..=b'Z' => (b - b'A') as u32,
+                    b'a'..=b'z' => (26 + b - b'a') as u32,
+                    b'0'..=b'9' => (52 + b - b'0') as u32,
+                    b'+' | b'-' => 62,
+                    b'/' | b'_' => 63,
+                    _ => return None,
+                };
+            valid += 1;
+        }
+        n <<= (4 - valid) * 6;
+        match valid {
+            4 => {
+                out.push((n >> 16) as u8);
+                out.push(((n >> 8) & 0xFF) as u8);
+                out.push((n & 0xFF) as u8);
+            }
+            3 => {
+                out.push((n >> 16) as u8);
+                out.push(((n >> 8) & 0xFF) as u8);
+            }
+            2 => {
+                out.push((n >> 16) as u8);
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+fn pbk_ok(pbk: &str) -> bool {
+    let pbk = pbk.trim();
+    if pbk.len() == 64 && pbk.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return true;
+    }
+    // base64url: 43 или 44 символа, алфавит A-Za-z0-9-_ , без '+'/'/'/'='.
+    (pbk.len() == 43 || pbk.len() == 44)
+        && pbk
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn sid_ok(sid: &str) -> bool {
+    let sid = sid.trim();
+    if sid.is_empty() {
+        return true;
+    }
+    sid.len() <= 16 && sid.len() % 2 == 0 && sid.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Перенастроить состояние панели при автообновлении подписок: вызов из timer.
+pub(crate) async fn refresh_due_subscriptions(s: &Shared) {
+    let data_dir = s.config.data_dir.clone();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let due = match blocking({
+        let data_dir_inner = data_dir.clone();
+        move || {
+            let mut subs = load_subscriptions(Path::new(&data_dir_inner))?;
+            let due: Vec<String> = subs
+                .items
+                .iter()
+                .filter(|s| s.enabled)
+                .filter(|s| {
+                    let interval_secs = s.interval_hours as i64 * 3600;
+                    let last = s.updated_at.unwrap_or(0);
+                    now - last >= interval_secs
+                })
+                .map(|s| s.id.clone())
+                .collect::<Vec<String>>();
+            Ok(due)
+        }
+    })
+    .await
+    {
+        Ok(d) => d,
+        Err(_) => return,
+    };
+    for id in due {
+        let _ = crate::proxy::refresh_subscription_inner(Path::new(&data_dir), &id, now).await;
+    }
+}
 
 pub fn routes() -> Router<Shared> {
     Router::new()
@@ -125,6 +471,7 @@ struct ConnectionView {
 impl Connection {
     /// Упрощённый парсер URI в панели (без зависимости от крейта proxy).
     /// Возвращает (scheme, server, port) или ошибку. Не раскрывает секрет в ошибке.
+    /// Принимает `ss://<base64(method:password@host:port)>` (legacy SIP002 без @).
     fn parse_uri(uri: &str) -> io::Result<(String, String, u16)> {
         let scheme = URI_SCHEMES
             .iter()
@@ -135,23 +482,67 @@ impl Connection {
         let scheme = scheme.strip_suffix("://").unwrap_or(scheme).to_string();
         let rest = uri.strip_prefix(scheme.as_str()).unwrap_or(uri);
         let rest = rest.strip_prefix("://").unwrap_or(rest);
-        // Убираем userinfo (до @).
-        let hostpart = rest.split('@').nth(1).unwrap_or(rest);
-        // Отрезаем путь/запрос/фрагмент.
-        let hostpart = hostpart.split(['/', '?', '#']).next().unwrap_or("");
-        let (host, port) = match hostpart.rsplit_once(':') {
-            Some((h, p)) => {
-                let port: u16 = p
-                    .parse()
-                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "неверный порт"))?;
-                (h.to_string(), port)
-            }
-            None => {
+        // Legacy ss://base64(method:password@host:port) — нет userinfo/@.
+        if scheme == "ss" && !rest.contains('@') {
+            let b64 = rest.split(['#', '?']).next().unwrap_or(rest);
+            let decoded = base64_decode(b64).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "legacy ss не декодируется")
+            })?;
+            let text = String::from_utf8_lossy(&decoded);
+            let hostpart = text
+                .split('@')
+                .nth(1)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "нет хоста в ss"))?;
+            let port = hostpart
+                .rsplit_once(':')
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "порт обязателен"))?
+                .1
+                .parse::<u16>()
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "неверный порт"))?;
+            let host = hostpart
+                .rsplit_once(':')
+                .map(|(h, _)| h.to_string())
+                .unwrap_or_default();
+            if host.is_empty() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "порт обязателен",
-                ))
+                    "сервер обязателен",
+                ));
             }
+            return Ok((scheme, host, port));
+        }
+        // Убираем userinfo (до @).
+        let hostpart = rest.split('@').nth(1).unwrap_or(rest);
+        // Отрезаем путь/запрос/фрагмент (хвостовой `/` не ломает парсинг).
+        let hostpart = hostpart.split(['/', '?', '#']).next().unwrap_or("");
+        if hostpart.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "сервер обязателен",
+            ));
+        }
+        // [::1]:443 — IPv6 в скобках; иначе host:port.
+        let (host, port) = if hostpart.starts_with('[') {
+            let end = hostpart
+                .find(']')
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "неверный адрес"))?;
+            let host = &hostpart[1..end];
+            let rest_after = &hostpart[end + 1..];
+            let port_str = rest_after
+                .strip_prefix(':')
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "порт обязателен"))?;
+            let port: u16 = port_str
+                .parse()
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "неверный порт"))?;
+            (host.to_string(), port)
+        } else {
+            let (h, p) = hostpart
+                .rsplit_once(':')
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "порт обязателен"))?;
+            let port: u16 = p
+                .parse()
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "неверный порт"))?;
+            (h.to_string(), port)
         };
         if host.is_empty() {
             return Err(io::Error::new(
@@ -341,7 +732,7 @@ async fn status(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
         let config = load_config(Path::new(&data_dir))?;
         let state = load_state(Path::new(&data_dir)).unwrap_or_default();
         let installed = proxy_binary_path().is_ok();
-        let running = state.pid.is_some_and(process_is_proxy);
+        let running = state.pid.is_some_and(proc_is_proxy_daemon);
         Ok(Json(json!({
             "installed": installed,
             "enabled": enabled,
@@ -404,23 +795,22 @@ async fn add_connection(
 ) -> Result<Json<Value>, ApiError> {
     let data_dir = s.config.data_dir.clone();
     blocking(move || {
-        let _parsed = Connection::parse_uri(&req.uri)?;
+        validate_connection_uri(&req.uri)?;
         let uri_masked = Connection::uri_masked(&req.uri);
         let protocol = Connection::protocol_from_uri(&req.uri);
-        let mut config = load_config(Path::new(&data_dir))?;
         let id = nfqws2_store::new_id().map_err(|e| io::Error::other(e.to_string()))?;
         let name = req
             .name
             .unwrap_or_else(|| format!("{protocol}-{}", &id[..8]));
-        let connection = Connection {
-            id: id.clone(),
-            name: name.clone(),
-            uri: req.uri,
-            enabled: true,
-        };
-        config.connections.push(connection);
-        save_config(Path::new(&data_dir), &config)?;
-        let _ = restart_proxy(&s, &config);
+        let config = apply_with_restart(&s, Path::new(&data_dir), |config| {
+            config.connections.push(Connection {
+                id: id.clone(),
+                name: name.clone(),
+                uri: req.uri.clone(),
+                enabled: true,
+            });
+            Ok(())
+        })?;
         Ok(Json(json!({
             "connection": json!({"id": id, "name": name, "uri_masked": uri_masked}),
             "active_id": config.active,
@@ -444,20 +834,25 @@ async fn update_connection(
 ) -> Result<Json<Value>, ApiError> {
     let data_dir = s.config.data_dir.clone();
     blocking(move || {
-        let mut config = load_config(Path::new(&data_dir))?;
-        let conn = config
-            .connections
-            .iter_mut()
-            .find(|c| c.id == id)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "подключение не найдено"))?;
-        if let Some(name) = req.name {
-            conn.name = name;
-        }
-        if let Some(enabled) = req.enabled {
-            conn.enabled = enabled;
-        }
-        save_config(Path::new(&data_dir), &config)?;
-        let _ = restart_proxy(&s, &config);
+        let config = apply_with_restart(&s, Path::new(&data_dir), |config| {
+            let conn = config
+                .connections
+                .iter_mut()
+                .find(|c| c.id == id)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "подключение не найдено"))?;
+            if let Some(name) = req.name {
+                conn.name = name;
+            }
+            if let Some(enabled) = req.enabled {
+                conn.enabled = enabled;
+                // Отключение активного сбрасывает active, иначе конфиг с
+                // выключенным активным подключением не пройдёт валидацию демона.
+                if !enabled && config.active.as_deref() == Some(&id) {
+                    config.active = None;
+                }
+            }
+            Ok(())
+        })?;
         Ok(Json(json!({"ok": true, "active_id": config.active})))
     })
     .await
@@ -469,20 +864,20 @@ async fn delete_connection(
 ) -> Result<Json<Value>, ApiError> {
     let data_dir = s.config.data_dir.clone();
     blocking(move || {
-        let mut config = load_config(Path::new(&data_dir))?;
-        let before = config.connections.len();
-        config.connections.retain(|c| c.id != id);
-        if config.connections.len() == before {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                "подключение не найдено",
-            ));
-        }
-        if config.active.as_deref() == Some(&id) {
-            config.active = None;
-        }
-        save_config(Path::new(&data_dir), &config)?;
-        let _ = restart_proxy(&s, &config);
+        let config = apply_with_restart(&s, Path::new(&data_dir), |config| {
+            let before = config.connections.len();
+            config.connections.retain(|c| c.id != id);
+            if config.connections.len() == before {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "подключение не найдено",
+                ));
+            }
+            if config.active.as_deref() == Some(&id) {
+                config.active = None;
+            }
+            Ok(())
+        })?;
         Ok(Json(json!({"ok": true, "active_id": config.active})))
     })
     .await
@@ -499,29 +894,27 @@ async fn set_active(
 ) -> Result<Json<Value>, ApiError> {
     let data_dir = s.config.data_dir.clone();
     blocking(move || {
-        if let Some(id) = &req.id {
-            let config = load_config(Path::new(&data_dir))?;
-            if !config.connections.iter().any(|c| c.id == *id && c.enabled) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "подключение не найдено или выключено",
-                ));
+        let config = apply_with_restart(&s, Path::new(&data_dir), |config| {
+            if let Some(id) = &req.id {
+                if !config.connections.iter().any(|c| c.id == *id && c.enabled) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "подключение не найдено или выключено",
+                    ));
+                }
             }
-        }
-        let mut config = load_config(Path::new(&data_dir))?;
-        config.active = req.id;
-        save_config(Path::new(&data_dir), &config)?;
-        let _ = restart_proxy(&s, &config);
+            config.active = req.id.clone();
+            Ok(())
+        })?;
         Ok(Json(json!({"ok": true, "active_id": config.active})))
     })
     .await
 }
 
 async fn apply(State(s): State<Shared>) -> Result<Json<Value>, ApiError> {
-    let s = s.clone();
+    let data_dir = s.config.data_dir.clone();
     blocking(move || {
-        let config = load_config(Path::new(&s.config.data_dir))?;
-        let _ = restart_proxy(&s, &config);
+        let config = apply_with_restart(&s, Path::new(&data_dir), |config| Ok(()))?;
         Ok(Json(json!({"ok": true, "active_id": config.active})))
     })
     .await
@@ -548,7 +941,7 @@ async fn import(
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
             .collect();
-        for line in lines {
+        for (line_no, line) in lines.iter().enumerate() {
             let candidates: Vec<String> = if base64_decode(line).is_some() && line.len() > 64 {
                 match String::from_utf8(base64_decode(line).unwrap()) {
                     Ok(decoded) => decoded
@@ -562,8 +955,8 @@ async fn import(
                 vec![line.to_string()]
             };
             for uri in candidates {
-                match Connection::parse_uri(&uri) {
-                    Ok(_) => {
+                match validate_connection_uri(&uri) {
+                    Ok(()) => {
                         if config.connections.iter().any(|c| c.uri == uri) {
                             skipped += 1;
                             continue;
@@ -579,13 +972,12 @@ async fn import(
                         added += 1;
                     }
                     Err(_) => {
-                        errors.push(format!("неверный URI (секреты не раскрываются): {line:?}"));
+                        errors.push(format!("неверный URI в строке {}", line_no + 1));
                     }
                 }
             }
         }
-        save_config(Path::new(&data_dir), &config)?;
-        let _ = restart_proxy(&s, &config);
+        let config = apply_with_restart_config(&s, Path::new(&data_dir), config)?;
         Ok(Json(json!({
             "added": added,
             "skipped": skipped,
@@ -621,7 +1013,8 @@ async fn list_subscriptions(State(s): State<Shared>) -> Result<Json<Value>, ApiE
 
 #[derive(Deserialize)]
 struct SaveSubscription {
-    id: String,
+    #[serde(default)]
+    id: Option<String>,
     url: String,
     #[serde(default)]
     name: Option<String>,
@@ -636,9 +1029,27 @@ async fn save_subscription(
     let data_dir = s.config.data_dir.clone();
     blocking(move || {
         validate_subscription_url(&req.url)?;
+        if let Some(interval) = req.interval_hours {
+            if interval == 0 || interval > 24 * 365 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "interval_hours должен быть 1..8760",
+                ));
+            }
+        }
+        let id = if let Some(id) = req.id {
+            if id.is_empty() {
+                nfqws2_store::new_id().map_err(|e| io::Error::other(e.to_string()))?
+            } else {
+                id
+            }
+        } else {
+            nfqws2_store::new_id().map_err(|e| io::Error::other(e.to_string()))?
+        };
+        let _guard = PROXY_CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut subs = load_subscriptions(Path::new(&data_dir))?;
         let sub = Subscription {
-            id: req.id.clone(),
+            id: id.clone(),
             name: req.name.unwrap_or_default(),
             url: req.url,
             interval_hours: req.interval_hours.unwrap_or(24),
@@ -647,13 +1058,15 @@ async fn save_subscription(
             count: 0,
             last_error: None,
         };
-        if let Some(pos) = subs.items.iter().position(|s| s.id == req.id) {
+        if let Some(pos) = subs.items.iter().position(|s| s.id == id) {
             subs.items[pos] = sub;
         } else {
             subs.items.push(sub);
         }
         save_subscriptions(Path::new(&data_dir), &subs)?;
-        Ok(Json(json!({"ok": true, "subscriptions": subs.items.len()})))
+        Ok(Json(
+            json!({"ok": true, "id": id, "subscriptions": subs.items.len()}),
+        ))
     })
     .await
 }
@@ -678,48 +1091,133 @@ async fn refresh_subscription(
 ) -> Result<Json<Value>, ApiError> {
     let data_dir = s.config.data_dir.clone();
     let id_owned = id.to_string();
-    let url = {
-        let subs = load_subscriptions(Path::new(&data_dir))?;
-        subs.items
-            .iter()
-            .find(|s| s.id == id_owned)
-            .cloned()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "подписка не найдена"))?
-            .url
-    };
-    match fetch_subscription(&url).await {
-        Ok(uris) => {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs() as i64;
-            let mut subs = load_subscriptions(Path::new(&data_dir))?;
-            let sub = subs
-                .items
-                .iter_mut()
-                .find(|s| s.id == id_owned)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "подписка не найдена"))?;
-            sub.updated_at = Some(now);
-            sub.count = uris.len();
-            sub.last_error = None;
-            let masked = mask_url(&sub.url);
-            save_subscriptions(Path::new(&data_dir), &subs)?;
-            Ok(Json(
-                json!({"ok": true, "added": uris.len(), "url_masked": masked}),
-            ))
-        }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let (url, fetched, added, updated) =
+        refresh_subscription_inner(Path::new(&data_dir), &id_owned, now).await?;
+    Ok(Json(json!({
+        "ok": true,
+        "fetched": fetched,
+        "added": added,
+        "updated": updated,
+        "url_masked": mask_url(&url),
+    })))
+}
+
+/// Выполнить refresh подписки: скачать (вне мьютекса), затем применить URIs и
+/// обновить метаданные под одним мьютекс-LOCK. Возвращает (url, fetched,
+/// added, updated) или ошибку (без секретов в сообщении).
+async fn refresh_subscription_inner(
+    data_dir: &Path,
+    subscription_id: &str,
+    now: i64,
+) -> io::Result<(String, usize, usize, usize)> {
+    let mut subs = load_subscriptions(data_dir)?;
+    let sub = subs
+        .items
+        .iter()
+        .find(|s| s.id == subscription_id)
+        .cloned()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "подписка не найдена"))?;
+    let url = sub.url.clone();
+    let uris = match fetch_subscription(&url).await {
+        Ok(uris) => uris,
         Err(e) => {
-            let mut subs = load_subscriptions(Path::new(&data_dir))?;
-            let sub = subs
-                .items
-                .iter_mut()
-                .find(|s| s.id == id_owned)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "подписка не найдена"))?;
-            sub.last_error = Some(format!("{e}"));
-            save_subscriptions(Path::new(&data_dir), &subs)?;
-            Err(ApiError(axum::http::StatusCode::BAD_REQUEST, e.to_string()))
+            record_subscription_error(data_dir, subscription_id, &format!("{e}"))?;
+            return Err(e);
+        }
+    };
+    let fetched = uris.len();
+    let (added, updated) = refresh_connections_from_uris(data_dir, subscription_id, &uris, now)?;
+    if added + updated > 0 {
+        // n2s-proxy по SIGHUP перечитывает proxy.json — новые подключения
+        // становятся активными без остановки входящих соединений.
+        let _ = signal_running_proxy(data_dir);
+    }
+    Ok((url, fetched, added, updated))
+}
+
+/// Записать ошибку подписки под_lock, без секретов.
+fn record_subscription_error(
+    data_dir: &Path,
+    subscription_id: &str,
+    error: &str,
+) -> io::Result<()> {
+    let _guard = PROXY_CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut subs = load_subscriptions(data_dir)?;
+    if let Some(sub) = subs.items.iter_mut().find(|s| s.id == subscription_id) {
+        sub.last_error = Some(error.to_string());
+    }
+    let json = serde_json::to_string_pretty(&subs)?;
+    write_atomic_0600(
+        &data_dir.join(PROXY_SUBSCRIPTIONS_JSON),
+        &data_dir.join(format!("{PROXY_SUBSCRIPTIONS_JSON}.tmp")),
+        &json,
+    )?;
+    Ok(())
+}
+
+/// Добавляет/обновляет подключения из URI подписки в `proxy.json` и обновляет
+/// метаданные подписки — под одним мьютекс-LOCK, одна атомарная запись
+/// каждого файла, без двойной записи. Не дублирует при повторном refresh,
+/// не трогает активное подключение.
+fn refresh_connections_from_uris(
+    data_dir: &Path,
+    subscription_id: &str,
+    uris: &[String],
+    now: i64,
+) -> io::Result<(usize, usize)> {
+    let _guard = PROXY_CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut subs = load_subscriptions(data_dir)?;
+    if let Some(sub) = subs.items.iter_mut().find(|s| s.id == subscription_id) {
+        sub.updated_at = Some(now);
+        sub.count = uris.len();
+        sub.last_error = None;
+    }
+    let mut config = load_config(data_dir)?;
+    let mut added = 0usize;
+    let mut updated = 0usize;
+    for (index, uri) in uris.iter().enumerate() {
+        if validate_connection_uri(uri).is_err() {
+            continue;
+        }
+        let id = format!("sub-{subscription_id}-{index}");
+        let name = format!("sub-{subscription_id}-{index}");
+        let existing = config.connections.iter().position(|c| c.id == id);
+        match existing {
+            Some(pos) => {
+                if config.connections[pos].uri != *uri {
+                    config.connections[pos].uri = uri.clone();
+                    config.connections[pos].name = name.clone();
+                    updated += 1;
+                }
+            }
+            None => {
+                config.connections.push(Connection {
+                    id,
+                    name,
+                    uri: uri.clone(),
+                    enabled: true,
+                });
+                added += 1;
+            }
         }
     }
+    let json_subs = serde_json::to_string_pretty(&subs)?;
+    let json_config = serde_json::to_string_pretty(&config)?;
+    write_atomic_0600(
+        &data_dir.join(PROXY_SUBSCRIPTIONS_JSON),
+        &data_dir.join(format!("{PROXY_SUBSCRIPTIONS_JSON}.tmp")),
+        &json_subs,
+    )?;
+    write_atomic_0600(
+        &data_dir.join(PROXY_JSON),
+        &data_dir.join(format!("{PROXY_JSON}.tmp")),
+        &json_config,
+    )?;
+    Ok((added, updated))
 }
 
 fn validate_subscription_url(url: &str) -> io::Result<()> {
@@ -995,6 +1493,16 @@ fn proxy_binary_path() -> io::Result<PathBuf> {
     ))
 }
 
+/// Состояние соединения из `<data>/proxy-state.json` (пишется панелью и
+/// крейтом `nfqws2-proxy` по одной схеме).
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+pub struct ConnectionState {
+    pub enabled: bool,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+}
+
 /// Состояние процесса прокси (файл `<data>/proxy-state.json`).
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct ProxyState {
@@ -1002,7 +1510,7 @@ pub struct ProxyState {
     pub updated_at: Option<i64>,
     pub active_uri_id: Option<String>,
     pub listen: Option<Inbound>,
-    pub connections_count: usize,
+    pub connections: HashMap<String, ConnectionState>,
     pub last_error: Option<String>,
 }
 
@@ -1019,25 +1527,9 @@ fn load_state(data_dir: &Path) -> io::Result<ProxyState> {
 fn save_state(data_dir: &Path, state: &ProxyState) -> io::Result<()> {
     let path = data_dir.join(PROXY_STATE_JSON);
     let tmp = data_dir.join(format!("{PROXY_STATE_JSON}.tmp"));
+    let _ = fs::remove_file(&tmp);
     let json = serde_json::to_string_pretty(state)?;
-    fs::write(&tmp, json)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
-    }
-    fs::rename(&tmp, &path)?;
-    Ok(())
-}
-
-/// Состояние процесса прокси: жив ли pid и содержит ли cmdline `n2s-proxy`.
-fn process_is_proxy(pid: u32) -> bool {
-    let cmdline = match fs::read(format!("/proc/{pid}/cmdline")) {
-        Ok(b) => b,
-        Err(_) => return false,
-    };
-    let text = String::from_utf8_lossy(&cmdline);
-    text.contains("n2s-proxy")
+    write_atomic_0600(path, tmp, &json)
 }
 
 /// Дочерний процесс `n2s-proxy`, чтобы его можно было дождаться и перезапустить
@@ -1170,7 +1662,7 @@ fn stop_previous_proxy(state_pid: Option<u32>, slot: &Mutex<Option<std::process:
     }
     let mut candidates = Vec::new();
     if let Some(pid) = state_pid {
-        if process_is_proxy(pid) {
+        if proc_is_proxy_daemon(pid) {
             candidates.push(pid);
         }
     }
@@ -1178,7 +1670,7 @@ fn stop_previous_proxy(state_pid: Option<u32>, slot: &Mutex<Option<std::process:
     candidates.sort_unstable();
     candidates.dedup();
     for pid in candidates {
-        if !seen.contains(&pid) && process_alive(pid) && process_is_proxy(pid) {
+        if !seen.contains(&pid) && process_alive(pid) && proc_is_proxy_daemon(pid) {
             terminate_pid(pid);
         }
     }
@@ -1221,7 +1713,7 @@ pub(crate) fn ensure_running(s: &Shared, restart: bool) {
     let data_dir = Path::new(&s.config.data_dir);
     reap_exited_proxy(data_dir);
     let state = load_state(data_dir).unwrap_or_default();
-    let running = state.pid.is_some_and(process_is_proxy);
+    let running = state.pid.is_some_and(proc_is_proxy_daemon);
     if running && !restart {
         return;
     }
@@ -1267,6 +1759,20 @@ fn restart_proxy(s: &Shared, config: &Config) -> io::Result<()> {
         Ok(child) => {
             let pid = child.id();
             *PROXY_CHILD.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+            let connections: HashMap<String, ConnectionState> = config
+                .connections
+                .iter()
+                .map(|c| {
+                    (
+                        c.id.clone(),
+                        ConnectionState {
+                            enabled: c.enabled,
+                            status: String::new(),
+                            last_error: None,
+                        },
+                    )
+                })
+                .collect();
             let _ = save_state(
                 data_dir,
                 &ProxyState {
@@ -1279,7 +1785,7 @@ fn restart_proxy(s: &Shared, config: &Config) -> io::Result<()> {
                     ),
                     active_uri_id: config.active.clone(),
                     listen: Some(config.inbound.clone()),
-                    connections_count: config.connections.len(),
+                    connections,
                     last_error: None,
                 },
             );
@@ -1296,6 +1802,18 @@ fn restart_proxy(s: &Shared, config: &Config) -> io::Result<()> {
             Err(e)
         }
     }
+}
+
+/// Если демон уже läuft (по pid из proxy-state.json), слать SIGHUP — он
+/// перечитает proxy.json без остановки входящих соединений.
+fn signal_running_proxy(data_dir: &Path) -> io::Result<()> {
+    let state = load_state(data_dir)?;
+    if let Some(pid) = state.pid {
+        if proc_is_proxy_daemon(pid) {
+            send_signal(pid, libc::SIGHUP);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1339,18 +1857,27 @@ mod tests {
     fn stop_previous_proxy_reaps_and_kills_old_instance() {
         use std::os::unix::process::CommandExt;
         let slot: Mutex<Option<std::process::Child>> = Mutex::new(None);
+        // Критерии proc_is_proxy_daemon: argv0 базовое имя `n2s-proxy`, `run` и `--config`.
         let mut external = std::process::Command::new("sleep")
             .arg("30")
             .arg0("n2s-proxy")
+            .arg("run")
+            .arg("--config")
+            .arg("/tmp/x.json")
             .spawn()
             .unwrap();
         let external_pid = external.id();
         // spawn возвращается до того, как /proc/<pid>/cmdline заполнится.
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while !process_is_proxy(external_pid) && std::time::Instant::now() < deadline {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !proc_is_proxy_daemon(external_pid) && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(process_is_proxy(external_pid));
+        let cmdline = fs::read(format!("/proc/{external_pid}/cmdline")).unwrap_or_default();
+        assert!(
+            proc_is_proxy_daemon(external_pid),
+            "cmdline должен быть n2s-proxy run --config ..., получено: {:?}",
+            String::from_utf8_lossy(&cmdline)
+        );
         stop_previous_proxy(Some(external_pid), &slot);
         assert!(!process_alive(external_pid));
         let _ = external.wait();
@@ -1358,6 +1885,9 @@ mod tests {
         let child = std::process::Command::new("sleep")
             .arg("30")
             .arg0("n2s-proxy")
+            .arg("run")
+            .arg("--config")
+            .arg("/tmp/x.json")
             .spawn()
             .unwrap();
         let pid = child.id();
@@ -1581,5 +2111,351 @@ mod tests {
     async fn fetch_subscription_not_a_url_rejected() {
         let err = fetch_subscription("not-a-url").await.unwrap_err();
         assert!(err.to_string().contains("неверный URL"), "{err}");
+    }
+
+    #[test]
+    fn parse_uri_legacy_ss_and_ipv6_and_trailing_slash() {
+        let b64 = base64url_encode("aes-128-gcm:pass@1.2.3.4:8388");
+        let (scheme, host, port) = Connection::parse_uri(&format!("ss://{b64}")).unwrap();
+        assert_eq!(scheme, "ss");
+        assert_eq!(host, "1.2.3.4");
+        assert_eq!(port, 8388);
+        // с фрагментом/именем — тоже парсится.
+        let _ = Connection::parse_uri(&format!("ss://{b64}#name")).unwrap();
+        // хвостовой `/`.
+        let (s, h, p) = Connection::parse_uri("hy2://auth@host:443/?x=1").unwrap();
+        assert_eq!((s.as_str(), h.as_str(), p), ("hy2", "host", 443));
+        // IPv6.
+        let (s, h, p) = Connection::parse_uri("vless://uuid@[::1]:443").unwrap();
+        assert_eq!((s.as_str(), h.as_str(), p), ("vless", "::1", 443));
+    }
+
+    #[test]
+    fn parse_uri_rejects_legacy_ss_bad() {
+        assert!(Connection::parse_uri("ss://notbase64!!").is_err());
+        assert!(Connection::parse_uri("ss://").is_err());
+        // пустой хост.
+        assert!(Connection::parse_uri("vless://uuid@:443").is_err());
+        // нет порта.
+        assert!(Connection::parse_uri("trojan://pass@host").is_err());
+        // битый UUID — валидация UUID в validate_connection_uri, не здесь.
+    }
+
+    #[test]
+    fn validate_connection_uri_rules() {
+        let uuid = "0123456789abcdef0123456789abcdef";
+        assert!(validate_connection_uri(&format!("vless://{uuid}@server:443")).is_ok());
+        assert!(
+            validate_connection_uri(&format!("vless://{uuid}@server:443?security=tls")).is_ok()
+        );
+        assert!(
+            validate_connection_uri(&format!("vless://{uuid}@server:443?security=none")).is_ok()
+        );
+        // pbk base64url 43 символа.
+        let pbk: String = "A".repeat(43);
+        assert!(validate_connection_uri(&format!(
+            "vless://{uuid}@server:443?security=reality&pbk={pbk}"
+        ))
+        .is_ok());
+        // pbk=AAAA — неверная длина/алфавит → err.
+        assert!(validate_connection_uri(&format!(
+            "vless://{uuid}@server:443?security=reality&pbk=AAAA"
+        ))
+        .is_err());
+        // sid чётная длина hex → ok; нечётная → err.
+        assert!(validate_connection_uri(&format!(
+            "vless://{uuid}@server:443?security=reality&pbk={pbk}&sid=00ab"
+        ))
+        .is_ok());
+        assert!(validate_connection_uri(&format!(
+            "vless://{uuid}@server:443?security=reality&pbk={pbk}&sid=00a"
+        ))
+        .is_err());
+        // security=foo → err.
+        assert!(
+            validate_connection_uri(&format!("vless://{uuid}@server:443?security=foo")).is_err()
+        );
+        // security=tls&flow=vision (в таком порядке) → err.
+        assert!(validate_connection_uri(&format!(
+            "vless://{uuid}@server:443?security=tls&flow=vision"
+        ))
+        .is_err());
+        // flow=none → ok.
+        assert!(validate_connection_uri(&format!("vless://{uuid}@server:443?flow=none")).is_ok());
+        // type=ws → err, type=none → err, type=tcp → ok.
+        assert!(validate_connection_uri(&format!("vless://{uuid}@server:443?type=ws")).is_err());
+        assert!(validate_connection_uri(&format!("vless://{uuid}@server:443?type=none")).is_err());
+        assert!(validate_connection_uri(&format!("vless://{uuid}@server:443?type=tcp")).is_ok());
+        assert!(validate_connection_uri("trojan://pass@host:443").is_ok());
+        assert!(validate_connection_uri("hy2://auth@host:443").is_ok());
+        // ss://userinfo@host:port (userinfo base64 method:pass).
+        let ui = base64url_encode("chacha20-ietf-poly1305:pass");
+        assert!(validate_connection_uri(&format!("ss://{ui}@host:8388")).is_ok());
+        // legacy ss://base64(method:password@host:port).
+        let b64 = base64url_encode("chacha20-ietf-poly1305:pass@host:8388");
+        assert!(validate_connection_uri(&format!("ss://{b64}")).is_ok());
+        // legacy ss с плохим методом.
+        let b64 = base64url_encode("rc4:pass@host:8388");
+        assert!(validate_connection_uri(&format!("ss://{b64}")).is_err());
+        // vless без секрета.
+        assert!(validate_connection_uri("vless://server:443").is_err());
+        // vless битый UUID.
+        assert!(validate_connection_uri("vless://bad@server:443").is_err());
+        // hysteria2 без auth.
+        assert!(validate_connection_uri("hy2://host:443").is_err());
+        // неверный порт.
+        assert!(validate_connection_uri("vless://uuid@host:notaport").is_err());
+    }
+
+    fn base64url_encode(input: &str) -> String {
+        const TAB: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let bytes = input.as_bytes();
+        let mut out = String::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            let b0 = bytes[i];
+            if i + 2 < bytes.len() {
+                let b1 = bytes[i + 1];
+                let b2 = bytes[i + 2];
+                out.push(TAB[(b0 >> 2) as usize] as char);
+                out.push(TAB[(((b0 & 3) << 4) | (b1 >> 4)) as usize] as char);
+                out.push(TAB[(((b1 & 0xF) << 2) | (b2 >> 6)) as usize] as char);
+                out.push(TAB[(b2 & 0x3F) as usize] as char);
+                i += 3;
+            } else if i + 1 < bytes.len() {
+                let b1 = bytes[i + 1];
+                out.push(TAB[(b0 >> 2) as usize] as char);
+                out.push(TAB[(((b0 & 3) << 4) | (b1 >> 4)) as usize] as char);
+                out.push(TAB[((b1 & 0xF) << 2) as usize] as char);
+                i += 2;
+            } else {
+                out.push(TAB[(b0 >> 2) as usize] as char);
+                out.push(TAB[((b0 & 3) << 4) as usize] as char);
+                i += 1;
+            }
+        }
+        out
+    }
+
+    use axum::body::Body;
+    use axum::http::{header, Method, Request, StatusCode};
+    use tower::ServiceExt;
+
+    async fn test_app() -> (crate::http::Shared, tempfile::TempDir) {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = nfqws2_config::Config {
+            data_dir: tmp.path().join("db").display().to_string(),
+            ..Default::default()
+        };
+        let state = crate::http::AppState::open(config, tmp.path(), true).unwrap();
+        let _app = crate::http::router(state.clone());
+        (state, tmp)
+    }
+
+    async fn post_json(
+        state: &crate::http::Shared,
+        path: &str,
+        body: &str,
+    ) -> (StatusCode, String) {
+        let app = crate::http::router(state.clone());
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 8 << 20)
+            .await
+            .unwrap();
+        (status, String::from_utf8_lossy(&bytes).to_string())
+    }
+
+    #[tokio::test]
+    async fn handler_add_connection_masks_secret_in_error() {
+        let (state, _tmp) = test_app().await;
+        let (code, body) = post_json(
+            &state,
+            "/api/proxy/connections",
+            r#"{"uri":"vless://bad-password-with-no-format@host:443"}"#,
+        )
+        .await;
+        assert_eq!(code, 400, "{body}");
+        assert!(!body.contains("bad-password-with-no-format"), "{body}");
+        assert!(!body.contains("host"), "{body}"); // путь/причина без URI
+    }
+
+    #[tokio::test]
+    async fn handler_add_connection_returns_masked_uri() {
+        let (state, _tmp) = test_app().await;
+        let (code, body) = post_json(
+            &state,
+            "/api/proxy/connections",
+            r#"{"uri":"vless://0123456789abcdef0123456789abcdef@srv.example.com:443"}"#,
+        )
+        .await;
+        assert_eq!(code, 200, "{body}");
+        assert!(body.contains("vless://***@srv.example.com:443"), "{body}");
+        assert!(!body.contains("0123456789abcdef0123456789abcdef"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn handler_disable_active_resets_active() {
+        let (state, _tmp) = test_app().await;
+        let (code, body) = post_json(
+            &state,
+            "/api/proxy/connections",
+            r#"{"uri":"vless://0123456789abcdef0123456789abcdef@srv.example.com:443"}"#,
+        )
+        .await;
+        assert_eq!(code, 200, "{body}");
+        let id: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["connection"]
+            ["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        // Активируем.
+        let app = crate::http::router(state.clone());
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/proxy/active")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(format!(r#"{{"id":"{id}"}}"#)))
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), 200);
+        // Отключаем — active должен сброситься.
+        let app = crate::http::router(state.clone());
+        let req = Request::builder()
+            .method(Method::PUT)
+            .uri(format!("/api/proxy/connections/{id}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"enabled":false}"#))
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), 200);
+        // GET status.
+        let app = crate::http::router(state.clone());
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/api/proxy/status")
+            .body(Body::empty())
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), 200, "{body}");
+        let bytes = axum::body::to_bytes(res.into_body(), 8 << 20)
+            .await
+            .unwrap();
+        let body = String::from_utf8_lossy(&bytes).to_string();
+        let value = serde_json::from_str::<serde_json::Value>(body.as_str()).unwrap();
+        let active = value["active_id"].as_str();
+        assert_eq!(
+            active, None,
+            "active должен сброситься, получено {active:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn handler_save_subscription_generates_id() {
+        let (state, _tmp) = test_app().await;
+        let (code, body) = post_json(
+            &state,
+            "/api/proxy/subscriptions",
+            r#"{"url":"http://127.0.0.1:1/sub","name":"sub"}"#,
+        )
+        .await;
+        assert_eq!(code, 200, "{body}");
+        let id: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(!id.is_empty());
+    }
+
+    #[tokio::test]
+    async fn handler_refresh_adds_connections() {
+        let (state, _tmp) = test_app().await;
+        // создаём подписку.
+        let (code, body) = post_json(
+            &state,
+            "/api/proxy/subscriptions",
+            r#"{"url":"http://127.0.0.1:1/sub","name":"sub"}"#,
+        )
+        .await;
+        assert_eq!(code, 200, "{body}");
+        let id: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let port = spawn_test_server(
+            "HTTP/1.1 200 OK\r\nContent-Length: 43\r\nConnection: close\r\n\r\nvless://0123456789abcdef0123456789abcdef@s1:443\ntrojan://pass@s2:8443\n"
+                .to_string(),
+        )
+        .await;
+        // Пересоздаём подписку с реальным url (просто ещё один POST с url).
+        let (code, body) = post_json(
+            &state,
+            "/api/proxy/subscriptions",
+            &format!(r#"{{"url":"http://127.0.0.1:{port}/sub","name":"sub"}}"#),
+        )
+        .await;
+        assert_eq!(code, 200, "{body}");
+        let id: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (code, body) = post_json(
+            &state,
+            &format!("/api/proxy/subscriptions/{id}/refresh"),
+            "{}",
+        )
+        .await;
+        assert_eq!(code, 200, "{body}");
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["added"], 2, "{body}");
+        assert_eq!(v["fetched"], 2, "{body}");
+    }
+
+    #[tokio::test]
+    async fn handler_refresh_skips_invalid_uri() {
+        let (state, _tmp) = test_app().await;
+        let (code, body) = post_json(
+            &state,
+            "/api/proxy/subscriptions",
+            r#"{"url":"http://127.0.0.1:1/sub","name":"sub"}"#,
+        )
+        .await;
+        assert_eq!(code, 200, "{body}");
+        let id: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        // type=ws — невалидно для daemon, должно быть пропущено.
+        let port = spawn_test_server(
+            "HTTP/1.1 200 OK\r\nContent-Length: 43\r\nConnection: close\r\n\r\nvless://0123456789abcdef0123456789abcdef@s1:443?type=ws\n".to_string(),
+        )
+        .await;
+        let (code, body) = post_json(
+            &state,
+            "/api/proxy/subscriptions",
+            &format!(r#"{{"url":"http://127.0.0.1:{port}/sub","name":"sub"}}"#),
+        )
+        .await;
+        assert_eq!(code, 200, "{body}");
+        let id: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (code, body) = post_json(
+            &state,
+            &format!("/api/proxy/subscriptions/{id}/refresh"),
+            "{}",
+        )
+        .await;
+        assert_eq!(code, 200, "{body}");
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["added"], 0, "{body}");
+        assert_eq!(v["fetched"], 1, "{body}");
     }
 }

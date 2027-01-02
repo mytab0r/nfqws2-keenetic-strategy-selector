@@ -304,6 +304,11 @@ fn start_timer(
                 crate::proxy::ensure_running(&state, proxy_restart);
             })
             .await;
+            let state = s.clone();
+            let _ = tokio::spawn(async move {
+                crate::proxy::refresh_due_subscriptions(&state).await;
+            })
+            .await;
             if proxy_routing {
                 if let Some(error) = crate::awg_rules::kernel::apply_saved(&s).await {
                     s.logs.append(

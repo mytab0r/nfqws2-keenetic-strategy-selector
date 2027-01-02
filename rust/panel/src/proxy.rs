@@ -1046,15 +1046,17 @@ static PROXY_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
 /// Сериализует stop+spawn, чтобы параллельные restart не породили два процесса.
 static PROXY_RESTART: Mutex<()> = Mutex::new(());
 
-fn proc_state(pid: u32) -> Option<char> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let rest = stat.rsplit_once(')')?.1.trim_start();
-    rest.chars().next()
-}
-
-/// Живой (не зомби) процесс.
+/// Живой (не зомби) процесс. Ошибка чтения (кроме исчезновения) — «жив»:
+/// иначе кратковременный EMFILE/гонка /proc заставит считать процесс мёртвым.
 fn process_alive(pid: u32) -> bool {
-    matches!(proc_state(pid), Some(c) if c != 'Z' && c != 'X')
+    let stat = match fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => stat,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+    };
+    stat.rsplit_once(')')
+        .and_then(|(_, rest)| rest.trim_start().chars().next())
+        .is_some_and(|c| c != 'Z' && c != 'X')
 }
 
 fn send_signal(pid: u32, signal: i32) {
@@ -1343,6 +1345,12 @@ mod tests {
             .spawn()
             .unwrap();
         let external_pid = external.id();
+        // spawn возвращается до того, как /proc/<pid>/cmdline заполнится.
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !process_is_proxy(external_pid) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(process_is_proxy(external_pid));
         stop_previous_proxy(Some(external_pid), &slot);
         assert!(!process_alive(external_pid));
         let _ = external.wait();

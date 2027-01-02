@@ -67,7 +67,7 @@
       17841, local default route table 17841 v4/v6; реальный
       apply/verify/rollback/inventory; fake-router тесты и тест конфликта
       марок (blocked by: —).
-- [ ] `T3.2` (E) доктор/автоприменение: проверка proxy-модуля/процесса/порта
+- [x] `T3.2` (E) доктор/автоприменение: проверка proxy-модуля/процесса/порта
       и nft/ip rule/local route для зон `route: "proxy"`, автолечение,
       авто-apply сохранённой proxy-маршрутизации при старте/изменении/таймере;
       тесты (blocked by: T2.1, T2.2, T3.1).

@@ -71,9 +71,9 @@ esac
 cargo_base="$*"
 npm --prefix frontend run build:compact
 if [ "$layout" = shared ]; then
-    set -- "$@" -p nfqws2-tools
+    set -- "$@" -p nfqws2-tools -p nfqws2-proxy
 else
-    set -- "$@" -p nfqws2-geo -p nfqws2-blockcheck -p nfqws2-runs -p nfqws2-strategies
+    set -- "$@" -p nfqws2-geo -p nfqws2-blockcheck -p nfqws2-runs -p nfqws2-strategies -p nfqws2-proxy
 fi
 cargo "$@" --release --locked --target "$target" --target-dir "$target_dir" \
     --no-default-features --features nfqws2-strategy/compact \
@@ -93,7 +93,7 @@ fi
 # Единственный Rust-движок AWG — awgtun-cli (пакет nfqws2-strategy-awgtun).
 # n2s-awg-engine (мёртвый стаб) и Mihomo (Go-бинарь) не ставятся в фид.
 if [ -n "${N2S_AWGTUN_BIN:-}" ]; then set -- "$@" --awgtun "$N2S_AWGTUN_BIN"; fi
-if [ -n "${N2S_PROXY_BIN:-}" ]; then set -- "$@" --proxy "$N2S_PROXY_BIN"; fi
+set -- "$@" --proxy "$bin/n2s-proxy"
 python3 scripts/build-compact-feed.py "$@" --native-rust --panel "$bin/nfqws2-strategy" \
     --trace "$bin/nfqws2-trace" --tgws "$bin/nfqws2-tgws" \
     --version "$version" --arch "$arch" --out "$out"

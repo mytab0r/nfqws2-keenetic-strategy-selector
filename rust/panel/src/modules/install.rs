@@ -690,24 +690,24 @@ mod tests {
         let dir = tempdir().unwrap();
         let dst = dir.path().join("awgtun-cli");
         fs::write(&dst, b"previous").unwrap();
-        let good = bundle(&[("mihomo", test_static_elf())]);
+        let good = bundle(&[("n2s-proxy", test_static_elf())]);
         let digest: [u8; 32] = Sha256::digest(&good).into();
 
         // SHA256 mismatch
-        assert!(unpack_archive(archive_file(&good), [0; 32], &dst, "mihomo").is_err());
+        assert!(unpack_archive(archive_file(&good), [0; 32], &dst, "n2s-proxy").is_err());
         assert_eq!(fs::read(&dst).unwrap(), b"previous");
         // не-ELF
-        let not_elf = bundle(&[("mihomo", vec![0u8; 128])]);
+        let not_elf = bundle(&[("n2s-proxy", vec![0u8; 128])]);
         let not_elf_digest: [u8; 32] = Sha256::digest(&not_elf).into();
-        assert!(unpack_archive(archive_file(&not_elf), not_elf_digest, &dst, "mihomo").is_err());
+        assert!(unpack_archive(archive_file(&not_elf), not_elf_digest, &dst, "n2s-proxy").is_err());
         assert_eq!(fs::read(&dst).unwrap(), b"previous");
         // лишний файл в архиве
-        let extra = bundle(&[("mihomo", test_static_elf()), ("other", b"x".to_vec())]);
+        let extra = bundle(&[("n2s-proxy", test_static_elf()), ("other", b"x".to_vec())]);
         let extra_digest: [u8; 32] = Sha256::digest(&extra).into();
-        assert!(unpack_archive(archive_file(&extra), extra_digest, &dst, "mihomo").is_err());
+        assert!(unpack_archive(archive_file(&extra), extra_digest, &dst, "n2s-proxy").is_err());
         assert_eq!(fs::read(&dst).unwrap(), b"previous");
         // success
-        unpack_archive(archive_file(&good), digest, &dst, "mihomo").unwrap();
+        unpack_archive(archive_file(&good), digest, &dst, "n2s-proxy").unwrap();
         assert_eq!(fs::read(&dst).unwrap(), test_static_elf());
     }
 
@@ -754,7 +754,7 @@ mod tests {
             format!("{digest_hex}  n2s-awg-engine\n"),
         )
         .unwrap();
-        let _mihomo = REGISTRY.iter().find(|m| m.id == "awgtun-cli").unwrap();
+        let _awgtun = REGISTRY.iter().find(|m| m.id == "awgtun-cli").unwrap();
         let module = Module {
             id: "n2s-awg-engine",
             title: "Engine",

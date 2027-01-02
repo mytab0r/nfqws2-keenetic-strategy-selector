@@ -543,7 +543,7 @@ def verify_native(feed, binaries):
         raise ValueError("Packages.gz differs from Packages")
     records = [dict(line.split(": ", 1) for line in record.splitlines())
                for record in index.decode().strip().split("\n\n")]
-    expected = {"compact", "runs", "blockcheck", "geo", "strategies", "trace", "tgws"}
+    expected = {"compact", "runs", "blockcheck", "geo", "strategies", "trace", "tgws", "proxy"}
     names = {r["Package"].removeprefix("nfqws2-strategy-") for r in records}
     shared = all(r["Version"].endswith("+shared") for r in records)
     if shared:
@@ -576,6 +576,12 @@ def verify_native(feed, binaries):
             catalog = payload[f"{builder.LIB}/modules/strategies/catalog.json"][0]
             if catalog != builder.CATALOG.read_bytes() or catalog in panel:
                 raise ValueError("wrong strategy catalog")
+        if module == "proxy":
+            data, mode = payload[f"{builder.LIB}/usr/bin/n2s-proxy"]
+            if mode != 0o755 or data != (binaries / "n2s-proxy").read_bytes():
+                raise ValueError(f"incorrect binary or mode for n2s-proxy")
+            builder.check_elf(binaries / "n2s-proxy", r["Architecture"], static=True)
+            continue
         relative = "n2s-compact" if module == "compact" else f"modules/{module}/nfqws2-{module}"
         name = "nfqws2-strategy" if module == "compact" else f"nfqws2-{module}"
         executable = binaries / name

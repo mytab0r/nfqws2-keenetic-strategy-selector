@@ -511,7 +511,7 @@ mod tests {
             version_parser: Some(|output| {
                 output
                     .trim()
-                    .strip_prefix("Mihomo Meta ")
+                    .strip_prefix("n2s-proxy ")
                     .map(|v| v.to_string())
             }),
             feed_package: Some("nfqws2-strategy-awgtun"),
@@ -569,7 +569,7 @@ mod tests {
     fn detect_disabled_when_enabled_false() {
         let dir = tempdir().unwrap();
         let bin = dir.path().join("awgtun-cli");
-        fs::write(&bin, "#!/bin/sh\necho Mihomo Meta v1.19.0\n").unwrap();
+        fs::write(&bin, "#!/bin/sh\necho n2s-proxy v0.1.0\n").unwrap();
         set_exec(&bin);
         let mut module = test_module("awgtun-cli");
         let path: &'static str =
@@ -588,7 +588,7 @@ mod tests {
     fn detect_error_when_not_elf() {
         let dir = tempdir().unwrap();
         let bin = dir.path().join("awgtun-cli");
-        fs::write(&bin, "#!/bin/sh\necho Mihomo Meta v1.19.0\n").unwrap();
+        fs::write(&bin, "#!/bin/sh\necho n2s-proxy v0.1.0\n").unwrap();
         set_exec(&bin);
         let mut module = test_module("awgtun-cli");
         let path: &'static str =
@@ -819,7 +819,7 @@ mod tests {
         // Скрипт спит дольше таймаута — проба должна вернуть None.
         let dir = tempdir().unwrap();
         let script = dir.path().join("sleeper");
-        fs::write(&script, "#!/bin/sh\nsleep 5\necho Mihomo Meta v1.19.0\n").unwrap();
+        fs::write(&script, "#!/bin/sh\nsleep 5\necho n2s-proxy v0.1.0\n").unwrap();
         set_exec(&script);
         let module = test_module("awgtun-cli");
         assert!(probe_version(&module, &script).is_none());
@@ -854,7 +854,7 @@ mod tests {
             version_parser: Some(|output| {
                 output
                     .trim()
-                    .strip_prefix("Mihomo Meta ")
+                    .strip_prefix("n2s-proxy ")
                     .map(|v| v.to_string())
             }),
             feed_package: Some("nfqws2-strategy-awgtun"),
@@ -879,7 +879,7 @@ mod tests {
             version_parser: Some(|output| {
                 output
                     .trim()
-                    .strip_prefix("Mihomo Meta ")
+                    .strip_prefix("n2s-proxy ")
                     .map(|v| v.to_string())
             }),
             feed_package: Some("nfqws2-strategy-awgtun"),

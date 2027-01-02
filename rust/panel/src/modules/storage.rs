@@ -73,22 +73,22 @@ mod tests {
     #[test]
     fn enabled_defaults_true_when_file_missing() {
         let (_dir, store) = temp_store();
-        assert!(enabled(&store, "mihomo").unwrap());
+        assert!(enabled(&store, "proxy").unwrap());
     }
 
     #[test]
     fn set_and_read_enabled_roundtrip() {
         let (_dir, store) = temp_store();
-        set_enabled(&store, "mihomo", false).unwrap();
-        assert!(!enabled(&store, "mihomo").unwrap());
-        set_enabled(&store, "mihomo", true).unwrap();
-        assert!(enabled(&store, "mihomo").unwrap());
+        set_enabled(&store, "proxy", false).unwrap();
+        assert!(!enabled(&store, "proxy").unwrap());
+        set_enabled(&store, "proxy", true).unwrap();
+        assert!(enabled(&store, "proxy").unwrap());
     }
 
     #[test]
     fn file_is_0600() {
         let (_dir, store) = temp_store();
-        set_enabled(&store, "mihomo", false).unwrap();
+        set_enabled(&store, "proxy", false).unwrap();
         let path = store.root().join(FILE);
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(
@@ -100,17 +100,17 @@ mod tests {
     #[test]
     fn no_tmp_left_after_write() {
         let (_dir, store) = temp_store();
-        set_enabled(&store, "mihomo", false).unwrap();
+        set_enabled(&store, "proxy", false).unwrap();
         assert!(!store.root().join(format!("{FILE}.tmp")).exists());
     }
 
     #[test]
     fn all_enabled_returns_all_flags() {
         let (_dir, store) = temp_store();
-        set_enabled(&store, "mihomo", false).unwrap();
+        set_enabled(&store, "proxy", false).unwrap();
         set_enabled(&store, "other", true).unwrap();
         let all = all_enabled(&store).unwrap();
-        assert_eq!(all.get("mihomo"), Some(&false));
+        assert_eq!(all.get("proxy"), Some(&false));
         assert_eq!(all.get("other"), Some(&true));
     }
 }

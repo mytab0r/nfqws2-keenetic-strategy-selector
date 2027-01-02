@@ -1,6 +1,8 @@
 use super::{
     err,
-    plan::{Backend, Family, Plan, Prefix, Selector, PROXY_MARK, PROXY_NFT_TABLE, PROXY_TABLE, Target},
+    plan::{
+        Backend, Family, Plan, Prefix, Selector, Target, PROXY_MARK, PROXY_NFT_TABLE, PROXY_TABLE,
+    },
 };
 use nfqws2_router_command::Runner;
 use std::{
@@ -483,7 +485,11 @@ pub(super) fn objects(plan: &Plan) -> BTreeSet<Object> {
         scope.objects(plan, &mut out);
     }
     // Proxy zones own their own table/mark/nft hooks — independent of AWG.
-    if plan.targets.values().any(|t| matches!(t, Target::Proxy { .. })) {
+    if plan
+        .targets
+        .values()
+        .any(|t| matches!(t, Target::Proxy { .. }))
+    {
         for f in [Family::V4, Family::V6] {
             out.insert(Object::ProxyRule(f));
             out.insert(Object::ProxyRoute(f));
@@ -1258,7 +1264,11 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                     "pref",
                     crate::kernel::plan::PROXY_PREF,
                     "fwmark",
-                    &format!("{:#x}/{:#x}", crate::kernel::plan::PROXY_MARK, 0xff000000u32),
+                    &format!(
+                        "{:#x}/{:#x}",
+                        crate::kernel::plan::PROXY_MARK,
+                        0xff000000u32
+                    ),
                     "table",
                     &PROXY_TABLE.to_string(),
                 ],

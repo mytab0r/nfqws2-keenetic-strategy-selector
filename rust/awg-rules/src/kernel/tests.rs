@@ -427,12 +427,18 @@ impl Runner for Fake {
             }
             ("ip", ["-4", "route", op, "local", "default", "dev", "lo", "table", "17841", ..]) => {
                 let family = Family::V4;
-                assert_ne!(f.proxy_routes.get(&family).copied().unwrap_or(false), *op == "add");
+                assert_ne!(
+                    f.proxy_routes.get(&family).copied().unwrap_or(false),
+                    *op == "add"
+                );
                 f.proxy_routes.insert(family, *op == "add");
             }
             ("ip", ["-6", "route", op, "local", "default", "dev", "lo", "table", "17841", ..]) => {
                 let family = Family::V6;
-                assert_ne!(f.proxy_routes.get(&family).copied().unwrap_or(false), *op == "add");
+                assert_ne!(
+                    f.proxy_routes.get(&family).copied().unwrap_or(false),
+                    *op == "add"
+                );
                 f.proxy_routes.insert(family, *op == "add");
             }
             ("iptables", ["-w", "-t", table, op, chain, tail @ ..]) => {
@@ -504,8 +510,8 @@ impl Runner for Fake {
 
 #[cfg(test)]
 mod proxy_apply_tests {
-    use super::*;
     use super::super::plan::{ProxyMode, Target};
+    use super::*;
 
     #[test]
     fn proxy_apply_and_rollback_commands() {
@@ -516,32 +522,52 @@ mod proxy_apply_tests {
             revision: 1,
             targets: BTreeMap::from([(
                 "proxy".to_string(),
-                Target::Proxy { mode: ProxyMode::Tproxy },
+                Target::Proxy {
+                    mode: ProxyMode::Tproxy,
+                },
             )]),
             ..Default::default()
         };
-        plan.prefixes.insert("198.51.100.0/24".parse().unwrap(), "proxy".to_string());
-        plan.prefixes.insert("2001:db8:1::/48".parse().unwrap(), "proxy".to_string());
+        plan.prefixes
+            .insert("198.51.100.0/24".parse().unwrap(), "proxy".to_string());
+        plan.prefixes
+            .insert("2001:db8:1::/48".parse().unwrap(), "proxy".to_string());
         assert!(plan.validate().is_ok());
 
         let objects = super::super::inventory::objects(&plan);
-        assert!(objects.iter().any(|o| matches!(o, super::super::inventory::Object::ProxyRule(..))));
-        assert!(objects.iter().any(|o| matches!(o, super::super::inventory::Object::ProxyRoute(..))));
-        assert!(objects.iter().any(|o| matches!(o, super::super::inventory::Object::ProxyNft(_))));
+        assert!(objects
+            .iter()
+            .any(|o| matches!(o, super::super::inventory::Object::ProxyRule(..))));
+        assert!(objects
+            .iter()
+            .any(|o| matches!(o, super::super::inventory::Object::ProxyRoute(..))));
+        assert!(objects
+            .iter()
+            .any(|o| matches!(o, super::super::inventory::Object::ProxyNft(_))));
 
         // Apply: nft table created, ip rule + ip route added for both families.
         for o in &objects {
             k.mutate(o, true).unwrap();
         }
         assert!(f.0.lock().unwrap().proxy_nft);
-        assert!(f.0.lock().unwrap().proxy_nft_script.contains("table inet n2s_proxy"));
+        assert!(f
+            .0
+            .lock()
+            .unwrap()
+            .proxy_nft_script
+            .contains("table inet n2s_proxy"));
         assert!(f
             .0
             .lock()
             .unwrap()
             .proxy_nft_script
             .contains("chain prerouting"));
-        assert!(f.0.lock().unwrap().proxy_nft_script.contains("chain output"));
+        assert!(f
+            .0
+            .lock()
+            .unwrap()
+            .proxy_nft_script
+            .contains("chain output"));
         assert!(f
             .0
             .lock()
@@ -554,26 +580,40 @@ mod proxy_apply_tests {
             .unwrap()
             .proxy_nft_script
             .contains("tproxy to :7893"));
-        assert!(!f
-            .0
-            .lock()
-            .unwrap()
-            .proxy_nft_script
-            .contains("udp"), "TCP only");
+        assert!(
+            !f.0.lock().unwrap().proxy_nft_script.contains("udp"),
+            "TCP only"
+        );
         assert_eq!(
-            f.0.lock().unwrap().proxy_rule.get(&plan::Family::V4).copied(),
+            f.0.lock()
+                .unwrap()
+                .proxy_rule
+                .get(&plan::Family::V4)
+                .copied(),
             Some(true)
         );
         assert_eq!(
-            f.0.lock().unwrap().proxy_rule.get(&plan::Family::V6).copied(),
+            f.0.lock()
+                .unwrap()
+                .proxy_rule
+                .get(&plan::Family::V6)
+                .copied(),
             Some(true)
         );
         assert_eq!(
-            f.0.lock().unwrap().proxy_routes.get(&plan::Family::V4).copied(),
+            f.0.lock()
+                .unwrap()
+                .proxy_routes
+                .get(&plan::Family::V4)
+                .copied(),
             Some(true)
         );
         assert_eq!(
-            f.0.lock().unwrap().proxy_routes.get(&plan::Family::V6).copied(),
+            f.0.lock()
+                .unwrap()
+                .proxy_routes
+                .get(&plan::Family::V6)
+                .copied(),
             Some(true)
         );
 
@@ -584,19 +624,35 @@ mod proxy_apply_tests {
         assert!(!f.0.lock().unwrap().proxy_nft);
         assert!(f.0.lock().unwrap().proxy_nft_script.is_empty());
         assert_eq!(
-            f.0.lock().unwrap().proxy_rule.get(&plan::Family::V4).copied(),
+            f.0.lock()
+                .unwrap()
+                .proxy_rule
+                .get(&plan::Family::V4)
+                .copied(),
             Some(false)
         );
         assert_eq!(
-            f.0.lock().unwrap().proxy_rule.get(&plan::Family::V6).copied(),
+            f.0.lock()
+                .unwrap()
+                .proxy_rule
+                .get(&plan::Family::V6)
+                .copied(),
             Some(false)
         );
         assert_eq!(
-            f.0.lock().unwrap().proxy_routes.get(&plan::Family::V4).copied(),
+            f.0.lock()
+                .unwrap()
+                .proxy_routes
+                .get(&plan::Family::V4)
+                .copied(),
             Some(false)
         );
         assert_eq!(
-            f.0.lock().unwrap().proxy_routes.get(&plan::Family::V6).copied(),
+            f.0.lock()
+                .unwrap()
+                .proxy_routes
+                .get(&plan::Family::V6)
+                .copied(),
             Some(false)
         );
     }

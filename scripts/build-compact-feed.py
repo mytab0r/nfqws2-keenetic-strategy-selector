@@ -260,6 +260,12 @@ def build(args):
             records.append(package(stage, AWGTUN, args.version, args.arch,
                                         "awgtun-cli userspace WireGuard engine",
                                         [("opt/usr/bin/awgtun-cli", awgtun, 0o755)]))
+        proxy = getattr(args, "proxy", None)
+        if proxy:
+            check_elf(proxy, args.arch, static=True)
+            records.append(package(stage, "nfqws2-strategy-proxy", args.version, args.arch,
+                                        "n2s-proxy multi-protocol proxy",
+                                        [("opt/usr/bin/n2s-proxy", proxy, 0o755)]))
         if sdk_arch:
             recipe.finish(stage)
         else:
@@ -294,6 +300,7 @@ if __name__ == "__main__":
     parser.add_argument("--tgws", type=Path, help="native Rust Telegram WebSocket proxy")
     parser.add_argument("--geo", type=Path, help="include the Geo package with this target's nfqws2-geo")
     parser.add_argument("--awgtun", type=Path, help="awgtun-cli binary (pinned commit) to package as nfqws2-strategy-awgtun")
+    parser.add_argument("--proxy", type=Path, help="n2s-proxy binary to package as nfqws2-strategy-proxy")
     parser.add_argument("--ui", type=Path, default=ROOT / "dist/compact-ui/modules")
     parser.add_argument("--out", type=Path, required=True, help="new or empty feed directory")
     try:

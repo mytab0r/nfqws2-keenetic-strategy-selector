@@ -18,6 +18,13 @@
 - `scripts/agent/sync_entities.py` выводит завершённость story и epic из задач: story закрывается, когда отмечены все её `[x]`, epic — когда отмечены все задачи change; снятие `[x]` переоткрывает. Заголовки `## ...` без задач (например «Зависимости») больше не создают story-issue. Повторный sync не планирует вечную labels-операцию из-за лейблов конвейера (`agent:*`, `escalation`, `status`).
 - Аудит `openspec.stale` не считает owner-gated задачи («по команде владельца») причиной зависшего change.
 
+### Прокси-подключения: модуль `proxy` и API `/api/proxy/*`
+
+- Новый модуль панели `proxy` (бинарник `n2s-proxy`, фид-пакет `nfqws2-strategy-proxy`) добавлен в реестр модулей (`rust/panel/src/modules/registry.rs`, `feed_package`, `version_args: ["--version"]`, парсер `n2s-proxy <ver>`).
+- API панели: `GET /api/proxy/status`, `GET/POST /api/proxy/connections`, `PUT/DELETE /api/proxy/connections/{id}`, `POST /api/proxy/active {id|null}`, `POST /api/proxy/import {text}`, `GET/POST /api/proxy/subscriptions`, `DELETE /api/proxy/subscriptions/{id}`, `POST /api/proxy/subscriptions/{id}/refresh`, `POST /api/proxy/apply`.
+- Конфиг `<data>/proxy.json` (0600, атомарная запись), подписки `<data>/proxy-subscriptions.json` (0600), состояние `<data>/proxy-state.json`. Секреты маскируются в ответах API (`uri_masked`, `url_masked`), URI-парсер vless/trojan/ss/hy2/hysteria2 валидирует в панели. Подписки только http/https, тело ≤2 MiB, таймаут 15 с, максимум 3 редиректа, URL маскируется.
+- Сборка фида упаковывает `n2s-proxy` (`scripts/build-rust-compact.sh` передаёт `--proxy`, `scripts/build-compact-feed.py` версионирует/пинит SHA-256 и проверяет ELF).
+
 ### Rust-only чистка поставки: убраны Mihomo и n2s-awg-engine
 
 - Убран Mihomo (Go-бинарь) из реестра модулей, фида (`scripts/build-compact-feed.py`), сборки (`scripts/build-rust-compact.sh`, `rust-release.yml`/`compact.yml`), packaging (`packaging/compact/deps.sh`) и UI (`frontend/src/config/nav.tsx`, удалена страница `frontend/src/features/mihomo`). Бинарь mihomo не попадает в фид, релиз и установку.

@@ -293,6 +293,7 @@ mod tests {
             serde_json::from_slice(&to_bytes(res.into_body(), 1 << 20).await.unwrap()).unwrap();
         let modules = body["modules"].as_array().expect("modules array");
         assert!(!modules.iter().any(|m| m["id"] == "mihomo"));
+        assert!(modules.iter().any(|m| m["id"] == "proxy"));
         assert!(modules.iter().any(|m| m["id"] == "awgtun-cli"));
         assert!(body["packages"].is_array());
     }

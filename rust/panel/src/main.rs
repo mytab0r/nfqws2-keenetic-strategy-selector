@@ -17,7 +17,6 @@ mod editor;
 mod engine;
 mod geo;
 mod http;
-mod mihomo;
 mod modules;
 mod monitor;
 mod packages;
@@ -26,6 +25,7 @@ mod ports;
 mod preflight;
 #[cfg(unix)]
 mod process_group;
+mod proxy;
 mod release_assets;
 mod resources;
 mod runs;

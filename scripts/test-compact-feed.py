@@ -507,6 +507,8 @@ class CompactFeedTest(unittest.TestCase):
         self.args.runs = self.args.blockcheck = self.args.trace = self.args.strategies = self.args.tgws = self.args.geo
         awgtun = self._awgtun_binary(self.root / "awgtun-cli")
         self.args.awgtun = awgtun
+        proxy = self._awgtun_binary(self.root / "n2s-proxy")
+        self.args.proxy = proxy
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(builder, "license_files", return_value=[]))
             stack.enter_context(mock.patch.dict(builder.AWGTUN_SHA256, {"aarch64": hashlib.sha256(awgtun.read_bytes()).hexdigest()}))
@@ -515,6 +517,7 @@ class CompactFeedTest(unittest.TestCase):
         packages = self._registry_feed_packages()
         self.assertTrue(packages)
         self.assertIn(builder.AWGTUN, packages)
+        self.assertIn("nfqws2-strategy-proxy", packages)
         for package in packages:
             self.assertIn(f"Package: {package}\n", index)
             self.assertNotIn("mihomo", package)

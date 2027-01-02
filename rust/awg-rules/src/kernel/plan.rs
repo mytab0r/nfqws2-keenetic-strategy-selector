@@ -2164,7 +2164,11 @@ pub(super) fn compile_saved_policy(
     // Proxy zones are synthetic targets: no tunnel, no AWG peer. Their
     // destinations (IPs and resolved domain answers) flow into the local
     // TPROXY table 17841 / nft n2s_proxy.
-    for z in policy.zones.iter().filter(|z| z.enabled && z.direction() == "proxy") {
+    for z in policy
+        .zones
+        .iter()
+        .filter(|z| z.enabled && z.direction() == "proxy")
+    {
         if z.waiting_for_connection {
             return Err(err(format!("прокси-зона {} ждёт подключения", z.name)));
         }
@@ -2174,7 +2178,16 @@ pub(super) fn compile_saved_policy(
                 "конфликт имени прокси {iface} с AWG/прошивкой"
             )));
         }
-        if plan.targets.insert(iface.clone(), Target::Proxy { mode: ProxyMode::Tproxy }).is_some() {
+        if plan
+            .targets
+            .insert(
+                iface.clone(),
+                Target::Proxy {
+                    mode: ProxyMode::Tproxy,
+                },
+            )
+            .is_some()
+        {
             return Err(err(format!("дублирующийся прокси-интерфейс {iface}")));
         }
         let proxy_families = (!z.domains.is_empty() && source_hash.is_some()).then(|| {
@@ -2184,7 +2197,11 @@ pub(super) fn compile_saved_policy(
         let mut dests = prefixes(&z.ips, super::packed::ZONE_LIMIT)?;
         dests.retain(|d| !crate::model::catch_all(&d.to_string()));
         if let Some((snapshot, (v4, v6))) = snapshot.zip(proxy_families) {
-            for raw in z.domains.iter().filter(|v| !crate::model::ipish(v) && !crate::model::catch_all(v)) {
+            for raw in z
+                .domains
+                .iter()
+                .filter(|v| !crate::model::ipish(v) && !crate::model::catch_all(v))
+            {
                 let host = dns::name(raw)?;
                 dests.extend(
                     snapshot.answers[&host]
@@ -2194,13 +2211,21 @@ pub(super) fn compile_saved_policy(
                         .map(Prefix::host),
                 );
             }
-        } else if !z.domains.iter().all(|v| crate::model::ipish(v) || crate::model::catch_all(v)) {
+        } else if !z
+            .domains
+            .iter()
+            .all(|v| crate::model::ipish(v) || crate::model::catch_all(v))
+        {
             return Err(err(format!(
                 "прокси-зоне {} нужен DNS-снимок для доменов",
                 z.name
             )));
         }
-        for entry in z.domains.iter().filter(|v| crate::model::ipish(v) && !crate::model::catch_all(v)) {
+        for entry in z
+            .domains
+            .iter()
+            .filter(|v| crate::model::ipish(v) && !crate::model::catch_all(v))
+        {
             dests.insert(entry.parse()?);
         }
         for dest in dests {
@@ -4272,7 +4297,9 @@ mod proxy_target_tests {
         assert!(matches!(parsed, Target::Awg(_)));
         assert_eq!(serde_json::to_value(&parsed).unwrap(), legacy);
 
-        let target = Target::Proxy { mode: ProxyMode::Tproxy };
+        let target = Target::Proxy {
+            mode: ProxyMode::Tproxy,
+        };
         let wire = serde_json::to_value(&target).unwrap();
         assert_eq!(serde_json::from_value::<Target>(wire).unwrap(), target);
     }
@@ -4283,7 +4310,9 @@ mod proxy_target_tests {
             revision: 1,
             targets: BTreeMap::from([(
                 "proxy".to_string(),
-                Target::Proxy { mode: ProxyMode::Tproxy },
+                Target::Proxy {
+                    mode: ProxyMode::Tproxy,
+                },
             )]),
             ..Default::default()
         };
@@ -4342,7 +4371,12 @@ mod proxy_target_tests {
         for name in ["awg0", "nwg3"] {
             let mut plan = Plan {
                 revision: 1,
-                targets: BTreeMap::from([(name.to_string(), Target::Proxy { mode: ProxyMode::Tproxy })]),
+                targets: BTreeMap::from([(
+                    name.to_string(),
+                    Target::Proxy {
+                        mode: ProxyMode::Tproxy,
+                    },
+                )]),
                 ..Default::default()
             };
             plan.prefixes
@@ -4356,7 +4390,12 @@ mod proxy_target_tests {
     fn proxy_hooks_use_dedicated_table_and_leave_firmware_policies_alone() {
         let mut plan = Plan {
             revision: 1,
-            targets: BTreeMap::from([("proxy".to_string(), Target::Proxy { mode: ProxyMode::Tproxy })]),
+            targets: BTreeMap::from([(
+                "proxy".to_string(),
+                Target::Proxy {
+                    mode: ProxyMode::Tproxy,
+                },
+            )]),
             ..Default::default()
         };
         plan.prefixes
@@ -4396,7 +4435,9 @@ mod proxy_target_tests {
             revision: 1,
             targets: BTreeMap::from([(
                 "proxy".to_string(),
-                Target::Proxy { mode: ProxyMode::Tproxy },
+                Target::Proxy {
+                    mode: ProxyMode::Tproxy,
+                },
             )]),
             ..Default::default()
         };
@@ -4405,15 +4446,14 @@ mod proxy_target_tests {
         let hooks = plan.proxy_hooks();
         let rule = hooks.rules[0].join(" ");
         assert!(rule.starts_with("-6 rule add "), "{rule}");
-        assert!(hooks.nft.contains("ip6 daddr 2001:db8:1::/48"), "{}", hooks.nft);
         assert!(
-            hooks.nft.contains("meta mark set 0x80000"),
+            hooks.nft.contains("ip6 daddr 2001:db8:1::/48"),
             "{}",
             hooks.nft
         );
+        assert!(hooks.nft.contains("meta mark set 0x80000"), "{}", hooks.nft);
         assert!(
-            hooks
-                .rules[0]
+            hooks.rules[0]
                 .join(" ")
                 .contains(&format!("fwmark {:#x}", PROXY_MARK)),
             "{:?}",
@@ -4474,7 +4514,8 @@ mod proxy_target_tests {
                 PROXY_MARK & mask,
                 PROXY_MARK,
                 "proxy mark {:#x} collides with mask {:#x}",
-                PROXY_MARK, mask
+                PROXY_MARK,
+                mask
             );
         }
         // And not within Keenetic low bits (bits 0-15).

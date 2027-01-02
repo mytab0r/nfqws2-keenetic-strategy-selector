@@ -45,7 +45,7 @@
       `feed_package: Some("nfqws2-strategy-proxy")` (единственный источник),
       `binary: Some("n2s-proxy")`, `version_args: Some(&["--version"])`,
       `version_parser` для `n2s-proxy <ver>`, daemon; тесты реестра.
-- [ ] `T2.3` (C) сборка/фид: `scripts/build-rust-compact.sh` собирает
+- [x] `T2.3` (C) сборка/фид: `scripts/build-rust-compact.sh` собирает
       `nfqws2-proxy`; `scripts/build-compact-feed.py` пакует
       `nfqws2-strategy-proxy` с SHA-256 пином; `scripts/test-compact-feed.py`
       проверяет наличие proxy и отсутствие mihomo.
@@ -74,7 +74,7 @@
 - [x] `T3.3` (D) цель `proxy` в UI правил зон (blocked by: T3.1).
 
 ## 4. Чистка Go-хвостов
-- [ ] `T4.1` `rg` аудит `mihomo` в `rust/ scripts/ packaging/`, удалить живые
+- [x] `T4.1` `rg` аудит `mihomo` в `rust/ scripts/ packaging/`, удалить живые
       зависимости/non-Rust пакеты; тест/скрипт-инвариант; VPS-bootstrap не
       менять — эскалация `agents/escalations/E-vps-awgtun-bootstrap.md`
       (blocked by: T2.4).

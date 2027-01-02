@@ -226,20 +226,34 @@ fn after<'a>(w: &'a [&str], key: &str) -> Option<&'a str> {
 }
 
 fn rule_is_ours(line: &str) -> bool {
+    let parse = |s: &str| {
+        s.strip_prefix("0x")
+            .or_else(|| s.strip_prefix("0X"))
+            .map_or_else(
+                || s.parse::<u32>().ok(),
+                |hex| u32::from_str_radix(hex, 16).ok(),
+            )
+    };
     let w: Vec<&str> = line.split_ascii_whitespace().collect();
     let pref = w.first() == Some(&"70:") || (w.first() == Some(&"pref") && w.get(1) == Some(&"70"));
-    let mark = after(&w, "fwmark").and_then(|v| {
-        u32::from_str_radix(
-            v.split('/').next().unwrap_or(v).trim_start_matches("0x"),
-            16,
-        )
-        .ok()
-    }) == Some(PROXY_MARK);
+    let mark = after(&w, "fwmark").is_some_and(|v| {
+        let (value, mask) = v.split_once('/').unwrap_or((v, "0xffffffff"));
+        parse(value) == Some(PROXY_MARK) && parse(mask) == Some(0xffff_ffff)
+    });
     let table = after(&w, "lookup")
         .or_else(|| after(&w, "table"))
         .and_then(|v| v.parse::<u32>().ok())
         == Some(PROXY_TABLE);
     pref && mark && table
+}
+
+fn nft_prerouting_has_tproxy(out: &str) -> bool {
+    let Some(start) = out.find("chain prerouting") else {
+        return false;
+    };
+    let rest = &out[start + "chain prerouting".len()..];
+    let block = rest.find("chain ").map_or(rest, |i| &rest[..i]);
+    block.contains("tproxy")
 }
 
 fn line_touches_proxy_rule(line: &str) -> bool {
@@ -289,7 +303,7 @@ fn routing_drift(host: &Host<'_>, doc: &Value) -> Drift {
                 && out.contains("chain prerouting")
                 && out.contains("chain output")
                 && out.contains("meta l4proto tcp")
-                && out.contains("tproxy")
+                && nft_prerouting_has_tproxy(&out)
                 && out.contains(&PROXY_TPROXY_PORT.to_string())
         }
         Err(e) => {
@@ -498,6 +512,7 @@ mod tests {
         route4: Mutex<bool>,
         route6: Mutex<bool>,
         nft: Mutex<bool>,
+        nft_text: Mutex<Option<String>>,
         foreign_rule4: Mutex<Option<String>>,
         foreign_route4: Mutex<Option<String>>,
         fail_all: bool,
@@ -512,6 +527,7 @@ mod tests {
                 route4: Mutex::new(true),
                 route6: Mutex::new(true),
                 nft: Mutex::new(true),
+                nft_text: Mutex::new(None),
                 foreign_rule4: Mutex::new(None),
                 foreign_route4: Mutex::new(None),
                 fail_all: false,
@@ -535,7 +551,9 @@ mod tests {
             match (program, args) {
                 ("nft", ["list", "table", "inet", "n2s_proxy"]) => {
                     if *self.nft.lock().unwrap() {
-                        Ok("table inet n2s_proxy {\n chain prerouting { ip daddr 1.2.3.4 meta l4proto tcp tproxy ip to :7893 }\n chain output { }\n}".into())
+                        Ok(self.nft_text.lock().unwrap().clone().unwrap_or_else(|| {
+                            "table inet n2s_proxy {\n chain prerouting { ip daddr 1.2.3.4 meta l4proto tcp tproxy ip to :7893 }\n chain output { }\n}".into()
+                        }))
                     } else {
                         Err(io::Error::new(io::ErrorKind::NotFound, "no table"))
                     }
@@ -716,6 +734,35 @@ mod tests {
             "{}",
             healed.summary
         );
+    }
+
+    #[test]
+    fn old_mask_rule_is_not_ours() {
+        assert!(rule_is_ours("70: from all fwmark 0x80000 lookup 17841"));
+        assert!(rule_is_ours(
+            "70: from all fwmark 0x80000/0xffffffff lookup 17841"
+        ));
+        assert!(!rule_is_ours(
+            "70: from all fwmark 0x80000/0xff000000 lookup 17841"
+        ));
+        assert!(!rule_is_ours("70: from all fwmark 0x80001 lookup 17841"));
+    }
+
+    #[test]
+    fn nft_tproxy_only_in_output_is_not_ours() {
+        let (tmp, store) = setup(&proxy_doc());
+        let fake = Fake::ok();
+        *fake.nft_text.lock().unwrap() = Some(
+            "table inet n2s_proxy {\n chain prerouting { ip daddr 1.2.3.4 meta l4proto tcp }\n chain output { meta l4proto tcp tproxy ip to :7893 }\n}".into(),
+        );
+        let host = Host::new(tmp.path(), &store, &fake);
+        assert!(detect_routing(&host).unwrap().found);
+        // tproxy только в output (prerouting без tproxy) — не наш nft.
+        let out = "table inet n2s_proxy {\n chain prerouting { ip daddr 1.2.3.4 meta l4proto tcp }\n chain output { meta l4proto tcp tproxy ip to :7893 }\n}";
+        assert!(!nft_prerouting_has_tproxy(out));
+        assert!(nft_prerouting_has_tproxy(
+            "table inet n2s_proxy {\n chain prerouting { meta l4proto tcp tproxy ip to :7893 }\n chain output { }\n}"
+        ));
     }
 
     #[test]

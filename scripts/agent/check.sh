@@ -116,7 +116,7 @@ if [ "${SKIP_RUST:-0}" != "1" ] && [ "$scope_rust" = true ]; then
         fi
       fi
       run "C9 compact-сборка"         bash -c 'cd rust && cargo check --locked --no-default-features --features nfqws2-strategy/compact -p nfqws2-strategy'
-      run "C10 герметичные тесты"     bash -c 'cd rust && cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules'
+      run "C10 герметичные тесты"     bash -c 'cd rust && cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules -p nfqws2-proxy -p nfqws2-awg-profile -p nfqws2-strategy'
     fi
   fi
 elif [ "${SKIP_RUST:-0}" = "1" ]; then

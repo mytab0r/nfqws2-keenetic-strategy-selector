@@ -433,7 +433,7 @@ pub(super) fn heal_routing(host: &Host<'_>, apply: bool) -> io::Result<Outcome> 
                     "pref",
                     PROXY_PREF,
                     "fwmark",
-                    &format!("{PROXY_MARK:#x}/0xff000000"),
+                    &format!("{PROXY_MARK:#x}"),
                     "lookup",
                     &PROXY_TABLE.to_string(),
                 ],
@@ -547,12 +547,12 @@ mod tests {
                         out.push('\n');
                     }
                     if *self.rule4.lock().unwrap() {
-                        out.push_str("70: from all fwmark 0x80000/0xff000000 lookup 17841\n");
+                        out.push_str("70: from all fwmark 0x80000 lookup 17841\n");
                     }
                     Ok(out)
                 }
                 ("ip", ["-6", "rule", "show"]) => Ok(if *self.rule6.lock().unwrap() {
-                    "70: from all fwmark 0x80000/0xff000000 lookup 17841".into()
+                    "70: from all fwmark 0x80000 lookup 17841".into()
                 } else {
                     String::new()
                 }),
@@ -643,9 +643,9 @@ mod tests {
         assert_eq!(healed.action, "healed");
         assert!(healed.changed);
         let calls = fake.calls();
-        assert!(calls.iter().any(|(_, a)| {
-            a.join(" ") == "-6 rule add pref 70 fwmark 0x80000/0xff000000 lookup 17841"
-        }));
+        assert!(calls
+            .iter()
+            .any(|(_, a)| { a.join(" ") == "-6 rule add pref 70 fwmark 0x80000 lookup 17841" }));
         assert!(calls.iter().any(|(_, a)| a
             .join(" ")
             .starts_with("-6 route add local default dev lo table 17841 proto 242")));

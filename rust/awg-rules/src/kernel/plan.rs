@@ -1042,7 +1042,8 @@ impl Plan {
     /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
     pub(super) fn proxy_hooks(&self) -> ProxyHooks {
         let mut rules = Vec::new();
-        let mut nft_rules = Vec::new();
+        let mut nft_rules_prerouting = Vec::new();
+        let mut nft_rules_output = Vec::new();
         let mut routes = Vec::new();
         for (s, iface) in self.flows() {
             let Some(Target::Proxy { mode: _ }) = self.targets.get(iface) else {
@@ -1069,8 +1070,11 @@ impl Plan {
             } else {
                 format!("{af} saddr {} {af} daddr {}", s.source, s.dest)
             };
-            nft_rules.push(format!(
+            nft_rules_prerouting.push(format!(
                 "{addr} meta l4proto tcp meta mark set {PROXY_MARK:#x} tproxy {af} to :{PROXY_TPROXY_PORT}"
+            ));
+            nft_rules_output.push(format!(
+                "{addr} meta l4proto tcp meta mark set {PROXY_MARK:#x}"
             ));
             args.extend(["fwmark".to_owned(), format!("{PROXY_MARK:#x}")]);
             args.extend(["lookup".to_owned(), PROXY_TABLE.to_string()]);
@@ -1103,15 +1107,15 @@ impl Plan {
             "242".to_owned(),
         ]);
         let mut nft = String::new();
-        if !nft_rules.is_empty() {
+        if !nft_rules_prerouting.is_empty() || !nft_rules_output.is_empty() {
             nft.push_str(&format!(
                 "table inet {PROXY_NFT_TABLE} {{\n    chain prerouting {{\n        type filter hook prerouting priority mangle; policy accept;\n"
             ));
-            for rule in &nft_rules {
+            for rule in &nft_rules_prerouting {
                 nft.push_str(&format!("        {rule}\n"));
             }
             nft.push_str("    }\n    chain output {{\n        type filter hook output priority mangle; policy accept;\n");
-            for rule in &nft_rules {
+            for rule in &nft_rules_output {
                 nft.push_str(&format!("        {rule}\n"));
             }
             nft.push_str("    }\n}\n");
@@ -4429,6 +4433,11 @@ mod proxy_target_tests {
             "{}",
             hooks.nft
         );
+        // prerouting keeps tproxy; output — mark only (kernel rejects tproxy in output).
+        let (prerouting, output) = hooks.nft.split_once("    }\n    chain output").unwrap();
+        assert!(prerouting.contains("tproxy ip to :7893"), "{prerouting}");
+        assert!(!output.contains("tproxy"), "{output}");
+        assert!(output.contains("meta mark set 0x80000"), "{output}");
         // TCP only — no udp in nft rules.
         assert!(!hooks.nft.contains("udp"), "{}", hooks.nft);
     }

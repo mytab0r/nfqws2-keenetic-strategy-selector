@@ -637,6 +637,24 @@ fn router_policy_mark(tokens: &[&str]) -> bool {
     };
     mask != 0 && value & mask & 0x3000_0000 == 0
 }
+
+/// Марк правила прокси: только 0x80000 с полной маской. Старая маска
+/// `0xff000000` ловит и непомеченный трафик (mark 0), поэтому не наша.
+fn is_proxy_rule_mark(mark: &str) -> bool {
+    let parse = |s: &str| {
+        s.strip_prefix("0x")
+            .or_else(|| s.strip_prefix("0X"))
+            .map_or_else(
+                || s.parse::<u32>().ok(),
+                |hex| u32::from_str_radix(hex, 16).ok(),
+            )
+    };
+    let (value, mask) = mark.split_once('/').unwrap_or((mark, "0xffffffff"));
+    let Some((value, mask)) = parse(value).zip(parse(mask)) else {
+        return false;
+    };
+    value == crate::kernel::plan::PROXY_MARK && mask == 0xffffffff
+}
 pub(super) struct Kernel<'a> {
     pub run: &'a dyn Runner,
     pub deadline: Instant,
@@ -1264,11 +1282,7 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                     "pref",
                     crate::kernel::plan::PROXY_PREF,
                     "fwmark",
-                    &format!(
-                        "{:#x}/{:#x}",
-                        crate::kernel::plan::PROXY_MARK,
-                        0xff000000u32
-                    ),
+                    &format!("{PROXY_MARK:#x}"),
                     "table",
                     &PROXY_TABLE.to_string(),
                 ],
@@ -1541,8 +1555,7 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
             {
                 let matched = match w.as_slice() {
                     ["70:", "from", "all", "fwmark", mark, "lookup", "17841"]
-                        if *mark == format!("{PROXY_MARK:#x}/{:#x}", 0xff000000u32)
-                            || *mark == format!("{PROXY_MARK:#x}") =>
+                        if is_proxy_rule_mark(mark) =>
                     {
                         Some(Object::ProxyRule(family))
                     }
@@ -2080,7 +2093,7 @@ fi"#;
 }
 #[cfg(test)]
 mod tests {
-    use super::{go_firewall, router_policy_mark};
+    use super::{go_firewall, is_proxy_rule_mark, router_policy_mark};
 
     #[test]
     fn firmware_rules_for_native_tunnels_are_not_legacy_panel_rules() {
@@ -2144,5 +2157,19 @@ mod tests {
             "0/0x20000000",
             "blackhole"
         ]));
+    }
+
+    #[test]
+    fn proxy_rule_mark_only_matches_0x80000_not_zero() {
+        // true только для 0x80000 с полной маской; старая маска 0xff000000 — не наша.
+        assert!(is_proxy_rule_mark("0x80000"));
+        assert!(is_proxy_rule_mark("0x80000/0xffffffff"));
+        assert!(!is_proxy_rule_mark("0x80000/0xff000000"));
+        assert!(!is_proxy_rule_mark("0"));
+        assert!(!is_proxy_rule_mark("0x0"));
+        assert!(!is_proxy_rule_mark("0/0x0"));
+        assert!(!is_proxy_rule_mark("0x80000/0x0"));
+        // Генерация команды: fwmark без маски (формат Object::ProxyRule).
+        assert_eq!(format!("{:#x}", crate::kernel::plan::PROXY_MARK), "0x80000");
     }
 }

@@ -163,7 +163,7 @@ impl Runner for Fake {
                         .collect::<Vec<_>>()
                         .join("\n"),
                     if f.proxy_rule.get(&Family::V4).copied().unwrap_or(false) {
-                        "70: from all fwmark 0x80000/0xff000000 lookup 17841"
+                        "70: from all fwmark 0x80000 lookup 17841"
                     } else {
                         ""
                     },
@@ -226,7 +226,7 @@ impl Runner for Fake {
             }
             ("ip", ["-o", "-N", "-6", "rule", "show"]) => {
                 return Ok(if f.proxy_rule.get(&Family::V6).copied().unwrap_or(false) {
-                    "70: from all fwmark 0x80000/0xff000000 lookup 17841".into()
+                    "70: from all fwmark 0x80000 lookup 17841".into()
                 } else {
                     String::new()
                 });
@@ -438,7 +438,7 @@ impl Runner for Fake {
                 }
             }
             ("ip", ["-4", "rule", op, "pref", "70", "fwmark", mark, "table", "17841"])
-                if mark == &format!("{:#x}/{:#x}", plan::PROXY_MARK, 0xff000000u32) =>
+                if mark == &format!("{:#x}", plan::PROXY_MARK) =>
             {
                 let family = Family::V4;
                 assert_ne!(
@@ -448,7 +448,7 @@ impl Runner for Fake {
                 f.proxy_rule.insert(family, *op == "add");
             }
             ("ip", ["-6", "rule", op, "pref", "70", "fwmark", mark, "table", "17841"])
-                if mark == &format!("{:#x}/{:#x}", plan::PROXY_MARK, 0xff000000u32) =>
+                if mark == &format!("{:#x}", plan::PROXY_MARK) =>
             {
                 let family = Family::V6;
                 assert_ne!(

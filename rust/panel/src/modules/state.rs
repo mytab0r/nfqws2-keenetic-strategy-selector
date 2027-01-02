@@ -171,6 +171,15 @@ pub(crate) fn probe_version(module: &Module, path: &Path) -> Option<String> {
 /// Возвращает `None`, если пакет не установлен или менеджер не отчитался об успехе.
 #[allow(dead_code)] // шов для юнит-теста package_version
 fn package_version_cmd(manager: &Path, apk: bool, pkg: &str) -> Option<String> {
+    package_version_cmd_with_timeout(manager, apk, pkg, PROBE_TIMEOUT)
+}
+
+fn package_version_cmd_with_timeout(
+    manager: &Path,
+    apk: bool,
+    pkg: &str,
+    timeout: Duration,
+) -> Option<String> {
     let args = if apk {
         // `apk info -v <pkg>` → "nfqws2-strategy-awgtun-1.19.36-r0"
         &["info", "-v", pkg][..]
@@ -179,7 +188,7 @@ fn package_version_cmd(manager: &Path, apk: bool, pkg: &str) -> Option<String> {
     };
     let mut cmd = Command::new(manager);
     cmd.args(args);
-    let output = run_with_timeout(&mut cmd, PROBE_TIMEOUT)?;
+    let output = run_with_timeout(&mut cmd, timeout)?;
     if !output.status.success() {
         return None;
     }
@@ -772,7 +781,13 @@ mod tests {
         fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-awgtun-1.19.36-r0'\n").unwrap();
         set_exec(&pm);
         assert_eq!(
-            package_version_cmd(&pm, true, "nfqws2-strategy-awgtun").as_deref(),
+            package_version_cmd_with_timeout(
+                &pm,
+                true,
+                "nfqws2-strategy-awgtun",
+                Duration::from_secs(10)
+            )
+            .as_deref(),
             Some("1.19.36-r0")
         );
     }
@@ -784,7 +799,13 @@ mod tests {
         fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-awgtun-1.19.36'\n").unwrap();
         set_exec(&pm);
         assert_eq!(
-            package_version_cmd(&pm, true, "nfqws2-strategy-awgtun").as_deref(),
+            package_version_cmd_with_timeout(
+                &pm,
+                true,
+                "nfqws2-strategy-awgtun",
+                Duration::from_secs(10)
+            )
+            .as_deref(),
             Some("1.19.36")
         );
     }
@@ -800,7 +821,13 @@ mod tests {
         .unwrap();
         set_exec(&pm);
         assert_eq!(
-            package_version_cmd(&pm, false, "nfqws2-strategy-awgtun").as_deref(),
+            package_version_cmd_with_timeout(
+                &pm,
+                false,
+                "nfqws2-strategy-awgtun",
+                Duration::from_secs(10)
+            )
+            .as_deref(),
             Some("1.19.36-1")
         );
     }
@@ -811,7 +838,10 @@ mod tests {
         let pm = dir.path().join("opkg");
         fs::write(&pm, "#!/bin/sh\nexit 1\n").unwrap();
         set_exec(&pm);
-        assert!(package_version_cmd(&pm, false, "missing").is_none());
+        assert!(
+            package_version_cmd_with_timeout(&pm, false, "missing", Duration::from_secs(10))
+                .is_none()
+        );
     }
 
     #[test]

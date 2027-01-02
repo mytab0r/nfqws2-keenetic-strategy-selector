@@ -22,7 +22,7 @@ Keenetic — только по отдельной команде владель�
 - [x] 0.4 Включить коды doctor в `GET /api/diagnostics/report`
       (allowlist полей, без секретов). Тест: в отчёте нет `private_key`,
       `preshared`, `password`, `endpoint` целиком.
-- [ ] 0.5 Прогон детекта на живом KN-1010 (read-only, по команде владельца):
+- [x] 0.5 Прогон детекта на живом KN-1010 (read-only, по команде владельца):
       зафиксировать фактический вывод по каждому id в
       `openspec/changes/rust-awg-selfheal/reviews/doctor-baseline.md`.
 - [x] 0.6 `awg.engine.module_outdated`: детект `amneziawg.ko` с чужим

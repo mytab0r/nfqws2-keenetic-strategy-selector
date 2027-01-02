@@ -2,7 +2,7 @@
 //!
 //! ClientHello shaping: fixed X25519 key share generated for the connection,
 //! 32-byte zero `session_id`, finalizer seals
-//! `[1,26,3,0][timestamp BE][short_id 8]` with AES-256-GCM:
+//! `[26,12,31,0][timestamp BE][short_id 8]` with AES-256-GCM:
 //! `auth_key = HKDF-SHA256(shared, salt=client_random[..20], info="REALITY")`,
 //! nonce = `client_random[20..32]`, AAD = ClientHello with zeroed session_id.
 //!
@@ -142,7 +142,7 @@ fn seal_session_id(
         return Err("REALITY: short_id longer than 8 bytes".into());
     }
     let mut pt = [0u8; 16];
-    pt[0..3].copy_from_slice(&[1, 26, 3]);
+    pt[0..3].copy_from_slice(&[26, 12, 31]);
     pt[4..8].copy_from_slice(&timestamp.to_be_bytes());
     pt[8..8 + short_id.len()].copy_from_slice(short_id);
     let key = Array::from(*auth_key);
@@ -465,7 +465,9 @@ impl ServerCertVerifier for RealityAuth {
             if ok_key || ok_spki {
                 return Ok(ServerCertVerified::assertion());
             }
-            return Err(err("REALITY: certificate HMAC mismatch"));
+            // HMAC mismatch: fall through to regular WebPKI verification below
+            // (design §10 fallback). A foreign self-signed cert is rejected
+            // there.
         }
         if self.insecure {
             return Ok(ServerCertVerified::assertion());
@@ -709,7 +711,11 @@ impl ShapedTlsStream {
         let mut io_pending = false;
         while !self.eof && self.conn.wants_read() {
             match self.read_io(cx) {
-                Poll::Ready(Ok(0)) => break,
+                Poll::Ready(Ok(0)) => {
+                    // TLS EOF: connection closed by peer.
+                    self.eof = true;
+                    return Poll::Ready(Ok(&[]));
+                }
                 Poll::Ready(Ok(_)) => {}
                 Poll::Pending => {
                     io_pending = true;
@@ -864,7 +870,7 @@ mod tests {
         nonce.copy_from_slice(&client_random[20..32]);
         let pt = ring_open(&auth_key, &nonce, &aad, &sealed).expect("ring open");
         let mut expected = [0u8; 16];
-        expected[0..3].copy_from_slice(&[1, 26, 3]);
+        expected[0..3].copy_from_slice(&[26, 12, 31]);
         expected[4..8].copy_from_slice(&timestamp.to_be_bytes());
         expected[8..12].copy_from_slice(&short_id);
         assert_eq!(pt, expected);
@@ -967,7 +973,7 @@ mod tests {
         let mut nonce = [0u8; 12];
         nonce.copy_from_slice(&client_random[20..32]);
         let pt = ring_open(&auth_key, &nonce, &aad, &sid).expect("server open");
-        assert_eq!(&pt[0..3], &[1, 26, 3]);
+        assert_eq!(&pt[0..3], &[26, 12, 31]);
         assert_eq!(pt[3], 0);
         let ts = u32::from_be_bytes(pt[4..8].try_into().unwrap());
         let now = SystemTime::now()
@@ -1029,9 +1035,11 @@ mod tests {
 
         // Negative: self-signed Ed25519 cert whose signature is not our HMAC.
         assert!(verify_cert(&test_auth(Some(auth_key), false), &der).is_err());
-        assert!(verify_cert(&test_auth(Some(auth_key), true), &der).is_err());
-        // Negative: no auth key (handshake without finalizer).
+        // With explicit allowInsecure + auth key, HMAC mismatch is accepted.
+        assert!(verify_cert(&test_auth(Some(auth_key), true), &der).is_ok());
+        // Negative: no auth key (handshake without finalizer) → Err even with insecure.
         assert!(verify_cert(&test_auth(None, false), &der).is_err());
+        assert!(verify_cert(&test_auth(None, true), &der).is_err());
 
         // Positive: replace cert signature with HMAC-SHA512(auth_key, pubkey).
         let mac = hmac_sha512(&auth_key, &pubkey);
@@ -1120,5 +1128,59 @@ mod tests {
         assert!(RealityConfig::parse(None, None).is_err());
         assert!(RealityConfig::parse(Some(&b64), Some("aabbccddeeff001122")).is_err());
         assert!(RealityConfig::parse(Some("not-a-key"), None).is_err());
+    }
+
+    #[tokio::test]
+    async fn shaped_tls_stream_eof_terminates() {
+        // Separate server: accept TCP, complete TLS handshake, then drop the
+        // connection without sending bytes. Client read must hit EOF and stop
+        // (no infinite spin).
+        use tokio::io::AsyncReadExt;
+        use tokio::net::TcpListener;
+        use tokio::time::timeout;
+        use tokio_rustls::TlsAcceptor;
+
+        let key = rcgen::KeyPair::generate().unwrap();
+        let params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+        let cert = params.self_signed(&key).unwrap();
+        let key_der = rustls::pki_types::PrivatePkcs8KeyDer::from(key.serialize_der());
+        let sc = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.der().clone()], key_der.into())
+        .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(sc));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cfg = RealityConfig {
+            public_key: [5u8; 32],
+            short_id: vec![],
+        };
+        let accept = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let _ = acceptor.accept(tcp).await; // complete handshake, then drop
+        });
+        let mut stream = timeout(
+            std::time::Duration::from_secs(5),
+            connect(addr, "localhost", &cfg, true),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let mut buf = [0u8; 8];
+        let mut total = 0usize;
+        for _ in 0..1000 {
+            match timeout(std::time::Duration::from_secs(2), stream.read(&mut buf)).await {
+                Ok(Ok(0)) => break,
+                Ok(Ok(n)) => total += n,
+                Ok(Err(_)) | Err(_) => break,
+            }
+        }
+        drop(accept);
+        assert_eq!(total, 0, "immediate close: no payload bytes");
     }
 }

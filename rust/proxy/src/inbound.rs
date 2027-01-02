@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 
 #[allow(dead_code)]
 const BUF_LIMIT: usize = 16 * 1024;
@@ -67,65 +67,45 @@ impl_dial_clone!(Trojan);
 impl_dial_clone!(Shadowsocks);
 impl_dial_clone!(Hysteria2);
 
-/// Run all inbound listeners from config. `state` is shared mutable state.
-pub async fn run(config: Config, state: Arc<Mutex<State>>) -> io::Result<()> {
+/// Run all inbound listeners from config. `config` is shared and re-read on
+/// SIGHUP so new connections use the new active connection. `state` is shared
+/// mutable state.
+pub async fn run(config: Arc<RwLock<Config>>, state: Arc<Mutex<State>>) -> io::Result<()> {
+    let cfg = config.read().await;
     let socks5 =
-        config.inbound.socks5.parse::<SocketAddr>().map_err(|e| {
+        cfg.inbound.socks5.parse::<SocketAddr>().map_err(|e| {
             io::Error::new(io::ErrorKind::InvalidInput, format!("socks5 addr: {e}"))
         })?;
-    let http = config
+    let http = cfg
         .inbound
         .http
         .parse::<SocketAddr>()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("http addr: {e}")))?;
     let tproxy =
-        config.inbound.tproxy.parse::<SocketAddr>().map_err(|e| {
+        cfg.inbound.tproxy.parse::<SocketAddr>().map_err(|e| {
             io::Error::new(io::ErrorKind::InvalidInput, format!("tproxy addr: {e}"))
         })?;
+    drop(cfg);
 
     let socks5_listener = TcpListener::bind(socks5).await?;
     let http_listener = TcpListener::bind(http).await?;
     let tproxy_listener = bind_tproxy(tproxy)?;
 
-    let active = Arc::new(Mutex::new(config.active.clone()));
-    let connections: Arc<Mutex<Vec<(String, OutboundKind)>>> = Arc::new(Mutex::new(
-        config
-            .connections
-            .into_iter()
-            .filter_map(|c| {
-                if c.enabled {
-                    OutboundKind::from_parts(crate::uri::parse(&c.uri).ok()?)
-                        .ok()
-                        .map(|o| (c.id, o))
-                } else {
-                    None
-                }
-            })
-            .collect(),
-    ));
-
-    let s1 = active.clone();
-    let c1 = connections.clone();
-    let s1s = state.clone();
-    let s2 = active.clone();
-    let c2 = connections.clone();
-    let s2s = state.clone();
-    let s3 = active.clone();
-    let c3 = connections.clone();
-    let s3s = state.clone();
+    let s1 = state.clone();
+    let s2 = state.clone();
+    let s3 = state.clone();
 
     tokio::try_join!(
-        accept_loop(socks5_listener, c1, s1, s1s, "socks5"),
-        accept_loop(http_listener, c2, s2, s2s, "http"),
-        accept_loop(tproxy_listener, c3, s3, s3s, "tproxy"),
+        accept_loop(socks5_listener, config.clone(), s1, "socks5"),
+        accept_loop(http_listener, config.clone(), s2, "http"),
+        accept_loop(tproxy_listener, config.clone(), s3, "tproxy"),
     )?;
     Ok(())
 }
 
 async fn accept_loop(
     listener: TcpListener,
-    connections: Arc<Mutex<Vec<(String, OutboundKind)>>>,
-    active: Arc<Mutex<Option<String>>>,
+    config: Arc<RwLock<Config>>,
     state: Arc<Mutex<State>>,
     kind: &'static str,
 ) -> io::Result<()> {
@@ -137,11 +117,10 @@ async fn accept_loop(
                 continue;
             }
         };
-        let conns = connections.clone();
-        let act = active.clone();
+        let cfg = config.clone();
         let st = state.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle_connection(stream, peer, conns, act, st.clone(), kind).await {
+            if let Err(e) = handle_connection(stream, peer, cfg, st.clone(), kind).await {
                 log_error(&st, format!("{kind} {peer}: {e}")).await;
             }
         });
@@ -151,24 +130,23 @@ async fn accept_loop(
 async fn handle_connection(
     mut stream: TcpStream,
     _peer: SocketAddr,
-    connections: Arc<Mutex<Vec<(String, OutboundKind)>>>,
-    active: Arc<Mutex<Option<String>>>,
+    config: Arc<RwLock<Config>>,
     _state: Arc<Mutex<State>>,
     kind: &'static str,
 ) -> io::Result<()> {
-    let active_id = active.lock().await.clone();
-    let active_id = match active_id {
-        Some(id) => id,
+    let cfg = config.read().await;
+    let active_id = match &cfg.active {
+        Some(id) => id.clone(),
         None => return Err(io::Error::other("no active connection")),
     };
-    let outbound = {
-        let conns = connections.lock().await;
-        conns
-            .iter()
-            .find(|(id, _)| *id == active_id)
-            .map(|(_, o)| o.dial())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "active outbound not found"))?
-    };
+    let outbound = cfg
+        .connections
+        .iter()
+        .find(|c| c.id == active_id && c.enabled)
+        .and_then(|c| OutboundKind::from_parts(crate::uri::parse(&c.uri).ok()?).ok())
+        .map(|o| o.dial())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "active outbound not found"))?;
+    drop(cfg);
 
     // Determine target: for TPROXY use getsockname ORIGDST; for
     // SOCKS5/HTTP read the CONNECT request. Success reply is sent only after
@@ -369,15 +347,33 @@ fn bind_tproxy(addr: SocketAddr) -> io::Result<TcpListener> {
     };
     let socket = Socket::new(domain, Type::STREAM, None)?;
     socket.set_reuse_address(true)?;
-    // IP_TRANSPARENT
-    unsafe {
-        libc::setsockopt(
-            socket.as_raw_fd(),
-            libc::IPPROTO_IP,
-            libc::IP_TRANSPARENT,
-            &1i32 as *const _ as *const libc::c_void,
-            std::mem::size_of::<i32>() as u32,
-        );
+    // IP_TRANSPARENT (IPv4) / IPV6_TRANSPARENT (IPv6); bind fails loudly if
+    // the option is unavailable (needs CAP_NET_ADMIN/root).
+    match addr {
+        SocketAddr::V4(_) => unsafe {
+            let rc = libc::setsockopt(
+                socket.as_raw_fd(),
+                libc::IPPROTO_IP,
+                libc::IP_TRANSPARENT,
+                &1i32 as *const _ as *const libc::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+            if rc != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        },
+        SocketAddr::V6(_) => unsafe {
+            let rc = libc::setsockopt(
+                socket.as_raw_fd(),
+                libc::IPPROTO_IPV6,
+                libc::IPV6_TRANSPARENT,
+                &1i32 as *const _ as *const libc::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+            if rc != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        },
     }
     let sockaddr = socket2::SockAddr::from(addr);
     socket.bind(&sockaddr)?;
@@ -402,7 +398,7 @@ fn original_destination(stream: &TcpStream) -> io::Result<SocketAddr> {
         libc::AF_INET => {
             let sa: libc::sockaddr_in = unsafe { std::ptr::read(&storage as *const _ as *const _) };
             let port = u16::from_be(sa.sin_port);
-            let ip = std::net::Ipv4Addr::from(sa.sin_addr.s_addr.to_be_bytes());
+            let ip = std::net::Ipv4Addr::from(sa.sin_addr.s_addr.to_ne_bytes());
             Ok(SocketAddr::new(std::net::IpAddr::V4(ip), port))
         }
         libc::AF_INET6 => {
@@ -449,5 +445,34 @@ mod tests {
         let (target, _) = read_socks5_target(&mut inbound).await.unwrap();
         assert_eq!(target, Target::Domain("example.org".into(), 443));
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn original_destination_matches_listener_addr() {
+        // Without IP_TRANSPARENT/TPROXY getsockname reports the socket's local
+        // bound address, i.e. the listener addr — a valid round-trip check.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let (stream, _) = listener.accept().await.unwrap();
+        let got = original_destination(&stream).unwrap();
+        assert_eq!(got.ip(), addr.ip());
+        assert_eq!(got.port(), addr.port());
+        drop(client);
+    }
+
+    #[tokio::test]
+    async fn original_destination_ipv6_if_loopback() {
+        if TcpListener::bind("[::1]:0").await.is_err() {
+            return; // IPv6 loopback unavailable in this environment.
+        }
+        let listener = TcpListener::bind("[::1]:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let (stream, _) = listener.accept().await.unwrap();
+        let got = original_destination(&stream).unwrap();
+        assert_eq!(got.ip(), addr.ip());
+        assert_eq!(got.port(), addr.port());
+        drop(client);
     }
 }

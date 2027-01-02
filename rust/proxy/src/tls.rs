@@ -83,9 +83,11 @@ impl rustls::client::danger::ServerCertVerifier for NoopVerifier {
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        vec![
-            rustls::SignatureScheme::ED25519,
-            rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
-        ]
+        // Full scheme set so RSA self-signed certs (accept-all under
+        // allowInsecure) are not rejected for lacking a supported scheme.
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+            .to_vec()
     }
 }

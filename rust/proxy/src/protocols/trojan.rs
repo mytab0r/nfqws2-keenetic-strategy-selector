@@ -1,12 +1,13 @@
 //! Trojan outbound: TLS + SHA224(password) hex + CRLF + cmd 1 + ATYP+addr+port + CRLF.
 //!
-//! Server reply: SHA224(password) hex + CRLF, checked before proxying bytes.
+//! Per the Trojan spec there is no server hash reply: after a valid request
+//! the server immediately opens the tunnel and streams payload.
 
 use crate::protocols::{addr_to_socket, Stream, Target};
 use crate::uri::UriParts;
 use sha2::{Digest, Sha224};
 use std::io;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 
 const CMD_TCP: u8 = 0x01;
 const ATYP_IPV4: u8 = 0x01;
@@ -49,22 +50,7 @@ impl Trojan {
         let mut tls = crate::tls::connect_tls(&addr, &self.sni, self.insecure).await?;
         tls.write_all(&request).await?;
         tls.flush().await?;
-
-        let expected = password_hash_hex(password);
-        let mut resp = [0u8; HASH_HEX_LEN + 2];
-        tls.read_exact(&mut resp).await?;
-        if &resp[HASH_HEX_LEN..] != b"\r\n" {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "trojan response malformed",
-            ));
-        }
-        if &resp[..HASH_HEX_LEN] != expected.as_bytes() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "trojan response hash mismatch",
-            ));
-        }
+        // No server reply per spec: server opens tunnel immediately.
         Ok(Box::new(tls))
     }
 }
@@ -123,6 +109,7 @@ mod tests {
     use crate::uri::parse as parse_uri;
     use std::sync::Arc;
     use std::time::Duration;
+    use tokio::io::AsyncReadExt;
     use tokio::net::TcpListener;
     use tokio::time::timeout;
     use tokio_rustls::TlsAcceptor;
@@ -203,14 +190,12 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let acceptor = TlsAcceptor::from(Arc::new(tls_server_config()));
-        let response = format!("{}\r\n", password_hash_hex("pass"));
+        // Spec-compliant server: no hash reply; echoes payload immediately.
         let server = tokio::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
             let mut tls = acceptor.accept(tcp).await.unwrap();
             let mut req = vec![0u8; 76];
             tls.read_exact(&mut req).await.unwrap();
-            tls.write_all(response.as_bytes()).await.unwrap();
-            tls.flush().await.unwrap();
             let mut buf = [0u8; 5];
             tls.read_exact(&mut buf).await.unwrap();
             tls.write_all(&buf).await.unwrap();
@@ -237,19 +222,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn trojan_wrong_response_hash_fails() {
+    async fn trojan_no_server_hash_reply_succeeds() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let acceptor = TlsAcceptor::from(Arc::new(tls_server_config()));
-        let bad_response = format!("{}\r\n", password_hash_hex("other"));
+        // Server reads request then stays silent (no hash); client must not
+        // block waiting for one.
         let server = tokio::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
             let mut tls = acceptor.accept(tcp).await.unwrap();
             let mut req = [0u8; 76];
             let _ = tls.read_exact(&mut req).await;
-            let _ = tls.write_all(bad_response.as_bytes()).await;
-            let _ = tls.flush().await;
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            // Do not write anything; tunnel is open immediately.
         });
         let trojan = trojan_client(port, true).unwrap();
         let res = timeout(
@@ -258,11 +242,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let err = match res {
-            Ok(_) => panic!("expected error"),
-            Err(e) => e,
-        };
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(res.is_ok());
         server.abort();
     }
 

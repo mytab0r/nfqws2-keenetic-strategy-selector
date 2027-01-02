@@ -46,7 +46,8 @@ impl Vless {
         let addr = crate::protocols::addr_to_socket(&self.parts.server, self.parts.port)?;
         match self.parts.security().unwrap_or("tls") {
             "reality" => self.connect_reality(addr, target).await,
-            "tls" | "none" | "" => self.connect_tls(addr, target).await,
+            "tls" | "" => self.connect_tls(addr, target).await,
+            "none" => self.connect_plain(addr, target).await,
             other => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("unsupported vless security: {other}"),
@@ -73,6 +74,12 @@ impl Vless {
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("SNI: {e}")))?;
         let tls = connector.connect(domain, stream).await?;
         self.send_request(tls, target).await
+    }
+
+    async fn connect_plain(&self, addr: SocketAddr, target: Target) -> io::Result<Stream> {
+        let stream = TcpStream::connect(addr).await?;
+        let tcp: Stream = Box::new(stream);
+        self.send_request(tcp, target).await
     }
 
     async fn connect_reality(&self, addr: SocketAddr, target: Target) -> io::Result<Stream> {

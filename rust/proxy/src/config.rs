@@ -78,7 +78,7 @@ impl Config {
             crate::uri::parse(&conn.uri).map_err(|e| {
                 io::Error::new(
                     io::ErrorKind::InvalidData,
-                    format!("connection {} uri {}: {}", conn.id, conn.uri, e),
+                    format!("connection {} uri invalid: {e}", conn.id),
                 )
             })?;
         }
@@ -149,11 +149,9 @@ pub fn write_private(path: &Path, content: &str) -> io::Result<PathBuf> {
         .mode(0o600)
         .open(&tmp)?;
     file.write_all(content.as_bytes())?;
+    file.sync_all()?;
     drop(file);
-    #[cfg(unix)]
-    {
-        let _ = tmp;
-    }
+    std::fs::rename(&tmp, path)?;
     Ok(path.to_path_buf())
 }
 
@@ -217,5 +215,22 @@ mod tests {
             enabled: true,
         });
         assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn config_write_private_atomic_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("proxy.json");
+        let content = "{\"version\":1}";
+        let written = crate::config::write_private(&path, content).unwrap();
+        assert_eq!(written, path);
+        // Temp file must not linger; state file must exist.
+        assert!(!path.with_extension("json.tmp").exists());
+        assert!(!dir.path().join(".proxy.json.tmp").exists());
+        let got = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(got, content);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 }

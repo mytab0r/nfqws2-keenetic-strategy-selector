@@ -34,7 +34,7 @@ const nameFor = (ip: string) => ZONE_PREFIX + ip;
 
 // detectMode looks at the live routing.zones snapshot and figures out what
 // state the device is currently in. "default" = nothing tied to it.
-const routeOf = (z: AwgZone) => z.route === "direct" || z.mode === "exclude" ? "direct" : "tunnel";
+const routeOf = (z: AwgZone) => z.route === "proxy" ? "proxy" : z.route === "direct" || z.mode === "exclude" ? "direct" : "tunnel";
 const isCatchAll = (z: AwgZone) => (z.domains ?? []).includes("*") || (z.ips ?? []).some((ip) => ip === "0.0.0.0/0" || ip === "::/0");
 
 function detectMode(zones: AwgZone[], ip: string): DeviceMode {

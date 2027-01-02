@@ -1,6 +1,8 @@
 use super::{
     err,
-    plan::{Backend, Family, Plan, Prefix, Selector},
+    plan::{
+        Backend, Family, Plan, Prefix, Selector, Target, PROXY_MARK, PROXY_NFT_TABLE, PROXY_TABLE,
+    },
 };
 use nfqws2_router_command::Runner;
 use std::{
@@ -153,6 +155,15 @@ pub(super) enum Object {
     /// Independent terminal RPDB rule. It survives removal of the TUN device.
     Stop(Selector, bool),
     Redirect(Family, String, &'static str),
+    /// Proxy TPROXY RPDB rule: `ip rule add pref 70 fwmark <mark>/<mask>
+    /// lookup 17841` per family.
+    ProxyRule(Family),
+    /// Proxy local default route: `ip route add local default dev lo table
+    /// 17841` per family.
+    ProxyRoute(Family),
+    /// nft table `inet n2s_proxy` with prerouting + output chains (TCP tproxy
+    /// 7893). Installed once per apply, removed on rollback/disable.
+    ProxyNft(String),
 }
 impl Object {
     pub(super) fn fixed_mss(&self) -> bool {
@@ -292,6 +303,8 @@ impl Object {
             | Self::Scoped(s, ..)
             | Self::Stop(s, _) => s.dest.family(),
             Self::Route(p, ..) => p.family(),
+            Self::ProxyRule(f) | Self::ProxyRoute(f) => *f,
+            Self::ProxyNft(_) => Family::V4,
         }
     }
     pub fn is_rule(&self) -> bool {
@@ -315,6 +328,7 @@ impl Object {
             Self::Scoped(_, t, _) | Self::Route(_, _, t) => Some(*t),
             Self::ProbeLookup(_) => Some(PROBE_TABLE),
             Self::MarkLookup(_, s) | Self::MarkFence(_, s) => Some(super::marked::table(*s)),
+            Self::ProxyRule(_) | Self::ProxyRoute(_) => Some(PROXY_TABLE),
             _ => None,
         }
     }
@@ -397,7 +411,7 @@ pub(super) fn objects(plan: &Plan) -> BTreeSet<Object> {
     }
     for (sel, i) in plan.flows() {
         // Mihomo zones own their hooks in MIHOMO_TABLE; never route them via AWG.
-        if plan.targets.get(i).is_some_and(|t| t.is_mihomo()) {
+        if plan.targets.get(i).is_some_and(|t| t.is_proxy()) {
             continue;
         }
         if !plan.marks.is_empty() {
@@ -469,6 +483,18 @@ pub(super) fn objects(plan: &Plan) -> BTreeSet<Object> {
     }
     if let Some(scope) = &plan.legacy_scope {
         scope.objects(plan, &mut out);
+    }
+    // Proxy zones own their own table/mark/nft hooks — independent of AWG.
+    if plan
+        .targets
+        .values()
+        .any(|t| matches!(t, Target::Proxy { .. }))
+    {
+        for f in [Family::V4, Family::V6] {
+            out.insert(Object::ProxyRule(f));
+            out.insert(Object::ProxyRoute(f));
+        }
+        out.insert(Object::ProxyNft(plan.proxy_hooks().nft.clone()));
     }
     out
 }
@@ -610,6 +636,24 @@ fn router_policy_mark(tokens: &[&str]) -> bool {
         return false;
     };
     mask != 0 && value & mask & 0x3000_0000 == 0
+}
+
+/// Марк правила прокси: только 0x80000 с полной маской. Старая маска
+/// `0xff000000` ловит и непомеченный трафик (mark 0), поэтому не наша.
+fn is_proxy_rule_mark(mark: &str) -> bool {
+    let parse = |s: &str| {
+        s.strip_prefix("0x")
+            .or_else(|| s.strip_prefix("0X"))
+            .map_or_else(
+                || s.parse::<u32>().ok(),
+                |hex| u32::from_str_radix(hex, 16).ok(),
+            )
+    };
+    let (value, mask) = mark.split_once('/').unwrap_or((mark, "0xffffffff"));
+    let Some((value, mask)) = parse(value).zip(parse(mask)) else {
+        return false;
+    };
+    value == crate::kernel::plan::PROXY_MARK && mask == 0xffffffff
 }
 pub(super) struct Kernel<'a> {
     pub run: &'a dyn Runner,
@@ -1229,6 +1273,50 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                     PROTO,
                 ],
             )?,
+            Object::ProxyRule(f) => self.call(
+                "ip",
+                &[
+                    f.flag(),
+                    "rule",
+                    if add { "add" } else { "del" },
+                    "pref",
+                    crate::kernel::plan::PROXY_PREF,
+                    "fwmark",
+                    &format!("{PROXY_MARK:#x}"),
+                    "table",
+                    &PROXY_TABLE.to_string(),
+                ],
+            )?,
+            Object::ProxyRoute(f) => self.call(
+                "ip",
+                &[
+                    f.flag(),
+                    "route",
+                    if add { "add" } else { "del" },
+                    "local",
+                    "default",
+                    "dev",
+                    "lo",
+                    "table",
+                    &PROXY_TABLE.to_string(),
+                    "proto",
+                    PROTO,
+                ],
+            )?,
+            Object::ProxyNft(script) => {
+                if add {
+                    self.run
+                        .run_input("nft", &["-f", "-"], script.as_bytes(), self.deadline)?;
+                } else {
+                    self.run.run_input(
+                        "nft",
+                        &["delete", "table", "inet", PROXY_NFT_TABLE],
+                        &[],
+                        self.deadline,
+                    )?;
+                }
+                String::new()
+            }
             Object::LegacyClassifier(..)
             | Object::Native(..)
             | Object::Set(..)
@@ -1460,11 +1548,17 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                 }
             }
             if w.first() == Some(&"68:")
+                || w.first() == Some(&"70:")
                 || lookup
                     .and_then(|t| t.parse().ok())
                     .is_some_and(|t| tables.contains(&t))
             {
                 let matched = match w.as_slice() {
+                    ["70:", "from", "all", "fwmark", mark, "lookup", "17841"]
+                        if is_proxy_rule_mark(mark) =>
+                    {
+                        Some(Object::ProxyRule(family))
+                    }
                     ["68:", "from", "all", "fwmark", mark, "lookup", tab]
                         if super::marked::slot(mark, tab).is_some() =>
                     {
@@ -1538,6 +1632,20 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
             else {
                 continue;
             };
+            if table == PROXY_TABLE {
+                if w.first() == Some(&"local")
+                    && w.contains(&"default")
+                    && after(&w, "dev") == Some("lo")
+                    && after(&w, "proto") == Some(PROTO)
+                {
+                    take(Object::ProxyRoute(family))?;
+                    continue;
+                }
+                if check_legacy {
+                    return Err(err("таблица прокси 17841 занята чужой записью"));
+                }
+                continue;
+            }
             if table == 17842 {
                 match super::full::route(family, &w) {
                     Ok(Some(g)) => {
@@ -1603,6 +1711,32 @@ if test "$nft_needed" = 1; then command -v nft >/dev/null 2>&1 || exit 1; echo n
                 return Err(err("неизвестные атрибуты маршрута в таблице AWG"));
             }
             take(Object::Route(n, i.into(), table))?;
+        }
+        if family == Family::V4
+            && claims
+                .iter()
+                .chain(proposed)
+                .any(|o| matches!(o, Object::ProxyNft(_)))
+        {
+            let claimed_nft = claims
+                .iter()
+                .find(|o| matches!(o, Object::ProxyNft(_)))
+                .cloned();
+            let exists = self
+                .run
+                .run(
+                    "nft",
+                    &["list", "table", "inet", PROXY_NFT_TABLE],
+                    self.deadline,
+                )
+                .is_ok_and(|out| out.contains(&format!("table inet {PROXY_NFT_TABLE}")));
+            if exists {
+                if let Some(nft) = claimed_nft {
+                    take(nft)?;
+                } else if check_legacy {
+                    return Err(err("таблица nft n2s_proxy занята другим владельцем"));
+                }
+            }
         }
         let mut tables = BTreeSet::new();
         let mut redirects = BTreeSet::new();
@@ -1899,6 +2033,13 @@ fi"#;
             }
         }
         for (sel, iface) in plan.flows().filter(|(s, _)| s.dest.family() == family) {
+            if plan
+                .targets
+                .get(iface)
+                .is_some_and(super::plan::Target::is_proxy)
+            {
+                continue;
+            }
             let Some(iface) = plan.effective(sel, iface) else {
                 continue;
             };
@@ -1952,7 +2093,7 @@ fi"#;
 }
 #[cfg(test)]
 mod tests {
-    use super::{go_firewall, router_policy_mark};
+    use super::{go_firewall, is_proxy_rule_mark, router_policy_mark};
 
     #[test]
     fn firmware_rules_for_native_tunnels_are_not_legacy_panel_rules() {
@@ -2016,5 +2157,19 @@ mod tests {
             "0/0x20000000",
             "blackhole"
         ]));
+    }
+
+    #[test]
+    fn proxy_rule_mark_only_matches_0x80000_not_zero() {
+        // true только для 0x80000 с полной маской; старая маска 0xff000000 — не наша.
+        assert!(is_proxy_rule_mark("0x80000"));
+        assert!(is_proxy_rule_mark("0x80000/0xffffffff"));
+        assert!(!is_proxy_rule_mark("0x80000/0xff000000"));
+        assert!(!is_proxy_rule_mark("0"));
+        assert!(!is_proxy_rule_mark("0x0"));
+        assert!(!is_proxy_rule_mark("0/0x0"));
+        assert!(!is_proxy_rule_mark("0x80000/0x0"));
+        // Генерация команды: fwmark без маски (формат Object::ProxyRule).
+        assert_eq!(format!("{:#x}", crate::kernel::plan::PROXY_MARK), "0x80000");
     }
 }

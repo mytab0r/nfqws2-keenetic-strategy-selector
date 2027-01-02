@@ -2,19 +2,29 @@ import type { AwgRoutingConfig, AwgRulesDocument, AwgRulesImportMode, AwgRulesIm
 
 export const RULES_FILE_LIMIT = 2 * 1024 * 1024;
 
-export const ruleRoute = (z: AwgZone) => z.route === "direct" || (z.route !== "tunnel" && z.mode === "exclude") ? "direct" : "tunnel";
+export type RuleRoute = "tunnel" | "direct" | "proxy";
+
+export const ruleRoute = (z: AwgZone): RuleRoute =>
+  z.route === "proxy" ? "proxy" : z.route === "direct" || (z.route !== "tunnel" && z.mode === "exclude") ? "direct" : "tunnel";
 
 export const ruleWaiting = (zone: AwgZone, tunnelIDs: ReadonlySet<string>) =>
-  !!zone.waiting_for_connection || (zone.tunnel_id ? !tunnelIDs.has(zone.tunnel_id) : ruleRoute(zone) === "tunnel");
+  ruleRoute(zone) !== "proxy" && (!!zone.waiting_for_connection || (zone.tunnel_id ? !tunnelIDs.has(zone.tunnel_id) : ruleRoute(zone) === "tunnel"));
 
 /** Existing rules never acquire the currently selected profile implicitly. */
-export const prepareRuleConnection = (zone: AwgZone, tunnelIDs: ReadonlySet<string>): AwgZone => ({
-  ...zone,
-  tunnel_id: zone.tunnel_id || "",
-  waiting_for_connection: ruleWaiting(zone, tunnelIDs),
-  fallback_tunnel_ids: (zone.fallback_tunnel_ids || []).map((id) => id.trim())
-    .filter((id, i, all) => id && id !== zone.tunnel_id && all.indexOf(id) === i),
-});
+export const prepareRuleConnection = (zone: AwgZone, tunnelIDs: ReadonlySet<string>): AwgZone => {
+  if (ruleRoute(zone) === "proxy") {
+    // Target::Proxy ignores the tunnel bucket; drop stale fallbacks so the
+    // backend does not reject them as missing connections.
+    return { ...zone, tunnel_id: zone.tunnel_id && tunnelIDs.has(zone.tunnel_id) ? zone.tunnel_id : "", waiting_for_connection: false, fallback_tunnel_ids: [] };
+  }
+  return {
+    ...zone,
+    tunnel_id: zone.tunnel_id || "",
+    waiting_for_connection: ruleWaiting(zone, tunnelIDs),
+    fallback_tunnel_ids: (zone.fallback_tunnel_ids || []).map((id) => id.trim())
+      .filter((id, i, all) => id && id !== zone.tunnel_id && all.indexOf(id) === i),
+  };
+};
 
 export function parseRulesDocument(text: string): AwgRulesDocument {
   if (new TextEncoder().encode(text).byteLength > RULES_FILE_LIMIT) throw new Error("Файл правил превышает 2 МиБ.");

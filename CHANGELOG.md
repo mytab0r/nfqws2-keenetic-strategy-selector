@@ -11,12 +11,81 @@
 - Сохранённая включённая маршрутизация применяется автоматически даже без receipt (`boot_apply_needed` больше не требует `owns_routing`); актуальная готовая ревизия не переприменяется каждые 30 с, отстающая/неготовая — применяется.
 - Включённая динамическая зона без адресов больше не даёт ложный `warning: ["awg1"]`; пустой `skipped` очищает warning и `rust_static_routing.warning`.
 - В UI убраны ручные кнопки «Применить маршруты»/«Исправить» и подтверждения: `DoctorStatus` только опрашивает статус и показывает авто-лечение, `AWG2` сообщает об автоматическом применении.
-- Обёртка Mihomo для внешнего бинарника (`rust/mihomo`, `/api/mihomo/*`, target правил) сохранена; удалены Go-движок из `rust-release.yml`, legacy `release.yml`, `build-engine.*`, `rust/engine-overlay` и Go-инструкции из README. `awgtun-cli` снова передаётся в сборку фида. VPS-деплой AWG 3.1 по-прежнему использует `amneziawg-go` — это явно описано в README/`docs/rust-native.md`.
+- Обёртка Mihomo для внешнего бинарника (`rust/mihomo`, `/api/mihomo/*`, цель правил) удалена в change `rust-multiprotocol`: крейт `nfqws2-mihomo`, `rust/panel/src/mihomo.rs` и зависимости выписаны из панели, фида и сборки; данные `<data>/mihomo/*` не трогаются (остаются read-only архивом). Go-движок из `rust-release.yml`, legacy `release.yml`, `build-engine.*`, `rust/engine-overlay` и Go-инструкции из README удалены ранее. `awgtun-cli` передаётся в сборку фида. VPS-деплой AWG 3.1 по-прежнему использует `amneziawg-go` — см. эскалацию `E-vps-awgtun-bootstrap` (статус OPEN, не трогать).
 
 ### Процесс: sync закрывает завершённые story и epic
 
 - `scripts/agent/sync_entities.py` выводит завершённость story и epic из задач: story закрывается, когда отмечены все её `[x]`, epic — когда отмечены все задачи change; снятие `[x]` переоткрывает. Заголовки `## ...` без задач (например «Зависимости») больше не создают story-issue. Повторный sync не планирует вечную labels-операцию из-за лейблов конвейера (`agent:*`, `escalation`, `status`).
 - Аудит `openspec.stale` не считает owner-gated задачи («по команде владельца») причиной зависшего change.
+
+### Прокси-подключения: крейт `nfqws2-proxy`, модуль `proxy` и API `/api/proxy/*`
+
+- Новый крейт `rust/proxy` (`nfqws2-proxy`, бинар `n2s-proxy`) — чистый Rust-клиент
+  без Go, BoringSSL и aws-lc (TLS через `rustls`/`ring`, REALITY через
+  `shaped-rustls`, Hysteria2 на `quinn`/`h3` + `rustls`-ring):
+  - VLESS (TLS + REALITY): UUID, фиксированный X25519 (custom `SupportedKxGroup`),
+    32-байтовый `session_id`, финализатор запечатывает сессию AES-256-GCM с
+    `auth_key = HKDF-SHA256(shared, salt=client_random[..20], info="REALITY")`,
+    проверка Ed25519-листа сертификата через `HMAC-SHA512(auth_key, pubkey)`
+    (или SPKI); fallback WebPKI/insecure. **Известное ограничение:** REALITY не
+    проверен против живого Xray-сервера.
+  - Trojan TLS: рукопей SHA224(password) hex + CRLF + команда 1 + ATYP+адрес+порт;
+    ответ — только данные; **UDP ASSERT не поддерживается.**
+  - Shadowsocks classic AEAD: `aes-128-gcm`, `aes-256-gcm`,
+    `chacha20-ietf-poly1305`; ключ EVP_BytesToKey (MD5), субключ HKDF-SHA1,
+    чанки `[len u16 BE][tag][payload][tag]`, nonce — LE счётчик. SS2022 и
+    `plugin=` отвергаются явной ошибкой.
+  - Hysteria2: auth `POST https://hysteria/auth` с заголовками
+    `Hysteria-Auth`/`Hysteria-CC-RX`/`Hysteria-Padding` и статусом 233;
+    TCP через raw QUIC bidi stream (varint 0x401, `host:port`, padding),
+    а не CONNECT/ATYP; Salamander obfs BLAKE2b-256; нет UDP relay,
+    pinSHA256 и per-packet hopping.
+- Новый модуль панели `proxy` (бинарник `n2s-proxy`, фид-пакет
+  `nfqws2-strategy-proxy`) в реестре модулей
+  (`rust/panel/src/modules/registry.rs`, `feed_package`, `version_args:
+  ["--version"]`, парсер `n2s-proxy <ver>`).
+- API панели: `GET /api/proxy/status`, `GET/POST /api/proxy/connections`,
+  `PUT/DELETE /api/proxy/connections/{id}`, `POST /api/proxy/active {id|null}`,
+  `POST /api/proxy/import {text}`, `GET/POST /api/proxy/subscriptions`,
+  `DELETE /api/proxy/subscriptions/{id}`,
+  `POST /api/proxy/subscriptions/{id}/refresh`, `POST /api/proxy/apply`.
+- Конфиг `<data>/proxy.json` (0600, атомарная запись), подписки
+  `<data>/proxy-subscriptions.json` (0600), состояние `<data>/proxy-state.json`.
+  Секреты маскируются в ответах API (`uri_masked`, `url_masked`), URI-парсер
+  vless/trojan/ss/hy2/hysteria2 валидирует в панели. Подписки только http/https,
+  тело ≤2 MiB, таймаут 15 с, максимум 3 редиректа, URL маскируется.
+- Сборка фида упаковывает `n2s-proxy`
+  (`scripts/build-rust-compact.sh` передаёт `--proxy`,
+  `scripts/build-compact-feed.py` версионирует/пинит SHA-256 и проверяет ELF).
+
+### Маршрутизация в proxy
+
+- `awg-rules`: цель `route: "proxy"` без `tunnel_id` (не `tunnel` в
+  `direction()`), синтетическая `Target::Proxy`; nft таблица `inet n2s_proxy`
+  (только TCP): цепочка `prerouting` — `meta mark set 0x80000` и
+  `tproxy ... to :7893`, цепочка `output` — **только** `meta mark set 0x80000`
+  (`tproxy` в output ядро отклоняет); `ip rule` pref 70 lookup table 17841 с
+  `fwmark 0x80000` **без маски** `0xff000000`; `ip route add local default dev
+  lo table 17841` (v4/v6). Применение/откат/проверка/инвентарь реальны
+  (не только план); доктор лечит расхождения для зон `route: "proxy"`.
+- Исправления прокси (`nfqws2-proxy`):
+  - Trojan — не ждёт ответного hash от сервера;
+  - URI/SIP002 — base64url без padding, legacy `ss`, IPv6 `[addr]:port`,
+    хвостовой `/`, percent-decoding userinfo/query как UTF-8 и `+` в query;
+  - hy2 `insecure=1`, vless `security=none` без TLS, валидация pbk/sid;
+  - TLS: `allowInsecure` только явный флаг пользователя, NoopVerifier отдаёт
+    полный список signature schemes, RSA self-signed с allowInsecure допускается;
+  - state/SIGHUP — атомарная запись `<data>/proxy-state.json` 0600 со схемой
+    `{pid,updated_at,active_uri_id,listen,connections,last_error}`, SIGHUP
+    влияет на новые соединения;
+  - подписки — refresh импортирует/обновляет подключения, автообновление по
+    `interval_hours` (enabled, не чаще раза в минуту), `last_error` без секретов;
+  - TPROXY IPv4/IPv6 — `IP_TRANSPARENT`/`IPV6_TRANSPARENT` и
+    `getsockname()` (IPv4 без реверса байт), ошибки setsockopt не глотаются;
+  - REALITY — ClientVer `[26,12,31]`, HMAC mismatch уходит в WebPKI/insecure;
+  - панель — атомарная запись 0600 под мьютексом, rollback при ошибке
+    рестарта, валидация URI без секретов, импорт подписок с SIGHUP и
+    автообновление.
 
 ### Rust-only чистка поставки: убраны Mihomo и n2s-awg-engine
 

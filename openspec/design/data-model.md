@@ -128,6 +128,11 @@ keys_hash, pid, started, executable(dev,ino), ifindex, socket, nested }`).
   (`rust/openwrt-dns`).
 - **Проектируемое (ещё не в коде):** журнал лечения `<data>/var/doctor/<ts>/`
   и `journal.jsonl` из `openspec/changes/rust-awg-selfheal/design.md`.
+- **Прокси-подключения:** `<data>/proxy.json` (конфиг, 0600, атомарная запись),
+  `<data>/proxy-state.json` (состояние процесса `n2s-proxy`, 0600),
+  `<data>/proxy-subscriptions.json` (подписки, 0600). Владелец —
+  `rust/panel/src/proxy.rs` (API `/api/proxy/*`); крейт `nfqws2-proxy`
+  читает/пишет конфиг и состояние. Секреты в URI маскируются (`***`).
 
 ## 4.1 `<data>/modules.json` (реестр модулей)
 
@@ -136,7 +141,7 @@ keys_hash, pid, started, executable(dev,ino), ifindex, socket, nested }`).
 `0600`. Отсутствие файла (или модуля в нём) = модуль включён.
 
 ```json
-{"modules": {"mihomo": true, "trace": false}}
+{"modules": {"proxy": true, "trace": false}}
 ```
 
 | Поле | Тип | Смысл |

@@ -34,7 +34,10 @@ pub(crate) fn current(doc: &Value) -> io::Result<Routing> {
             && row["config"]["enabled"] == true
             && row["config"]["client"]["enabled"] == true;
         for mut z in part.zones {
-            if !z.waiting_for_connection {
+            if z.direction() == "proxy" {
+                z.waiting_for_connection = false;
+                z.fallback_tunnel_ids.clear();
+            } else if !z.waiting_for_connection {
                 if z.tunnel_id.is_empty() {
                     z.tunnel_id = row["id"].as_str().unwrap_or_default().into();
                 } else if !ids.contains(z.tunnel_id.as_str()) {
@@ -134,6 +137,19 @@ pub(crate) fn write(doc: &mut Value, mut r: Routing, refs: &Refs) -> io::Result<
     let mut retained = Refs::new();
     for (i, mut z) in std::mem::take(&mut r.zones).into_iter().enumerate() {
         z.order = i + 1;
+        if z.direction() == "proxy" {
+            // Прокси-зоне не нужен туннель; tunnel_id — лишь ключ хранения у сервера.
+            z.waiting_for_connection = false;
+            z.fallback_tunnel_ids.clear();
+            if selected.is_empty() {
+                return Err(err("нет подключения для хранения прокси-правила"));
+            }
+            if !ids.contains(&z.tunnel_id) {
+                z.tunnel_id.clone_from(&selected);
+            }
+            parts.entry(z.tunnel_id.clone()).or_default().push(z);
+            continue;
+        }
         if z.tunnel_id.is_empty() && !z.waiting_for_connection {
             z.tunnel_id.clone_from(&selected);
         }

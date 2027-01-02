@@ -48,6 +48,24 @@ pub static REGISTRY: &[Module] = &[
         build_resource: None,
         daemon: None,
     },
+    Module {
+        id: "proxy",
+        title: "Прокси-подключения (n2s-proxy)",
+        kind: ModuleKind::Binary,
+        binary: Some("n2s-proxy"),
+        paths: TRUSTED_PATHS,
+        version_args: Some(&["--version"]),
+        version_parser: Some(|output| {
+            output
+                .trim()
+                .strip_prefix("n2s-proxy ")
+                .map(|v| v.to_string())
+        }),
+        feed_package: Some("nfqws2-strategy-proxy"),
+        release_asset: None,
+        build_resource: None,
+        daemon: None,
+    },
     // Опциональные пакеты фида: детект по `modules/<id>/nfqws2-<id>`.
     Module {
         id: "trace",
@@ -143,6 +161,30 @@ mod tests {
         assert_eq!(awgtun.binary, Some("awgtun-cli"));
         assert_eq!(awgtun.feed_package, Some("nfqws2-strategy-awgtun"));
         assert!(awgtun.version_args.is_none());
+    }
+
+    #[test]
+    fn registry_contains_proxy_module() {
+        let proxy = REGISTRY
+            .iter()
+            .find(|m| m.id == "proxy")
+            .expect("proxy module");
+        assert_eq!(proxy.title, "Прокси-подключения (n2s-proxy)");
+        assert_eq!(proxy.binary, Some("n2s-proxy"));
+        assert_eq!(proxy.kind, ModuleKind::Binary);
+        assert_eq!(proxy.feed_package, Some("nfqws2-strategy-proxy"));
+        assert_eq!(proxy.version_args, Some(&["--version"] as &[&str]));
+        assert!(proxy.version_parser.is_some());
+        // Парсер разбирает "n2s-proxy <версия>" и отвергает мусор.
+        assert_eq!(
+            (proxy.version_parser.unwrap())("n2s-proxy 0.1.0\n"),
+            Some("0.1.0".to_string())
+        );
+        assert_eq!((proxy.version_parser.unwrap())("muсор без версии\n"), None);
+        assert!(proxy
+            .paths
+            .iter()
+            .all(|p| p.starts_with("/opt/") || p.starts_with("/usr/")));
     }
 
     #[test]

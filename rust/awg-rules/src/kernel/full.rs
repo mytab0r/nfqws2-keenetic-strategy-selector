@@ -1,7 +1,7 @@
 //! Management, transport and fail-closed paths for a global default tunnel.
 use super::{
     inventory::{Kernel, Object},
-    plan::{Family, Plan, Prefix},
+    plan::{Family, Plan, Prefix, Target},
 };
 use crate::model::err;
 use std::{
@@ -297,6 +297,9 @@ pub(super) fn source_probes(
 }
 pub(super) fn verify(k: &Kernel<'_>, plan: &Plan, endpoints: &BTreeSet<IpAddr>) -> io::Result<()> {
     for (sel, primary) in plan.flows() {
+        if plan.targets.get(primary).is_some_and(Target::is_proxy) {
+            continue;
+        }
         let f = sel.dest.family();
         let main = k.listing(f, &["route", "show", "table", "main"])?;
         let mut exceptions: Vec<_> = plan.full_direct.iter().copied().collect();

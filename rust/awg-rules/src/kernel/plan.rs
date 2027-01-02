@@ -229,54 +229,54 @@ pub(super) struct AwgTarget {
 }
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum MihomoMode {
-    Tun,
+pub(super) enum ProxyMode {
     Tproxy,
-    Fwmark(u32),
 }
-/// Dedicated RPDB table for mihomo zones, separate from panel AWG tables
+/// Dedicated RPDB table for proxy zones, separate from panel AWG tables
 /// (17842, 17843.., 18000..) and Keenetic firmware policy routing.
 #[allow(dead_code)]
 /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
-pub(super) const MIHOMO_TABLE: u16 = 17841;
+pub(super) const PROXY_TABLE: u16 = 17841;
 #[allow(dead_code)]
 /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
-pub(super) const MIHOMO_PREF: &str = "70";
+pub(super) const PROXY_PREF: &str = "70";
+/// Mark set by the proxy nft table; must not collide with AWG marks
+/// (0x1ff00000), Keenetic/nested 0x20000000, DNS 0x8000d500/0x8000ff80
+/// or the old mihomo 0x40000000.
+#[allow(dead_code)]
+pub(super) const PROXY_MARK: u32 = 0x00080000;
 #[allow(dead_code)]
 /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
-pub(super) const MIHOMO_MARK: u32 = 0x40000000;
-/// AWG marked/legacy marks (0x1ff00000 mask) and Keenetic/nested 0x20000000.
-const MIHOMO_RESERVED_MARK_MASK: u32 = 0x3ff0_0000;
+pub(super) const PROXY_TPROXY_PORT: u16 = 7893;
 #[allow(dead_code)]
 /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
-pub(super) const MIHOMO_TPROXY_PORT: u16 = 7893;
-#[allow(dead_code)]
-/// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
-pub(super) const MIHOMO_NFT_TABLE: &str = "n2s_mihomo";
+pub(super) const PROXY_NFT_TABLE: &str = "n2s_proxy";
 #[allow(dead_code)]
 /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
 #[derive(Clone, Default, Debug, Eq, PartialEq)]
-pub(super) struct MihomoHooks {
+pub(super) struct ProxyHooks {
     /// `ip` arguments (`-4 rule add ...`) without the program name.
     pub rules: Vec<Vec<String>>,
     /// Complete `nft -f -` script for the dedicated table.
     pub nft: String,
+    /// `ip route add local default dev lo table 17841` arguments per family.
+    pub routes: Vec<Vec<String>>,
 }
 #[derive(Clone, Serialize, Deserialize, Debug, Eq, PartialEq)]
 #[serde(untagged)]
 pub(super) enum Target {
     Awg(AwgTarget),
-    Mihomo { mode: MihomoMode },
+    Proxy { mode: ProxyMode },
 }
 impl std::ops::Deref for Target {
     type Target = AwgTarget;
-    // AWG-only call sites keep reading `id`/`mtu`/`public_key`; a mihomo
+    // AWG-only call sites keep reading `id`/`mtu`/`public_key`; a proxy
     // target never owns an AWG interface or peer.
     fn deref(&self) -> &AwgTarget {
         static EMPTY: std::sync::OnceLock<AwgTarget> = std::sync::OnceLock::new();
         match self {
             Self::Awg(target) => target,
-            Self::Mihomo { .. } => EMPTY.get_or_init(|| AwgTarget {
+            Self::Proxy { .. } => EMPTY.get_or_init(|| AwgTarget {
                 id: String::new(),
                 public_key: String::new(),
                 mtu: 0,
@@ -285,13 +285,13 @@ impl std::ops::Deref for Target {
     }
 }
 impl Target {
-    pub(super) fn is_mihomo(&self) -> bool {
-        matches!(self, Self::Mihomo { .. })
+    pub(super) fn is_proxy(&self) -> bool {
+        matches!(self, Self::Proxy { .. })
     }
     pub(super) fn awg_mut(&mut self) -> Option<&mut AwgTarget> {
         match self {
             Self::Awg(target) => Some(target),
-            Self::Mihomo { .. } => None,
+            Self::Proxy { .. } => None,
         }
     }
 }
@@ -990,21 +990,13 @@ impl Plan {
                         return Err(err(format!("туннель {iface}: некорректный идентификатор")));
                     }
                 }
-                Target::Mihomo { mode } => {
+                Target::Proxy { mode: _ } => {
+                    // Proxy has no interface/peer; its name may not collide
+                    // with AWG/native interface namespace or reserved tables.
                     if !LegacyFull::valid_wan(iface) {
                         return Err(err(format!(
-                            "конфликт имени интерфейса mihomo {iface} с AWG/прошивкой"
+                            "конфликт имени прокси {iface} с AWG/прошивкой"
                         )));
-                    }
-                    if let MihomoMode::Fwmark(mark) = mode {
-                        if *mark == 0
-                            || *mark & MIHOMO_RESERVED_MARK_MASK != 0
-                            || *mark == MIHOMO_MARK
-                        {
-                            return Err(err(format!(
-                                "конфликт таблицы: fwmark {mark:#x} туннеля mihomo {iface} занят AWG/Keenetic"
-                            )));
-                        }
                     }
                 }
             }
@@ -1044,15 +1036,17 @@ impl Plan {
         }
         Ok(())
     }
-    /// Route mihomo zones into their own RPDB table and nft table; never
+    /// Route proxy zones into their own RPDB table and nft table; never
     /// touches panel AWG tables or KeeneticOS firmware policies.
     #[allow(dead_code)]
     /// Plan-level API; wiring in apply is a separate step (plan-level hooks design).
-    pub(super) fn mihomo_hooks(&self) -> MihomoHooks {
+    pub(super) fn proxy_hooks(&self) -> ProxyHooks {
         let mut rules = Vec::new();
-        let mut nft_rules = Vec::new();
+        let mut nft_rules_prerouting = Vec::new();
+        let mut nft_rules_output = Vec::new();
+        let mut routes = Vec::new();
         for (s, iface) in self.flows() {
-            let Some(Target::Mihomo { mode }) = self.targets.get(iface) else {
+            let Some(Target::Proxy { mode: _ }) = self.targets.get(iface) else {
                 continue;
             };
             let family = s.dest.family();
@@ -1061,7 +1055,7 @@ impl Plan {
                 "rule",
                 "add",
                 "pref",
-                MIHOMO_PREF,
+                PROXY_PREF,
                 "from",
                 &s.source.to_string(),
                 "to",
@@ -1076,49 +1070,70 @@ impl Plan {
             } else {
                 format!("{af} saddr {} {af} daddr {}", s.source, s.dest)
             };
-            let mark = match *mode {
-                MihomoMode::Tun => None,
-                MihomoMode::Fwmark(mark) => {
-                    nft_rules.push(format!("{addr} meta mark set {mark:#x}"));
-                    Some(mark)
-                }
-                MihomoMode::Tproxy => {
-                    nft_rules.push(format!(
-                        "{addr} meta l4proto {{ tcp, udp }} meta mark set {MIHOMO_MARK:#x} tproxy to :{MIHOMO_TPROXY_PORT}"
-                    ));
-                    Some(MIHOMO_MARK)
-                }
-            };
-            if let Some(mark) = mark {
-                args.extend(["fwmark".to_owned(), format!("{mark:#x}")]);
-            }
-            args.extend(["lookup".to_owned(), MIHOMO_TABLE.to_string()]);
+            nft_rules_prerouting.push(format!(
+                "{addr} meta l4proto tcp meta mark set {PROXY_MARK:#x} tproxy {af} to :{PROXY_TPROXY_PORT}"
+            ));
+            nft_rules_output.push(format!(
+                "{addr} meta l4proto tcp meta mark set {PROXY_MARK:#x}"
+            ));
+            args.extend(["fwmark".to_owned(), format!("{PROXY_MARK:#x}")]);
+            args.extend(["lookup".to_owned(), PROXY_TABLE.to_string()]);
             rules.push(args);
         }
+        routes.push(vec![
+            "-4".to_owned(),
+            "route".to_owned(),
+            "add".to_owned(),
+            "local".to_owned(),
+            "default".to_owned(),
+            "dev".to_owned(),
+            "lo".to_owned(),
+            "table".to_owned(),
+            PROXY_TABLE.to_string(),
+            "proto".to_owned(),
+            "242".to_owned(),
+        ]);
+        routes.push(vec![
+            "-6".to_owned(),
+            "route".to_owned(),
+            "add".to_owned(),
+            "local".to_owned(),
+            "default".to_owned(),
+            "dev".to_owned(),
+            "lo".to_owned(),
+            "table".to_owned(),
+            PROXY_TABLE.to_string(),
+            "proto".to_owned(),
+            "242".to_owned(),
+        ]);
         let mut nft = String::new();
-        if !nft_rules.is_empty() {
+        if !nft_rules_prerouting.is_empty() || !nft_rules_output.is_empty() {
             nft.push_str(&format!(
-                "table inet {MIHOMO_NFT_TABLE} {{\n    chain prerouting {{\n        type filter hook prerouting priority mangle; policy accept;\n"
+                "table inet {PROXY_NFT_TABLE} {{\n    chain prerouting {{\n        type filter hook prerouting priority mangle; policy accept;\n"
             ));
-            for rule in nft_rules {
+            for rule in &nft_rules_prerouting {
+                nft.push_str(&format!("        {rule}\n"));
+            }
+            nft.push_str("    }\n    chain output {{\n        type filter hook output priority mangle; policy accept;\n");
+            for rule in &nft_rules_output {
                 nft.push_str(&format!("        {rule}\n"));
             }
             nft.push_str("    }\n}\n");
         }
-        MihomoHooks { rules, nft }
+        ProxyHooks { rules, nft, routes }
     }
     fn check_target_conflict(&self) -> io::Result<()> {
         let mut awg = Vec::new();
-        let mut mihomo = Vec::new();
+        let mut proxy = Vec::new();
         for (selector, iface) in self.flows() {
             match self.targets.get(iface) {
-                Some(target) if target.is_mihomo() => mihomo.push(selector),
+                Some(target) if target.is_proxy() => proxy.push(selector),
                 Some(_) => awg.push(selector),
                 None => {}
             }
         }
-        if mihomo.iter().any(|m| awg.iter().any(|a| m.overlaps(*a))) {
-            return Err(err("зона не может одновременно иметь target AWG и mihomo"));
+        if proxy.iter().any(|m| awg.iter().any(|a| m.overlaps(*a))) {
+            return Err(err("зона не может одновременно иметь target AWG и proxy"));
         }
         Ok(())
     }
@@ -2154,7 +2169,87 @@ pub(super) fn compile_saved_policy(
         }
     }
     let transport_subnets = warp_transport_subnets(doc);
-    for (index, z) in policy.zones.iter().enumerate().filter(|(_, z)| z.enabled) {
+    // Proxy zones are synthetic targets: no tunnel, no AWG peer. Their
+    // destinations (IPs and resolved domain answers) flow into the local
+    // TPROXY table 17841 / nft n2s_proxy.
+    for z in policy
+        .zones
+        .iter()
+        .filter(|z| z.enabled && z.direction() == "proxy")
+    {
+        if z.waiting_for_connection {
+            return Err(err(format!("прокси-зона {} ждёт подключения", z.name)));
+        }
+        let iface = format!("proxy-{}", z.name);
+        if !LegacyFull::valid_wan(&iface) {
+            return Err(err(format!(
+                "конфликт имени прокси {iface} с AWG/прошивкой"
+            )));
+        }
+        if plan
+            .targets
+            .insert(
+                iface.clone(),
+                Target::Proxy {
+                    mode: ProxyMode::Tproxy,
+                },
+            )
+            .is_some()
+        {
+            return Err(err(format!("дублирующийся прокси-интерфейс {iface}")));
+        }
+        let proxy_families = (!z.domains.is_empty() && source_hash.is_some()).then(|| {
+            let (v4, v6) = dns::families(doc, z);
+            (v4, v6 && !go_ipv4)
+        });
+        let mut dests = prefixes(&z.ips, super::packed::ZONE_LIMIT)?;
+        dests.retain(|d| !crate::model::catch_all(&d.to_string()));
+        if let Some((snapshot, (v4, v6))) = snapshot.zip(proxy_families) {
+            for raw in z
+                .domains
+                .iter()
+                .filter(|v| !crate::model::ipish(v) && !crate::model::catch_all(v))
+            {
+                let host = dns::name(raw)?;
+                dests.extend(
+                    snapshot.answers[&host]
+                        .iter()
+                        .filter(|ip| if ip.is_ipv4() { v4 } else { v6 })
+                        .copied()
+                        .map(Prefix::host),
+                );
+            }
+        } else if !z
+            .domains
+            .iter()
+            .all(|v| crate::model::ipish(v) || crate::model::catch_all(v))
+        {
+            return Err(err(format!(
+                "прокси-зоне {} нужен DNS-снимок для доменов",
+                z.name
+            )));
+        }
+        for entry in z
+            .domains
+            .iter()
+            .filter(|v| crate::model::ipish(v) && !crate::model::catch_all(v))
+        {
+            dests.insert(entry.parse()?);
+        }
+        for dest in dests {
+            if plan.prefixes.insert(dest, iface.clone()).is_some() {
+                return Err(err(format!(
+                    "дублирующийся маршрут прокси {dest} -> {iface}"
+                )));
+            }
+        }
+    }
+    for (index, z) in policy
+        .zones
+        .iter()
+        .enumerate()
+        .filter(|(_, z)| z.enabled && z.direction() != "proxy")
+    {
         let mut ipv4;
         let z = if go_ipv4 {
             // Go's multi-policy kernel sets are hash:net family inet.
@@ -3353,6 +3448,11 @@ fn resolve_with_mtu_edit_mode(
     let mut skipped = Vec::new();
     let mut first_skip_error = None;
     for (s, primary) in plan.flows() {
+        // Proxy zones are synthetic: installed by the proxy apply layer
+        // (nft table + ip rule), not by per-peer RPDB verification.
+        if matches!(plan.targets.get(primary), Some(Target::Proxy { .. })) {
+            continue;
+        }
         let primary_ready = eligible(primary, s.dest);
         if primary_ready && !verified[primary].as_ref().is_ok_and(|p| p.prefer_ordinary) {
             continue;
@@ -4183,7 +4283,7 @@ mod prune_unrouted_tests {
 }
 
 #[cfg(test)]
-mod mihomo_target_tests {
+mod proxy_target_tests {
     use super::*;
 
     fn awg_target(id: &str) -> Target {
@@ -4195,7 +4295,7 @@ mod mihomo_target_tests {
     }
 
     #[test]
-    fn target_serde_keeps_awg_shape_and_roundtrips_mihomo_modes() {
+    fn target_serde_keeps_awg_shape_and_roundtrips_proxy() {
         let legacy = serde_json::json!({
             "id": "one",
             "public_key": "A".repeat(44),
@@ -4205,42 +4305,37 @@ mod mihomo_target_tests {
         assert!(matches!(parsed, Target::Awg(_)));
         assert_eq!(serde_json::to_value(&parsed).unwrap(), legacy);
 
-        for mode in [
-            MihomoMode::Tun,
-            MihomoMode::Tproxy,
-            MihomoMode::Fwmark(0x1234),
-        ] {
-            let target = Target::Mihomo { mode };
-            let wire = serde_json::to_value(&target).unwrap();
-            assert_eq!(serde_json::from_value::<Target>(wire).unwrap(), target);
-        }
+        let target = Target::Proxy {
+            mode: ProxyMode::Tproxy,
+        };
+        let wire = serde_json::to_value(&target).unwrap();
+        assert_eq!(serde_json::from_value::<Target>(wire).unwrap(), target);
     }
 
     #[test]
-    fn mihomo_target_validates_and_coexists_with_awg_zones() {
-        for mode in [
-            MihomoMode::Tun,
-            MihomoMode::Tproxy,
-            MihomoMode::Fwmark(0x42),
-        ] {
-            let mut plan = Plan {
-                revision: 1,
-                targets: BTreeMap::from([("mihomo".to_string(), Target::Mihomo { mode })]),
-                ..Default::default()
-            };
-            plan.prefixes
-                .insert("198.51.100.0/24".parse().unwrap(), "mihomo".to_string());
-            assert!(plan.validate().is_ok(), "{:?}", plan.validate());
-        }
+    fn proxy_target_validates_and_coexists_with_awg_zones() {
+        let mut plan = Plan {
+            revision: 1,
+            targets: BTreeMap::from([(
+                "proxy".to_string(),
+                Target::Proxy {
+                    mode: ProxyMode::Tproxy,
+                },
+            )]),
+            ..Default::default()
+        };
+        plan.prefixes
+            .insert("198.51.100.0/24".parse().unwrap(), "proxy".to_string());
+        assert!(plan.validate().is_ok(), "{:?}", plan.validate());
 
         let mut split = Plan {
             revision: 1,
             targets: BTreeMap::from([
                 ("awg0".to_string(), awg_target("one")),
                 (
-                    "mihomo".to_string(),
-                    Target::Mihomo {
-                        mode: MihomoMode::Tproxy,
+                    "proxy".to_string(),
+                    Target::Proxy {
+                        mode: ProxyMode::Tproxy,
                     },
                 ),
             ]),
@@ -4251,20 +4346,20 @@ mod mihomo_target_tests {
             .insert("198.51.100.0/25".parse().unwrap(), "awg0".to_string());
         split
             .prefixes
-            .insert("198.51.100.128/25".parse().unwrap(), "mihomo".to_string());
+            .insert("198.51.100.128/25".parse().unwrap(), "proxy".to_string());
         assert!(split.validate().is_ok(), "{:?}", split.validate());
     }
 
     #[test]
-    fn zone_cannot_target_awg_and_mihomo_at_once() {
+    fn zone_cannot_target_awg_and_proxy_at_once() {
         let mut plan = Plan {
             revision: 1,
             targets: BTreeMap::from([
                 ("awg0".to_string(), awg_target("one")),
                 (
-                    "mihomo".to_string(),
-                    Target::Mihomo {
-                        mode: MihomoMode::Fwmark(0x42),
+                    "proxy".to_string(),
+                    Target::Proxy {
+                        mode: ProxyMode::Tproxy,
                     },
                 ),
             ]),
@@ -4273,21 +4368,21 @@ mod mihomo_target_tests {
         plan.prefixes
             .insert("198.51.100.0/24".parse().unwrap(), "awg0".to_string());
         plan.prefixes
-            .insert("198.51.100.0/25".parse().unwrap(), "mihomo".to_string());
+            .insert("198.51.100.0/25".parse().unwrap(), "proxy".to_string());
         let error = plan.validate().unwrap_err();
-        assert!(error.to_string().contains("AWG и mihomo"), "{error}");
+        assert!(error.to_string().contains("AWG и proxy"), "{error}");
     }
 
     #[test]
-    fn mihomo_conflicting_interface_name_or_table_is_plan_error() {
-        // The mihomo interface may not reuse the AWG/native interface namespace.
+    fn proxy_conflicting_interface_name_or_table_is_plan_error() {
+        // The proxy interface may not reuse the AWG/native interface namespace.
         for name in ["awg0", "nwg3"] {
             let mut plan = Plan {
                 revision: 1,
                 targets: BTreeMap::from([(
                     name.to_string(),
-                    Target::Mihomo {
-                        mode: MihomoMode::Tun,
+                    Target::Proxy {
+                        mode: ProxyMode::Tproxy,
                     },
                 )]),
                 ..Default::default()
@@ -4295,149 +4390,109 @@ mod mihomo_target_tests {
             plan.prefixes
                 .insert("198.51.100.0/24".parse().unwrap(), name.to_string());
             let error = plan.validate().unwrap_err();
-            assert!(error.to_string().contains("mihomo"), "{error}");
-        }
-        // Fwmark modes may not collide with AWG/Keenetic table marks.
-        for mark in [
-            0u32,
-            0x1000_0000,
-            0x1ff0_0000,
-            0x2000_0000,
-            0xa000_0001,
-            MIHOMO_MARK,
-        ] {
-            let mut plan = Plan {
-                revision: 1,
-                targets: BTreeMap::from([(
-                    "mihomo".to_string(),
-                    Target::Mihomo {
-                        mode: MihomoMode::Fwmark(mark),
-                    },
-                )]),
-                ..Default::default()
-            };
-            plan.prefixes
-                .insert("198.51.100.0/24".parse().unwrap(), "mihomo".to_string());
-            let error = plan.validate().unwrap_err();
-            assert!(error.to_string().contains("конфликт"), "{mark:#x}: {error}");
+            assert!(error.to_string().contains("прокси"), "{error}");
         }
     }
 
     #[test]
-    fn mihomo_hooks_use_dedicated_table_and_leave_firmware_policies_alone() {
-        for (mode, nft_expected) in [
-            (MihomoMode::Tun, false),
-            (MihomoMode::Tproxy, true),
-            (MihomoMode::Fwmark(0x42), true),
-        ] {
-            let mut plan = Plan {
-                revision: 1,
-                targets: BTreeMap::from([("mihomo".to_string(), Target::Mihomo { mode })]),
-                ..Default::default()
-            };
-            plan.prefixes
-                .insert("198.51.100.0/24".parse().unwrap(), "mihomo".to_string());
-            let hooks = plan.mihomo_hooks();
-            assert_eq!(hooks.rules.len(), 1, "{mode:?}");
-            let rule = hooks.rules[0].join(" ");
-            assert!(rule.starts_with("-4 rule add "), "{rule}");
-            assert!(rule.contains("pref 70"), "{rule}");
-            assert!(rule.contains("from 0.0.0.0/0 to 198.51.100.0/24"), "{rule}");
-            assert!(rule.contains("lookup 17841"), "{rule}");
-            assert!(!rule.contains("17842"), "{rule}");
-            assert!(!rule.contains("nwg"), "{rule}");
-            assert_eq!(
-                hooks.nft.is_empty(),
-                !nft_expected,
-                "{mode:?}: {}",
-                hooks.nft
-            );
-            if nft_expected {
-                assert!(hooks.nft.contains("table inet n2s_mihomo"), "{}", hooks.nft);
-                assert!(
-                    hooks.nft.contains("ip daddr 198.51.100.0/24"),
-                    "{}",
-                    hooks.nft
-                );
-                assert!(!hooks.nft.contains("fw4"), "{}", hooks.nft);
-                assert!(!hooks.nft.contains("nwg"), "{}", hooks.nft);
-            }
-        }
-    }
-
-    #[test]
-    fn mihomo_hooks_render_mode_specific_mark_tproxy_and_ipv6() {
+    fn proxy_hooks_use_dedicated_table_and_leave_firmware_policies_alone() {
         let mut plan = Plan {
             revision: 1,
             targets: BTreeMap::from([(
-                "mihomo".to_string(),
-                Target::Mihomo {
-                    mode: MihomoMode::Fwmark(0x42),
+                "proxy".to_string(),
+                Target::Proxy {
+                    mode: ProxyMode::Tproxy,
                 },
             )]),
             ..Default::default()
         };
         plan.prefixes
-            .insert("2001:db8:1::/48".parse().unwrap(), "mihomo".to_string());
-        let hooks = plan.mihomo_hooks();
+            .insert("198.51.100.0/24".parse().unwrap(), "proxy".to_string());
+        let hooks = plan.proxy_hooks();
+        assert_eq!(hooks.rules.len(), 1);
+        let rule = hooks.rules[0].join(" ");
+        assert!(rule.starts_with("-4 rule add "), "{rule}");
+        assert!(rule.contains("pref 70"), "{rule}");
+        assert!(rule.contains("from 0.0.0.0/0 to 198.51.100.0/24"), "{rule}");
+        assert!(rule.contains("lookup 17841"), "{rule}");
+        assert!(!rule.contains("17842"), "{rule}");
+        assert!(!rule.contains("nwg"), "{rule}");
+        assert!(!hooks.nft.is_empty());
+        assert!(hooks.nft.contains("table inet n2s_proxy"), "{}", hooks.nft);
+        assert!(
+            hooks.nft.contains("ip daddr 198.51.100.0/24"),
+            "{}",
+            hooks.nft
+        );
+        assert!(!hooks.nft.contains("fw4"), "{}", hooks.nft);
+        assert!(!hooks.nft.contains("nwg"), "{}", hooks.nft);
+        assert!(
+            hooks
+                .nft
+                .contains("meta l4proto tcp meta mark set 0x80000 tproxy ip to :7893"),
+            "{}",
+            hooks.nft
+        );
+        // prerouting keeps tproxy; output — mark only (kernel rejects tproxy in output).
+        let (prerouting, output) = hooks.nft.split_once("    }\n    chain output").unwrap();
+        assert!(prerouting.contains("tproxy ip to :7893"), "{prerouting}");
+        assert!(!output.contains("tproxy"), "{output}");
+        assert!(output.contains("meta mark set 0x80000"), "{output}");
+        // TCP only — no udp in nft rules.
+        assert!(!hooks.nft.contains("udp"), "{}", hooks.nft);
+    }
+
+    #[test]
+    fn proxy_hooks_render_tproxy_and_ipv6() {
+        let mut plan = Plan {
+            revision: 1,
+            targets: BTreeMap::from([(
+                "proxy".to_string(),
+                Target::Proxy {
+                    mode: ProxyMode::Tproxy,
+                },
+            )]),
+            ..Default::default()
+        };
+        plan.prefixes
+            .insert("2001:db8:1::/48".parse().unwrap(), "proxy".to_string());
+        let hooks = plan.proxy_hooks();
         let rule = hooks.rules[0].join(" ");
         assert!(rule.starts_with("-6 rule add "), "{rule}");
-        assert!(rule.contains("fwmark 0x42"), "{rule}");
         assert!(
             hooks.nft.contains("ip6 daddr 2001:db8:1::/48"),
             "{}",
             hooks.nft
         );
-        assert!(hooks.nft.contains("meta mark set 0x42"), "{}", hooks.nft);
-
-        let mut tproxy = Plan {
-            revision: 1,
-            targets: BTreeMap::from([(
-                "mihomo".to_string(),
-                Target::Mihomo {
-                    mode: MihomoMode::Tproxy,
-                },
-            )]),
-            ..Default::default()
-        };
-        tproxy
-            .prefixes
-            .insert("198.51.100.0/24".parse().unwrap(), "mihomo".to_string());
-        let hooks = tproxy.mihomo_hooks();
-        assert!(hooks.nft.contains("tproxy to :7893"), "{}", hooks.nft);
-        assert!(
-            hooks
-                .nft
-                .contains(&format!("meta mark set {:#x}", MIHOMO_MARK)),
-            "{}",
-            hooks.nft
-        );
+        assert!(hooks.nft.contains("meta mark set 0x80000"), "{}", hooks.nft);
+        assert!(hooks.nft.contains("tproxy ip6 to :7893"), "{}", hooks.nft);
         assert!(
             hooks.rules[0]
                 .join(" ")
-                .contains(&format!("fwmark {:#x}", MIHOMO_MARK)),
+                .contains(&format!("fwmark {:#x}", PROXY_MARK)),
             "{:?}",
             hooks.rules
         );
+        assert!(hooks.routes.len() == 2);
     }
 
     #[test]
-    fn mihomo_zone_stays_out_of_awg_table_and_hooks() {
+    fn proxy_zone_stays_out_of_awg_table_and_hooks() {
         let mut plan = Plan {
             revision: 1,
             targets: BTreeMap::from([
                 ("awg0".to_string(), awg_target("one")),
                 (
-                    "mihomo".to_string(),
-                    Target::Mihomo {
-                        mode: MihomoMode::Tproxy,
+                    "proxy".to_string(),
+                    Target::Proxy {
+                        mode: ProxyMode::Tproxy,
                     },
                 ),
             ]),
             ..Default::default()
         };
         plan.prefixes
-            .insert("198.51.100.0/24".parse().unwrap(), "mihomo".to_string());
+            .insert("198.51.100.0/24".parse().unwrap(), "proxy".to_string());
         plan.prefixes
             .insert("203.0.113.0/24".parse().unwrap(), "awg0".to_string());
         assert!(plan.validate().is_ok(), "{:?}", plan.validate());
@@ -4449,13 +4504,40 @@ mod mihomo_target_tests {
         )));
         assert!(!objects.iter().any(|o| matches!(
             o,
-            super::super::inventory::Object::Route(_, i, _) if i == "mihomo"
+            super::super::inventory::Object::Route(_, i, _) if i == "proxy"
         )));
-        let hooks = plan.mihomo_hooks();
+        let hooks = plan.proxy_hooks();
         assert_eq!(hooks.rules.len(), 1);
         let rule = hooks.rules[0].join(" ");
         assert!(rule.contains("to 198.51.100.0/24"), "{rule}");
         assert!(!rule.contains("203.0.113.0/24"), "{rule}");
         assert!(!hooks.nft.contains("203.0.113.0/24"), "{}", hooks.nft);
+    }
+
+    #[test]
+    fn proxy_mark_does_not_conflict_with_known_masks() {
+        let known = [
+            0x1ff0_0000, // AWG marked/legacy mask
+            0x3ff0_0000, // MIHOMO legacy
+            0x2000_0000, // Keenetic/nested
+            0x4000_0000, // old mihomo
+            0x8000_d500, // DNS sockets
+        ];
+        for &mask in &known {
+            assert_ne!(
+                PROXY_MARK & mask,
+                PROXY_MARK,
+                "proxy mark {:#x} collides with mask {:#x}",
+                PROXY_MARK,
+                mask
+            );
+        }
+        // And not within Keenetic low bits (bits 0-15).
+        const {
+            assert!(PROXY_MARK & 0x0000_ffff == 0);
+        }
+        // Pref is free (70 vs AWG 68/69, DNS 70..+slot).
+        assert_ne!(crate::kernel::plan::PROXY_PREF.parse::<u32>().unwrap(), 68);
+        assert_ne!(crate::kernel::plan::PROXY_PREF.parse::<u32>().unwrap(), 69);
     }
 }

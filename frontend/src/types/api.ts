@@ -635,8 +635,10 @@ export interface AwgPeer {
 }
 /** A routing rule (UI: «Правило»). Order in the parent zones[] array IS its
  *  priority — the first matching rule wins. `route` is the new vocabulary
- *  ("tunnel" / "direct"); `mode` ("include" / "exclude") is the legacy field
- *  still accepted by the backend for backward compat. Always write `route`. */
+ *  ("tunnel" / "direct" / "proxy"); `mode` ("include" / "exclude") is the
+ *  legacy field still accepted by the backend for backward compat. Always
+ *  write `route`. `proxy` targets the local n2s-proxy (TPROXY :7893) and
+ *  does not need a tunnel. */
 export interface AwgZone {
   name: string;
   tunnel_id?: string;
@@ -645,7 +647,7 @@ export interface AwgZone {
   /** Ordered backups: primary tunnel_id is tried first, then these IDs. */
   fallback_tunnel_ids?: string[];
   order?: number;
-  route?: "tunnel" | "direct";
+  route?: "tunnel" | "direct" | "proxy";
   mode?: string; // legacy: "include"|"exclude"
   domains: string[];
   /** Omitted preserves legacy semantics; false makes plain domains exact. */
@@ -1281,6 +1283,40 @@ export interface PreflightCheck {
   detail: string;
   install: string | null;
 }
+export interface ProxyListen { socks5: string; http: string; tproxy: string }
+
+export interface ProxyConnection {
+  id: string;
+  name: string;
+  protocol: string;
+  server: string;
+  port: number;
+  active: boolean;
+  enabled: boolean;
+  status: string;
+  last_error?: string;
+}
+
+export interface ProxyStatus {
+  installed: boolean;
+  enabled: boolean;
+  running: boolean;
+  pid: number | null;
+  active_id: string | null;
+  listen: ProxyListen;
+  connections_count: number;
+  last_error?: string;
+}
+
+export interface ProxySubscription {
+  id: string;
+  name: string;
+  url_masked: string;
+  updated_at: number | null;
+  count: number;
+  error?: string;
+}
+
 export interface PreflightResponse {
   ok: boolean;
   checks: PreflightCheck[];

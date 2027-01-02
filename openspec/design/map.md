@@ -43,7 +43,8 @@
 | `rust/runs` | `nfqws2-runs` | отчёты прогонов, матрица/измерения | `rust/runs/tests/reports.rs` |
 | `rust/service-strategies` | `nfqws2-strategies` | компиляция профилей NFQWS2 по сервисам/зонам (без I/O) | встроенные тесты модулей `profiles.rs`, `zones.rs` |
 | `rust/blockcheck` | `nfqws2-blockcheck` | пробы BlockCheck, firewall | `rust/blockcheck/tests/isolation.rs` |
-| `rust/mihomo` | `nfqws2-mihomo` | обвязка внешнего mihomo: конфиг, конвертеры, супервизор | `rust/mihomo/tests/convert_uri_import.rs` |
+| `rust/mihomo` | удалён | обвязка внешнего mihomo (Go); удалена change `rust-multiprotocol`, протоколы перенесены в `nfqws2-proxy` | — |
+| `rust/proxy` | `nfqws2-proxy` | чистый Rust-клиент VLESS (TLS/REALITY), Trojan, Shadowsocks AEAD, Hysteria2; SOCKS5/HTTP inbound, TPROXY 7893 | `rust/proxy/src/**/tests.rs` |
 | `rust/auth` | `nfqws2-auth` | аккаунты, пароли, сессии | `rust/auth/src/tests.rs` |
 | `rust/backup` | `nfqws2-backup` | архивы SLBAK1 | `rust/backup/tests/compat.rs` |
 | `rust/blobs` | `nfqws2-blobs` | архивы и TLS-блоки | `rust/blobs/src/tests.rs` |

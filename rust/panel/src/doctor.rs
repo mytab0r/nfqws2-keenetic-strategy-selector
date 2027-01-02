@@ -82,7 +82,12 @@ async fn apply(
         }
         ChecksInput::List(list) => list,
     };
-    blocking(move || {
+    let wants_proxy_process = ids.iter().any(|id| id == "proxy.process.running");
+    let wants_proxy_port = ids.iter().any(|id| id == "proxy.port.listening");
+    let wants_proxy_routing = ids.iter().any(|id| id == "proxy.routing.objects");
+    let heal_state = s.clone();
+    let report = blocking(move || {
+        let s = &heal_state;
         // `.store/lock` is taken by the store's own writes inside heal; probe it first
         // so a second panel instance holding it gets an explicit 409 instead of waiting.
         let busy = s
@@ -107,7 +112,24 @@ async fn apply(
         } else {
             e
         }
-    })
+    })?;
+    if wants_proxy_process || wants_proxy_port {
+        let state = s.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::proxy::ensure_running(&state, wants_proxy_port);
+        })
+        .await;
+    }
+    if wants_proxy_routing {
+        if let Some(error) = crate::awg_rules::kernel::apply_saved(&s).await {
+            s.logs.append(
+                "doctor",
+                "warn",
+                &format!("применение proxy-маршрутизации: {error}"),
+            );
+        }
+    }
+    Ok(report)
 }
 
 /// Startup pass: log all findings, then apply ALL auto heals (not only Blocking).
@@ -115,8 +137,20 @@ async fn apply(
 pub(crate) fn startup(s: &Shared) {
     use nfqws2_awg_profile::doctor::{detect, heal_checks};
     let mut seen = std::collections::HashSet::new();
+    let mut proxy_restart = false;
+    let mut proxy_routing = false;
     match detect(&s.router_root, &s.store, &System) {
-        Ok(report) => log_findings(&s.logs, &report, &mut seen),
+        Ok(report) => {
+            proxy_restart = report.checks.iter().any(|c| {
+                c.finding.found
+                    && (c.id == "proxy.port.listening" || c.id == "proxy.process.running")
+            });
+            proxy_routing = report
+                .checks
+                .iter()
+                .any(|c| c.id == "proxy.routing.objects" && c.finding.found);
+            log_findings(&s.logs, &report, &mut seen);
+        }
         Err(e) => s.logs.append("doctor", "warn", &format!("detect: {e}")),
     }
     // Heal every auto check (not just Blocking) so the panel self-recovers without
@@ -137,6 +171,23 @@ pub(crate) fn startup(s: &Shared) {
             }
         }
         Err(e) => s.logs.append("doctor", "warn", &format!("heal: {e}")),
+    }
+    // Автозапуск/перезапуск n2s-proxy, если он настроен и упал.
+    crate::proxy::ensure_running(s, proxy_restart);
+    // Если объекты proxy-маршрутизации отсутствовали — переприменить политику.
+    if proxy_routing {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let st = s.clone();
+            handle.spawn(async move {
+                if let Some(error) = crate::awg_rules::kernel::apply_saved(&st).await {
+                    st.logs.append(
+                        "doctor",
+                        "warn",
+                        &format!("применение proxy-маршрутизации: {error}"),
+                    );
+                }
+            });
+        }
     }
     // 60 с цикл: detect + auto-heal всех auto-проверок, логи дедуплицируются.
     // GET-эндпоинты остаются read-only. POST /apply сохраняется для совместимости.
@@ -210,8 +261,20 @@ fn start_timer(
                 .filter(|c| c.auto)
                 .map(|c| c.id.to_string())
                 .collect();
+            let mut proxy_restart = false;
+            let mut proxy_routing = false;
             match nfqws2_awg_profile::doctor::detect(&s.router_root, &s.store, &System) {
-                Ok(report) => log_findings(&s.logs, &report, &mut seen),
+                Ok(report) => {
+                    proxy_restart = report.checks.iter().any(|c| {
+                        c.finding.found
+                            && (c.id == "proxy.port.listening" || c.id == "proxy.process.running")
+                    });
+                    proxy_routing = report
+                        .checks
+                        .iter()
+                        .any(|c| c.id == "proxy.routing.objects" && c.finding.found);
+                    log_findings(&s.logs, &report, &mut seen);
+                }
                 Err(e) => s
                     .logs
                     .append("doctor", "warn", &format!("detect(timer): {e}")),
@@ -235,6 +298,25 @@ fn start_timer(
                 Err(e) => s
                     .logs
                     .append("doctor", "warn", &format!("heal(timer): {e}")),
+            }
+            let state = s.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::proxy::ensure_running(&state, proxy_restart);
+            })
+            .await;
+            let state = s.clone();
+            let _ = tokio::spawn(async move {
+                crate::proxy::refresh_due_subscriptions(&state).await;
+            })
+            .await;
+            if proxy_routing {
+                if let Some(error) = crate::awg_rules::kernel::apply_saved(&s).await {
+                    s.logs.append(
+                        "doctor",
+                        "warn",
+                        &format!("применение proxy-маршрутизации: {error}"),
+                    );
+                }
             }
         }
     })

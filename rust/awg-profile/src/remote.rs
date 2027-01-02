@@ -362,9 +362,7 @@ fn ssh_command(
         .as_u64()
         .filter(|p| (1..=65535).contains(p))
         .unwrap_or(22);
-    let dir = tempfile::Builder::new()
-        .prefix(".n2s-awg-")
-        .tempdir_in("/tmp")?;
+    let dir = tempfile::Builder::new().prefix(".n2s-awg-").tempdir()?;
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700))?;
     let file = |name: &str, bytes: &[u8], mode: u32| -> io::Result<_> {
         let path = dir.path().join(name);

@@ -61,6 +61,8 @@ impl Zone {
     pub fn direction(&self) -> &str {
         if self.route == "direct" || self.route.is_empty() && self.mode == "exclude" {
             "direct"
+        } else if self.route == "proxy" {
+            "proxy"
         } else {
             "tunnel"
         }
@@ -197,7 +199,7 @@ impl Routing {
             if !text(&z.name, 512)
                 || z.order > 2048
                 || !z.tunnel_id.is_empty() && !reference(&z.tunnel_id)
-                || !matches!(z.route.as_str(), "" | "tunnel" | "direct")
+                || !matches!(z.route.as_str(), "" | "tunnel" | "direct" | "proxy")
                 || !matches!(z.mode.as_str(), "" | "include" | "exclude")
                 || z.fallback_tunnel_ids.len() > 256
             {

@@ -690,24 +690,24 @@ mod tests {
         let dir = tempdir().unwrap();
         let dst = dir.path().join("awgtun-cli");
         fs::write(&dst, b"previous").unwrap();
-        let good = bundle(&[("mihomo", test_static_elf())]);
+        let good = bundle(&[("n2s-proxy", test_static_elf())]);
         let digest: [u8; 32] = Sha256::digest(&good).into();
 
         // SHA256 mismatch
-        assert!(unpack_archive(archive_file(&good), [0; 32], &dst, "mihomo").is_err());
+        assert!(unpack_archive(archive_file(&good), [0; 32], &dst, "n2s-proxy").is_err());
         assert_eq!(fs::read(&dst).unwrap(), b"previous");
         // не-ELF
-        let not_elf = bundle(&[("mihomo", vec![0u8; 128])]);
+        let not_elf = bundle(&[("n2s-proxy", vec![0u8; 128])]);
         let not_elf_digest: [u8; 32] = Sha256::digest(&not_elf).into();
-        assert!(unpack_archive(archive_file(&not_elf), not_elf_digest, &dst, "mihomo").is_err());
+        assert!(unpack_archive(archive_file(&not_elf), not_elf_digest, &dst, "n2s-proxy").is_err());
         assert_eq!(fs::read(&dst).unwrap(), b"previous");
         // лишний файл в архиве
-        let extra = bundle(&[("mihomo", test_static_elf()), ("other", b"x".to_vec())]);
+        let extra = bundle(&[("n2s-proxy", test_static_elf()), ("other", b"x".to_vec())]);
         let extra_digest: [u8; 32] = Sha256::digest(&extra).into();
-        assert!(unpack_archive(archive_file(&extra), extra_digest, &dst, "mihomo").is_err());
+        assert!(unpack_archive(archive_file(&extra), extra_digest, &dst, "n2s-proxy").is_err());
         assert_eq!(fs::read(&dst).unwrap(), b"previous");
         // success
-        unpack_archive(archive_file(&good), digest, &dst, "mihomo").unwrap();
+        unpack_archive(archive_file(&good), digest, &dst, "n2s-proxy").unwrap();
         assert_eq!(fs::read(&dst).unwrap(), test_static_elf());
     }
 
@@ -754,7 +754,7 @@ mod tests {
             format!("{digest_hex}  n2s-awg-engine\n"),
         )
         .unwrap();
-        let _mihomo = REGISTRY.iter().find(|m| m.id == "awgtun-cli").unwrap();
+        let _awgtun = REGISTRY.iter().find(|m| m.id == "awgtun-cli").unwrap();
         let module = Module {
             id: "n2s-awg-engine",
             title: "Engine",
@@ -948,7 +948,7 @@ mod tests {
             version_parser: Some(|output| {
                 output
                     .trim()
-                    .strip_prefix("Mihomo Meta ")
+                    .strip_prefix("N2s-Proxy ")
                     .map(|v| v.to_string())
             }),
             feed_package: Some("nfqws2-strategy-awgtun"),
@@ -1005,7 +1005,7 @@ mod tests {
             version_parser: Some(|output| {
                 output
                     .trim()
-                    .strip_prefix("Mihomo Meta ")
+                    .strip_prefix("N2s-Proxy ")
                     .map(|v| v.to_string())
             }),
             feed_package: Some("nfqws2-strategy-awgtun"),
@@ -1024,13 +1024,13 @@ mod tests {
 
     #[test]
     fn parse_upgradable_reads_opkg_and_apk_rows() {
-        let packages = ["nfqws2-strategy-mihomo", "nfqws2-strategy-trace"];
-        let opkg = "nfqws2-strategy-mihomo - 2.1.58 - 2.1.59\n\
+        let packages = ["nfqws2-strategy-proxy", "nfqws2-strategy-trace"];
+        let opkg = "nfqws2-strategy-proxy - 2.1.58 - 2.1.59\n\
                     nfqws2-strategy-trace - 2.1.58 - 2.1.59\n\
                     other - 1 - 2\n";
         let found = parse_upgradable(opkg, false, &packages);
         assert_eq!(
-            found.get("nfqws2-strategy-mihomo").map(String::as_str),
+            found.get("nfqws2-strategy-proxy").map(String::as_str),
             Some("2.1.59")
         );
         assert_eq!(
@@ -1039,10 +1039,10 @@ mod tests {
         );
         assert_eq!(found.len(), 2);
 
-        let apk = "nfqws2-strategy-mihomo-2.1.59-r0 mipsel-3.4_kn {nfqws2-strategy-mihomo} (MIT)\n";
+        let apk = "nfqws2-strategy-proxy-2.1.59-r0 mipsel-3.4_kn {nfqws2-strategy-proxy} (MIT)\n";
         let found = parse_upgradable(apk, true, &packages);
         assert_eq!(
-            found.get("nfqws2-strategy-mihomo").map(String::as_str),
+            found.get("nfqws2-strategy-proxy").map(String::as_str),
             Some("2.1.59-r0")
         );
         assert!(!found.contains_key("nfqws2-strategy-trace"));
@@ -1063,7 +1063,7 @@ mod tests {
                 "#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit 1\nprintf '%s\\n' \"$*\" >> calls\n\
                  if [ \"$1\" = update ]; then cp '{}' captured.conf; exit 0; fi\n\
                  if [ \"$1\" = list-upgradable ]; then \
-                   echo 'nfqws2-strategy-mihomo - 2.1.58 - 2.1.59'; \
+                   echo 'nfqws2-strategy-proxy - 2.1.58 - 2.1.59'; \
                    echo 'nfqws2-strategy-compact - 2.1.58 - 2.1.59'; exit 0; fi\n\
                  exit 1\n",
                 conf.display()
@@ -1074,11 +1074,11 @@ mod tests {
             false,
             &etc,
             "dev",
-            &["nfqws2-strategy-mihomo", "nfqws2-strategy-trace"],
+            &["nfqws2-strategy-proxy", "nfqws2-strategy-trace"],
         )
         .await;
         assert_eq!(
-            found.get("nfqws2-strategy-mihomo").map(String::as_str),
+            found.get("nfqws2-strategy-proxy").map(String::as_str),
             Some("2.1.59")
         );
         assert!(!found.contains_key("nfqws2-strategy-trace"));
@@ -1107,8 +1107,7 @@ mod tests {
         fs::write(&conf, original).unwrap();
         let opkg = dir.path().join("opkg");
         script(&opkg, "#!/bin/sh\nexit 1\n");
-        let found =
-            available_versions(&opkg, false, &etc, "dev", &["nfqws2-strategy-mihomo"]).await;
+        let found = available_versions(&opkg, false, &etc, "dev", &["nfqws2-strategy-proxy"]).await;
         assert!(found.is_empty(), "{found:?}");
         assert_eq!(fs::read_to_string(&conf).unwrap(), original);
     }

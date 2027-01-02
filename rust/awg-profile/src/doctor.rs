@@ -18,6 +18,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod proxy;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -391,6 +393,42 @@ const CHECKS: &[Check] = &[
         auto: true,
         detect: detect_data_json_valid,
         heal: heal_data_json_valid,
+        severity_for: None,
+    },
+    Check {
+        id: "proxy.module.installed",
+        title: "Модуль прокси (n2s-proxy / nfqws2-strategy-proxy) установлен и включён",
+        severity: Severity::Warn,
+        auto: true,
+        detect: proxy::detect_module,
+        heal: proxy::heal_module,
+        severity_for: None,
+    },
+    Check {
+        id: "proxy.process.running",
+        title: "Процесс n2s-proxy запущен",
+        severity: Severity::Warn,
+        auto: true,
+        detect: proxy::detect_process,
+        heal: proxy::heal_process,
+        severity_for: None,
+    },
+    Check {
+        id: "proxy.port.listening",
+        title: "Inbound-порты n2s-proxy слушаются",
+        severity: Severity::Warn,
+        auto: true,
+        detect: proxy::detect_port,
+        heal: proxy::heal_port,
+        severity_for: None,
+    },
+    Check {
+        id: "proxy.routing.objects",
+        title: "nft n2s_proxy, ip rule pref 70 и таблица 17841 для зон route: proxy",
+        severity: Severity::Warn,
+        auto: true,
+        detect: proxy::detect_routing,
+        heal: proxy::heal_routing,
         severity_for: None,
     },
 ];

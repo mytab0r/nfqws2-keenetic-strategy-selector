@@ -171,6 +171,15 @@ pub(crate) fn probe_version(module: &Module, path: &Path) -> Option<String> {
 /// Возвращает `None`, если пакет не установлен или менеджер не отчитался об успехе.
 #[allow(dead_code)] // шов для юнит-теста package_version
 fn package_version_cmd(manager: &Path, apk: bool, pkg: &str) -> Option<String> {
+    package_version_cmd_with_timeout(manager, apk, pkg, PROBE_TIMEOUT)
+}
+
+fn package_version_cmd_with_timeout(
+    manager: &Path,
+    apk: bool,
+    pkg: &str,
+    timeout: Duration,
+) -> Option<String> {
     let args = if apk {
         // `apk info -v <pkg>` → "nfqws2-strategy-awgtun-1.19.36-r0"
         &["info", "-v", pkg][..]
@@ -179,7 +188,7 @@ fn package_version_cmd(manager: &Path, apk: bool, pkg: &str) -> Option<String> {
     };
     let mut cmd = Command::new(manager);
     cmd.args(args);
-    let output = run_with_timeout(&mut cmd, PROBE_TIMEOUT)?;
+    let output = run_with_timeout(&mut cmd, timeout)?;
     if !output.status.success() {
         return None;
     }
@@ -511,7 +520,7 @@ mod tests {
             version_parser: Some(|output| {
                 output
                     .trim()
-                    .strip_prefix("Mihomo Meta ")
+                    .strip_prefix("n2s-proxy ")
                     .map(|v| v.to_string())
             }),
             feed_package: Some("nfqws2-strategy-awgtun"),
@@ -569,7 +578,7 @@ mod tests {
     fn detect_disabled_when_enabled_false() {
         let dir = tempdir().unwrap();
         let bin = dir.path().join("awgtun-cli");
-        fs::write(&bin, "#!/bin/sh\necho Mihomo Meta v1.19.0\n").unwrap();
+        fs::write(&bin, "#!/bin/sh\necho n2s-proxy v0.1.0\n").unwrap();
         set_exec(&bin);
         let mut module = test_module("awgtun-cli");
         let path: &'static str =
@@ -588,7 +597,7 @@ mod tests {
     fn detect_error_when_not_elf() {
         let dir = tempdir().unwrap();
         let bin = dir.path().join("awgtun-cli");
-        fs::write(&bin, "#!/bin/sh\necho Mihomo Meta v1.19.0\n").unwrap();
+        fs::write(&bin, "#!/bin/sh\necho n2s-proxy v0.1.0\n").unwrap();
         set_exec(&bin);
         let mut module = test_module("awgtun-cli");
         let path: &'static str =
@@ -772,7 +781,13 @@ mod tests {
         fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-awgtun-1.19.36-r0'\n").unwrap();
         set_exec(&pm);
         assert_eq!(
-            package_version_cmd(&pm, true, "nfqws2-strategy-awgtun").as_deref(),
+            package_version_cmd_with_timeout(
+                &pm,
+                true,
+                "nfqws2-strategy-awgtun",
+                Duration::from_secs(10)
+            )
+            .as_deref(),
             Some("1.19.36-r0")
         );
     }
@@ -784,7 +799,13 @@ mod tests {
         fs::write(&pm, "#!/bin/sh\necho 'nfqws2-strategy-awgtun-1.19.36'\n").unwrap();
         set_exec(&pm);
         assert_eq!(
-            package_version_cmd(&pm, true, "nfqws2-strategy-awgtun").as_deref(),
+            package_version_cmd_with_timeout(
+                &pm,
+                true,
+                "nfqws2-strategy-awgtun",
+                Duration::from_secs(10)
+            )
+            .as_deref(),
             Some("1.19.36")
         );
     }
@@ -800,7 +821,13 @@ mod tests {
         .unwrap();
         set_exec(&pm);
         assert_eq!(
-            package_version_cmd(&pm, false, "nfqws2-strategy-awgtun").as_deref(),
+            package_version_cmd_with_timeout(
+                &pm,
+                false,
+                "nfqws2-strategy-awgtun",
+                Duration::from_secs(10)
+            )
+            .as_deref(),
             Some("1.19.36-1")
         );
     }
@@ -811,7 +838,10 @@ mod tests {
         let pm = dir.path().join("opkg");
         fs::write(&pm, "#!/bin/sh\nexit 1\n").unwrap();
         set_exec(&pm);
-        assert!(package_version_cmd(&pm, false, "missing").is_none());
+        assert!(
+            package_version_cmd_with_timeout(&pm, false, "missing", Duration::from_secs(10))
+                .is_none()
+        );
     }
 
     #[test]
@@ -819,7 +849,7 @@ mod tests {
         // Скрипт спит дольше таймаута — проба должна вернуть None.
         let dir = tempdir().unwrap();
         let script = dir.path().join("sleeper");
-        fs::write(&script, "#!/bin/sh\nsleep 5\necho Mihomo Meta v1.19.0\n").unwrap();
+        fs::write(&script, "#!/bin/sh\nsleep 5\necho n2s-proxy v0.1.0\n").unwrap();
         set_exec(&script);
         let module = test_module("awgtun-cli");
         assert!(probe_version(&module, &script).is_none());
@@ -854,7 +884,7 @@ mod tests {
             version_parser: Some(|output| {
                 output
                     .trim()
-                    .strip_prefix("Mihomo Meta ")
+                    .strip_prefix("n2s-proxy ")
                     .map(|v| v.to_string())
             }),
             feed_package: Some("nfqws2-strategy-awgtun"),
@@ -879,7 +909,7 @@ mod tests {
             version_parser: Some(|output| {
                 output
                     .trim()
-                    .strip_prefix("Mihomo Meta ")
+                    .strip_prefix("n2s-proxy ")
                     .map(|v| v.to_string())
             }),
             feed_package: Some("nfqws2-strategy-awgtun"),

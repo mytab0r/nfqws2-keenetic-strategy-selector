@@ -507,6 +507,8 @@ class CompactFeedTest(unittest.TestCase):
         self.args.runs = self.args.blockcheck = self.args.trace = self.args.strategies = self.args.tgws = self.args.geo
         awgtun = self._awgtun_binary(self.root / "awgtun-cli")
         self.args.awgtun = awgtun
+        proxy = self._awgtun_binary(self.root / "n2s-proxy")
+        self.args.proxy = proxy
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(builder, "license_files", return_value=[]))
             stack.enter_context(mock.patch.dict(builder.AWGTUN_SHA256, {"aarch64": hashlib.sha256(awgtun.read_bytes()).hexdigest()}))
@@ -515,6 +517,7 @@ class CompactFeedTest(unittest.TestCase):
         packages = self._registry_feed_packages()
         self.assertTrue(packages)
         self.assertIn(builder.AWGTUN, packages)
+        self.assertIn("nfqws2-strategy-proxy", packages)
         for package in packages:
             self.assertIn(f"Package: {package}\n", index)
             self.assertNotIn("mihomo", package)
@@ -540,12 +543,13 @@ def verify_native(feed, binaries):
         raise ValueError("Packages.gz differs from Packages")
     records = [dict(line.split(": ", 1) for line in record.splitlines())
                for record in index.decode().strip().split("\n\n")]
-    expected = {"compact", "runs", "blockcheck", "geo", "strategies", "trace", "tgws"}
+    expected = {"compact", "runs", "blockcheck", "geo", "strategies", "trace", "tgws", "proxy"}
     names = {r["Package"].removeprefix("nfqws2-strategy-") for r in records}
     shared = all(r["Version"].endswith("+shared") for r in records)
     if shared:
         expected.add("tools")
-    if names != expected or len(records) != len(expected):
+    allowed = (expected, expected | {"awgtun"})
+    if names not in allowed or len(records) != len(names):
         raise ValueError(f"unexpected set of IPKs: {names}")
     panel = (binaries / "nfqws2-strategy").read_bytes()
     for r in records:
@@ -573,6 +577,21 @@ def verify_native(feed, binaries):
             catalog = payload[f"{builder.LIB}/modules/strategies/catalog.json"][0]
             if catalog != builder.CATALOG.read_bytes() or catalog in panel:
                 raise ValueError("wrong strategy catalog")
+        if module == "proxy":
+            data, mode = payload["opt/usr/bin/n2s-proxy"]
+            if mode != 0o755 or data != (binaries / "n2s-proxy").read_bytes():
+                raise ValueError(f"incorrect binary or mode for n2s-proxy")
+            builder.check_elf(binaries / "n2s-proxy", r["Architecture"], static=True)
+            continue
+        if module == "awgtun":
+            data, mode = payload["opt/usr/bin/awgtun-cli"]
+            if mode != 0o755:
+                raise ValueError("incorrect mode for awgtun-cli")
+            with tempfile.NamedTemporaryFile() as extracted:
+                extracted.write(data)
+                extracted.flush()
+                builder.check_elf(Path(extracted.name), r["Architecture"], static=True)
+            continue
         relative = "n2s-compact" if module == "compact" else f"modules/{module}/nfqws2-{module}"
         name = "nfqws2-strategy" if module == "compact" else f"nfqws2-{module}"
         executable = binaries / name

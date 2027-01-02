@@ -35,6 +35,8 @@ jobs:
     env:
       # Единый target хоста (check.sh, release, nightly): переиспользует артефакты.  # machine-scan: allow
       CARGO_TARGET_DIR: /mnt/data/caches/n2s-target  # machine-scan: allow
+      # autonomy prune-caches удаляет incremental у общего кэша; без него сборка не падает.
+      CARGO_INCREMENTAL: "0"
       # rust-тесты пишут временные файлы; / маленький (disk-guard убивает rustc >88%)
       # TMPDIR не задаём явно: self-hosted раннер сам выставляет TMPDIR=$RUNNER_TEMP
       # (/opt/actions-runner/_work/_temp, ext4) — контекст runner недоступен в job env.
@@ -67,9 +69,8 @@ jobs:
         if: steps.scope.outputs.rust == 'true'
         env:
           TMPDIR: ${{ runner.temp }}
-        run: cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules
-      # Follow-up: panel tests (nfqws2-panel dnsserver) need real NFQUEUE/iptables and netns;
-      # classify known failures in docs/ci-known-failures.md first, then add a nightly job.
+        run: cargo test --locked -p nfqws2-core -p nfqws2-store -p nfqws2-awg-rules -p nfqws2-proxy -p nfqws2-awg-profile -p nfqws2-strategy
+      # Tests requiring NFQUEUE/iptables/netns are marked #[ignore] in the crate.
 
   frontend:
     runs-on: ubuntu-latest

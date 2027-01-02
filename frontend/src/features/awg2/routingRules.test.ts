@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AwgRoutingConfig, AwgRulesImportPlan, AwgZone } from "@/types/api";
-import { buildRuleImportRequest, captureRoutingDraft, initialRuleMappings, parseRulesDocument, prepareRuleConnection, refreshedRuleMappings, RULES_FILE_LIMIT, ruleMappingFingerprints, validatedRuleMappings } from "./routingRules";
+import { buildRuleImportRequest, captureRoutingDraft, initialRuleMappings, parseRulesDocument, prepareRuleConnection, refreshedRuleMappings, RULES_FILE_LIMIT, ruleMappingFingerprints, ruleRoute, ruleWaiting, validatedRuleMappings } from "./routingRules";
 
 const zone = (): AwgZone => ({ name: "video", route: "tunnel", tunnel_id: "deleted", waiting_for_connection: true,
   domains: ["full:example.com", "list:user"], include_subdomains: false, ips: ["203.0.113.0/24"],
@@ -128,4 +128,21 @@ test("an incomplete preview cannot produce a destructive import request", () => 
   const base: AwgRoutingConfig = { mode: "off", zones: [], mtu: 1420, killswitch: false, domain_source: "resolve" };
   assert.throws(() => buildRuleImportRequest("raw", incomplete, { old: "live" }, new Set(["live"]), "replace", base), /версия текущих правил не подтверждена/);
   assert.deepEqual(base.zones, []);
+});
+
+test("proxy rules target the local proxy and never wait for a VPN tunnel", () => {
+  const proxy = { ...zone(), route: "proxy" as const, tunnel_id: "", waiting_for_connection: true, fallback_tunnel_ids: ["missing"] };
+  assert.equal(ruleRoute(proxy), "proxy");
+  assert.equal(ruleWaiting(proxy, new Set()), false);
+  assert.equal(ruleWaiting({ ...proxy, tunnel_id: "deleted" }, new Set(["live"])), false);
+  const prepared = prepareRuleConnection(proxy, new Set(["live"]));
+  assert.equal(prepared.route, "proxy");
+  assert.equal(prepared.waiting_for_connection, false);
+  assert.deepEqual(prepared.fallback_tunnel_ids, []);
+  assert.equal(prepared.tunnel_id, "");
+  assert.equal(prepareRuleConnection({ ...proxy, tunnel_id: "live" }, new Set(["live"])).tunnel_id, "live");
+  assert.equal(prepareRuleConnection({ ...proxy, waiting_for_connection: false }, new Set()).waiting_for_connection, false);
+  const draft = captureRoutingDraft({ mode: "zones", zones: [proxy], mtu: 1420, killswitch: false, domain_source: "resolve" }, new Set());
+  assert.equal(draft.zones[0].route, "proxy");
+  assert.equal(draft.zones[0].waiting_for_connection, false);
 });

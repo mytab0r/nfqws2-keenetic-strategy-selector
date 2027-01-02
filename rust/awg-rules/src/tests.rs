@@ -221,3 +221,31 @@ fn geosite_category_names_may_contain_bang() {
         "{error}"
     );
 }
+
+#[test]
+fn proxy_zone_saves_and_loads_without_tunnel() {
+    let (_d, db) = db();
+    let r: Routing = serde_json::from_value(json!({
+        "mode": "zones",
+        "zones": [{
+            "name": "px",
+            "route": "proxy",
+            "ips": ["198.51.100.0/24"],
+            "enabled": true
+        }]
+    }))
+    .unwrap();
+    save(&db, r).unwrap();
+    assert!(routing_wanted(&db).unwrap());
+    let doc = read(&db).unwrap();
+    let cur = policy::current(&doc).unwrap();
+    let zone = cur
+        .zones
+        .iter()
+        .find(|z| z.name == "px")
+        .expect("proxy zone");
+    assert_eq!(zone.route, "proxy");
+    assert_eq!(zone.direction(), "proxy");
+    assert!(!zone.waiting_for_connection);
+    assert!(zone.fallback_tunnel_ids.is_empty());
+}

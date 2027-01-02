@@ -10,9 +10,14 @@
 #### Scenario: зона route proxy
 - **WHEN** зона имеет `route: "proxy"` и домены/адреса
 - **THEN** план содержит цель `proxy`, а применение создаёт nft-таблицу
-  `inet n2s_proxy` (prerouting + output, TCP), `ip rule` pref 70 lookup 17841
-  с уникальным mark и `ip route add local default dev lo table 17841`
-  (v4/v6); UDP в цель не попадает
+  `inet n2s_proxy` (только TCP):
+  - цепочка `prerouting` — `meta mark set 0x80000` и
+    `tproxy ... to :7893`;
+  - цепочка `output` — **только** `meta mark set 0x80000` (`tproxy` в output
+    ядро отклоняет);
+  и `ip rule` pref 70 lookup 17841 с `fwmark 0x80000` **без маски**
+  `0xff000000` (маска ловит бы весь трафик), `ip route add local default dev
+  lo table 17841` (v4/v6); UDP в цель не попадает
 
 #### Scenario: apply/rollback/verify
 - **WHEN** применяется план с целью `proxy`

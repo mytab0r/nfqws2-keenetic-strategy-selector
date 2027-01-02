@@ -87,7 +87,8 @@ Hysteria2 (TCP CONNECT), SOCKS5/HTTP inbound, TCP TPROXY inbound, API/UI
 сборка/пакет/доктор/проверка.
 
 **Не входит:** TUIC, UDP-релей (кроме QUIC-транспорта Hysteria2), Vision/XTLS
-(при необходимости — следующий change), VMess, WireGuard/OVPN/Mieru/
+(при необходимости — следующий change), **REALITY X25519MLKEM768** (в этом
+change REALITY только на X25519), VMess, WireGuard/OVPN/Mieru/
 TrustTunnel из старого mihomo, VPS-bootstrap AWG (эскалация
 `E-vps-awgtun-bootstrap`), изменение `nfqws2` и его движка, прямая правка
 конфигурации KeeneticOS (`ndmc`) и работа на роутере без отдельной явной

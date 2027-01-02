@@ -77,8 +77,12 @@ Inbound:
 - `/tmp`/память: без буферизации всего потока; копирование tokio
   `copy_bidirectional` (или ручной цикл с ограничением буфера 16КиБ).
 
-CLI статус: файл `<data>/proxy-state.json` (pid, active, счётчики,
-last_error) обновляется при старте/реконнекте; панель читает его.
+CLI статус: файл `<data>/proxy-state.json` (0600, атомарная запись) со
+схемой `{pid:u32, updated_at:i64, active_uri_id:Option<String>,
+listen:{socks5,http,tproxy}, connections:{"<id>":{enabled,status,
+last_error?}}, last_error?}`; пишется при старте/реконнекте, панель читает
+его. SIGHUP перечитывает конфиг и влияет на **новые** соединения (уже
+открытые не прерываются); Trojan не ждёт ответного hash от сервера.
 
 ## 2. Панель
 
@@ -243,13 +247,16 @@ SideNav.
   привязки к AWG-строке (`tunnel_id` не требуется); `direction()` для неё не
   используется как `tunnel`. `Plan` получает синтетический `Target::Proxy`.
   Apply/verify/rollback/inventory в `rust/awg-rules/src/kernel` реально
-  создают/снимают: nft table `inet n2s_proxy` (prerouting + output, только
-  `tcp`, set адресов/IP зон), `ip rule` pref 70 lookup 17841 с mark
-  `0x00080000` (не пересекается с `0x1ff00000`, `0x3ff00000`, `0x20000000`,
-  `0x40000000`, `0x8000d500/0x8000ff80`; тест против
-  `marked.rs`/`handoff.rs`), `ip route add local default dev lo table
-  17841` (v4/v6). UDP в proxy-цель не попадает (вне scope). Тесты: юнит
-  плана + fake-router на команды apply/rollback + проверка отсутствия
+  создают/снимают: nft table `inet n2s_proxy` (только `tcp`):
+  - цепочка `prerouting` — `meta mark set 0x80000` и `tproxy ... to :7893`;
+  - цепочка `output` — **только** `meta mark set 0x80000` (`tproxy` в output
+    ядро отклоняет);
+  `ip rule` pref 70 lookup 17841 с `fwmark 0x80000` **без маски**
+  `0xff000000` (маска ловила бы весь трафик); `ip route add local default dev
+  lo table 17841` (v4/v6). UDP в proxy-цель не попадает (вне scope).
+  Маршрутизация согласована с verify/inventory/doctor: verify проверяет
+  наличие таблицы/правила/маршрута, heal пересоздаёт расхождения.
+  Тесты: юнит плана + fake-router на команды apply/rollback + проверкаabsence
   конфликта марок; netns-прототип TPROXY в лаборатории.
 - **TPROXY inbound:** bind `0.0.0.0:7893` (не loopback) с `IP_TRANSPARENT`;
   оригинальный адрес — `getsockname()` (`IP_ORIGDSTADDR`/`IPV6_ORIGDSTADDR`),
@@ -288,9 +295,14 @@ SideNav.
   Some(&["--version"])`, `version_parser` разбирает `n2s-proxy <ver>`;
   сборка в `build-rust-compact.sh`/`build-compact-feed.py` с SHA-256 пином
   как у awgtun.
-- **Не проверено (открытые вопросы):** сборка `shaped-rustls`/`quinn`/`h3`
-  под mipsel-soft-float; совместимость REALITY с публичным Xray-сервером
-  (нужен стенд); наличие серверной роли `awgtun-cli` для VPS.
+- **Ограничения (§10):**
+  - REALITY реализован на X25519 (без X25519MLKEM768, нужного новым Xray-серверам).
+  - XTLS Vision и `flow=xtls-rprx-vision` не поддерживаются (вне scope — см.
+    proposal §«Не входит»).
+  - VLESS `flow` не отправляется в addons.
+  - Сборка `shaped-rustls`/`quinn`/`h3` под mipsel-soft-float не проверена;
+    совместимость REALITY с публичным Xray-сервером не доказана (нужен стенд).
+- **Не проверено (открытые вопросы):** наличие серверной роли `awgtun-cli` для VPS.
 - **VPS bootstrap:** выносится в отдельный change/эскалацию
   (`agents/escalations/E-vps-awgtun-bootstrap.md`), т.к. серверная роль
   `awgtun-cli` на VPS не доказана; в этом change Go-скрипты `internal/**`

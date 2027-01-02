@@ -62,11 +62,26 @@
 
 - `awg-rules`: цель `route: "proxy"` без `tunnel_id` (не `tunnel` в
   `direction()`), синтетическая `Target::Proxy`; nft таблица `inet n2s_proxy`
-  (prerouting + output, только TCP), tproxy :7893, `ip rule` pref 70 lookup
-  table 17841, `ip route add local default dev lo table 17841` (v4/v6),
-  mark `0x00080000` (сверено с `rust/awg-rules`, не пересекается с AWG-масками).
-  Применение/откат/проверка/инвентарь реальны (не только план); доктор лечит
-  расхождения для зон `route: "proxy"`.
+  (только TCP): цепочка `prerouting` — `meta mark set 0x80000` и
+  `tproxy ... to :7893`, цепочка `output` — **только** `meta mark set 0x80000`
+  (`tproxy` в output ядро отклоняет); `ip rule` pref 70 lookup table 17841 с
+  `fwmark 0x80000` **без маски** `0xff000000`; `ip route add local default dev
+  lo table 17841` (v4/v6). Применение/откат/проверка/инвентарь реальны
+  (не только план); доктор лечит расхождения для зон `route: "proxy"`.
+- Исправления прокси (`nfqws2-proxy`):
+  - Trojan — не ждёт ответного hash от сервера;
+  - URI/SIP002 — base64url без padding, legacy `ss`, IPv6 `[addr]:port`,
+    хвостовой `/`, percent-decoding userinfo UTF-8 и `+`;
+  - hy2 `insecure=1`, vless `security=none` без TLS, валидация pbk/sid;
+  - TLS: `allowInsecure` только явный флаг пользователя, NoopVerifier отдаёт
+    полный список signature schemes, RSA self-signed с allowInsecure допускается;
+  - state/SIGHUP — атомарная запись `<data>/proxy-state.json` 0600 со схемой
+    `{pid,updated_at,active_uri_id,listen,connections,last_error}`, SIGHUP
+    влияет на новые соединения;
+  - подписки — refresh импортирует/обновляет подключения, автообновление по
+    `interval_hours` (enabled, не чаще раза в минуту), `last_error` без секретов;
+  - TPROXY IPv4/IPv6 — `IP_ORIGDSTADDR`/`IPV6_ORIGDSTADDR` через
+    `getsockname()`, ошибки setsockopt не глотаются.
 
 ### Rust-only чистка поставки: убраны Mihomo и n2s-awg-engine
 

@@ -17,6 +17,43 @@ SOCKS5/HTTP CONNECT на loopback и прозрачный TCP TPROXY на 0.0.0.
 - **WHEN** сервер отклонил авторизацию или не отвечает
 - **THEN** статус содержит понятную ошибку без UUID/пароля/ключа
 
+### Requirement: состояние процесса и атомарная запись
+`n2s-proxy` пишет `<data>/proxy-state.json` (0600, атомарная tmp+rename) со
+схемой `{pid:u32, updated_at:i64, active_uri_id:Option<String>,
+listen:{socks5,http,tproxy}, connections:{"<id>":{enabled,status,
+last_error?}}, last_error?}` при старте и реконнекте. SIGHUP перечитывает
+конфиг и влияет на **новые** соединения (уже открытые не прерываются).
+Trojan не ждёт ответного hash от сервера.
+
+### Requirement: URI-парсер (SIP002, IPv6, percent-decoding)
+- SIP002 base64url без padding;legacy `ss://` поддерживается;
+- IPv6-адрес сервера в форме `[addr]:port`;
+- хвостовой `/` допустим и игнорируется;
+- userinfo percent-decoded как UTF-8, символ `+` декодируется пробелом;
+- hy2 `insecure=1`; vless `security=none` без TLS;
+- валидация pbk/sid (REALITY) — некорректные отклоняются явной ошибкой.
+
+### Requirement: TLS и REALITY
+- TLS-верификация по умолчанию включена; `allowInsecure` — только явный флаг
+  пользователя из URI;
+- NoopVerifier (allowInsecure) отдаёт полный список signature schemes;
+  RSA self-signed сертификат с allowInsecure допускается;
+- REALITY: проверка листа подписи сертификата через HMAC-SHA512(auth_key,
+  spki); poll_fill_buf EOF обрабатывается без busy-loop.
+
+### Requirement: подписки
+- refresh импортирует/обновляет подключения (added/updated), не дублирует;
+- автообновление по `interval_hours`: enabled, не чаще раза в минуту;
+- `last_error` без секретов (URL маскируется);
+- только http(s), тело ≤2 MiB, таймаут 15 с, максимум 3 редиректа.
+
+### Requirement: TPROXY IPv4/IPv6
+- Входящий TPROXY на 0.0.0.0:7893 (`IP_TRANSPARENT`), оригинальный адрес
+  — `getsockname()` (`IP_ORIGDSTADDR` для v4, `IPV6_ORIGDSTADDR` для v6);
+  порядок байт IPv4 — исходный (big-endian), не меняется;
+- ошибки setsockopt (`IP_TRANSPARENT`, `IPV6_TRANSPARENT`) не глотаются —
+  явная ошибка запуска/подключения.
+
 ### Requirement: панель управляет подключениями
 Панель предоставляет `/api/proxy/connections` (CRUD), `/api/proxy/import`
 (список URI/base64), `/api/proxy/subscriptions` (CRUD + refresh),
